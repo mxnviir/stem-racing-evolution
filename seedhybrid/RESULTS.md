@@ -2,7 +2,7 @@
 
 Written by `analyze.py` after every stage. Marks: [PROTOCOL.md](PROTOCOL.md). **Inside-loop numbers are the steady model on each lineage's morphed base mesh: the loop's yardstick, not a claim** (claims: E3-E6, after the confirm stage).
 
-State: stage `gen`, generation 2, setup run 46113354235.
+State: stage `gen`, generation 3, setup run 46113354235.
 
 ## E0. Setup
 
@@ -20,24 +20,29 @@ State: stage `gen`, generation 2, setup run 46113354235.
 | lineage | gen | amp mm | parent re-run mN | children: change vs re-run (mN) | accepted |
 |---|---|---|---|---|---|
 | team | 1 | 1 | +185.11 | dafh -2.03, rnd1001 +1.45, rnd1002 +1.65, rnd1000 +1.81 | dafh |
+| team | 2 | 1 | +183.09 | rnd1005 +0.52, rnd1004 +0.89, es +2.59 | - |
 | d7 | 1 | 1 | +182.83 | dafh -1.28, rnd1001 -1.03, daf -0.45, rnd1002 +0.77, rnd1000 +1.47 | dafh |
+| d7 | 2 | 1 | +181.55 | es +0.50, rnd1004 +2.21, comb +2.63, daf +3.00, rnd1005 +4.71, rnd1003 +4.79 | - |
 | window | 1 | 1 | +185.36 | dafh -1.69, daf -0.45, rnd1000 +1.15, rnd1002 +1.20, rnd1001 +1.49 | dafh |
+| window | 2 | 1 | +183.67 | rnd1003 +0.62, rnd1005 +0.67, rnd1004 +1.91, es +2.08 | - |
 | team_noadj | 1 | 1 | +185.11 | rnd1004 +1.16, rnd1001 +1.45, rnd1002 +1.65, rnd1000 +1.81, rnd1003 +10.73 | - |
+| team_noadj | 2 | 0.5 | +185.11 | rnd1006 +0.33, rnd1007 +0.53, rnd1005 +0.95, comb +1.15, es +1.15, rnd1008 +1.16 | - |
 | d7_noadj | 1 | 1 | +182.83 | rnd1001 -1.03, rnd1002 +0.77, rnd1000 +1.47, rnd1004 +1.99, rnd1003 +7.21 | rnd1001 |
+| d7_noadj | 2 | 1 | +181.80 | comb +1.66, es +1.66, rnd1007 +1.71, rnd1008 +3.46, rnd1005 +4.26, rnd1006 +4.44 | - |
 
 ## E1. Direction credit (guided lineages; paired within each generation)
 
 | direction | generations it won | mean change per mm RMS (95 % interval over generations) | children |
 |---|---|---|---|
-| daf | 3 | -6.56 (-12.75 to -4.31) mN/mm | 5 |
-| comb | 0 | - | 0 |
-| es | 0 | - | 0 |
-| rnd | 0 | +2.28 (+0.79 to +3.38) mN/mm | 9 |
+| daf | 3 | -4.03 (-9.37 to +3.28) mN/mm | 6 |
+| comb | 0 | +5.22 (+5.22 to +5.22) mN/mm | 1 |
+| es | 1 | +3.47 (+0.97 to +5.19) mN/mm | 3 |
+| rnd | 2 | +3.17 (+1.57 to +5.33) mN/mm | 17 |
 
-- daf minus random, mean change per mm RMS: -8.84 mN/mm (95 % interval -16.13 to -5.10, 3 generations)
+- daf minus random, mean change per mm RMS: -7.73 mN/mm (95 % interval -12.10 to -3.54, 4 generations)
 
-- **E1a**: `daf` below the median random child in 2/2 generations (100 %; mark >= 70 %); interval of the difference below 0: True. Verdict: **pass**.
-- **E1b**: DAFoam's predicted sign matches the measured sign on 9/13 clear children (69 %; mark >= 80 %); Pearson r per generation: +0.97, +0.41, +0.74.
+- **E1a**: `daf` below the median random child in 3/3 generations (100 %; mark >= 70 %); interval of the difference below 0: True. Verdict: **pass**.
+- **E1b**: DAFoam's predicted sign matches the measured sign on 13/25 clear children (52 %; mark >= 80 %); Pearson r per generation: +0.97, +0.23, +0.41, +0.11, +0.74, -0.61.
 
 **Accepted steps by direction type** (inside-loop change, mN):
 
@@ -48,18 +53,18 @@ State: stage `gen`, generation 2, setup run 46113354235.
 
 ## E2. Ablation pairs (inside-loop trajectory; the verdict needs the confirm stage)
 
-- **team** (guided) vs **team_noadj** (no adjoint), cumulative accepted change after each generation: g1: -2.03 vs +0.00
-- **d7** (guided) vs **d7_noadj** (no adjoint), cumulative accepted change after each generation: g1: -1.28 vs -1.03
+- **team** (guided) vs **team_noadj** (no adjoint), cumulative accepted change after each generation: g1: -2.03 vs +0.00; g2: -2.03 vs +0.00
+- **d7** (guided) vs **d7_noadj** (no adjoint), cumulative accepted change after each generation: g1: -1.28 vs -1.03; g2: -1.28 vs -1.03
 
 ## E7. Cost so far (CFD jobs)
 
 | lineage | children solved | DAFoam gradients |
 |---|---|---|
-| team | 6 | 1 |
-| d7 | 6 | 1 |
-| window | 6 | 1 |
-| team_noadj | 6 | 0 |
-| d7_noadj | 6 | 0 |
+| team | 13 | 1 |
+| d7 | 13 | 2 |
+| window | 13 | 1 |
+| team_noadj | 13 | 0 |
+| d7_noadj | 13 | 0 |
 | window_noadj | 0 | 0 |
 
 Setup: one base state (fresh mesh, ~4.5 h) per seed, shared by an ablation arm and its guided twin.
