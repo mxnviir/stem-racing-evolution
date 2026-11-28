@@ -131,6 +131,84 @@ def _absent(volume_mm3: float, note: str) -> dict:
     return _entry(0.0 if volume_mm3 <= _ROUND_OFF_MM3 else -volume_mm3 / 1e3, note)
 
 
+def _foam_nose_half_width(assembly: dict, solids: dict) -> float:
+    """evo_patches/nose_material.py: the widest point of the body ahead of Ref A (a foam nose), mm; 0 if none.
+    T8.7's and T8.8's "within 5 mm of the nose" is measured on the whole nose, printed and foam."""
+    body = solids.get("machined_body")
+    if body is None:
+        return 0.0
+    v = np.asarray(body.vertices)
+    a = v[v[:, 0] < assembly["x_front_mm"] - 16.0 - 0.5]
+    return float(np.abs(a[:, 1]).max()) if len(a) else 0.0
+
+
+NOSE_JOINT_LOAD_N = (1.0, 0.5, 2.0)    # the strut generator's case (wing_strut.LOAD_N) per half wing: drag, side, down
+NOSE_JOINT_HALVES = 2
+NOSE_JOINT_FOAM_MPA = 0.5              # the foam side of a glued face (support_engine.FOAM_BEARING_MPA): assumption
+NOSE_TENON_MIN_MM = 4.0                # joints.cut's embed: a tenon at least this far into the foam
+
+
+def _yz_section(m_mm, x):
+    """The (y, z) section of a closed mesh (mm) at x, both halves, as a shapely geometry (None if empty)."""
+    import manifold3d as mf
+    from shapely.affinity import scale
+    from shapely.geometry import Polygon
+    M = mf.Manifold(mf.Mesh(vert_properties=np.asarray(m_mm.vertices, np.float32),
+                            tri_verts=np.asarray(m_mm.faces, np.uint32)))
+    cs = M.warp_batch(lambda V: np.c_[V[:, 1], V[:, 2], V[:, 0]]).slice(float(x))
+    g = None
+    for ring in cs.to_polygons():
+        if len(ring) < 3:
+            continue
+        p = Polygon(np.asarray(ring)).buffer(0)
+        g = p if g is None else g.symmetric_difference(p)
+    if g is None or g.is_empty:
+        return None
+    return g.union(scale(g, xfact=-1.0, origin=(0, 0))).buffer(0)
+
+
+def nose_joint_checks(assembly: dict, body_mm, nose_mm, fwing_mm) -> dict:
+    """evo_patches/nose_material.py: the printed nose glued to the foam nose, measured on the files: the face
+    they share (the body's section just behind its front face, inside the print's just ahead of it), the stress on
+    it from the strut generator's load case at the wing (NOSE_JOINT_HALVES x NOSE_JOINT_LOAD_N), and the tenon's
+    reach into the foam."""
+    from shapely import contains_xy
+    r = {}
+    xf = float(body_mm.bounds[0, 0])
+    a, b = _yz_section(body_mm, xf + 0.2), _yz_section(nose_mm, xf - 0.2)
+    face = a.intersection(b) if a is not None and b is not None else None
+    if face is None or face.is_empty or fwing_mm is None:
+        r["nose_joint_bond_stress"] = _entry(-1.0, "no glued face between the printed nose and the foam")
+        return r
+    y0, z0, y1, z1 = face.bounds
+    h = 0.1
+    Yg, Zg = np.meshgrid(np.arange(y0, y1, h) + h / 2, np.arange(z0, z1, h) + h / 2, indexing="ij")
+    inside = contains_xy(face, Yg, Zg)
+    if not inside.any():                                  # evo_patches L6: a sliver thinner than the grid
+        r["nose_joint_bond_stress"] = _entry(-1.0, f"no usable glued face (a sliver of {face.area:.3f} mm2)")
+        return r
+    y, z = Yg[inside], Zg[inside]
+    A = inside.sum() * h * h
+    zc = float(z.mean())
+    Iy, Iz = float(((z - zc) ** 2).sum() * h * h), float((y ** 2).sum() * h * h)
+    cz, cy = float(np.abs(z - zc).max()), float(np.abs(y).max())
+    wc = fwing_mm.center_mass if fwing_mm.is_volume else fwing_mm.bounds.mean(axis=0)
+    F = np.array(NOSE_JOINT_LOAD_N) * NOSE_JOINT_HALVES * np.array([1.0, 1.0, -1.0])
+    M = np.cross(np.array([wc[0] - xf, 0.0, wc[2] - zc]), F)
+    sigma = abs(F[0]) / A + abs(M[1]) * cz / Iy + abs(M[2]) * cy / Iz
+    tau = float(np.hypot(F[1], F[2])) / A + abs(M[0]) * float(np.hypot(cy, cz)) / (Iy + Iz)
+    r["nose_joint_bond_stress"] = _entry(NOSE_JOINT_FOAM_MPA - (sigma + tau),
+                                         f"glued face at x {xf:.2f} mm, {A:.0f} mm2: {sigma:.3f} MPa normal + "
+                                         f"{tau:.3f} shear under {NOSE_JOINT_HALVES} x {NOSE_JOINT_LOAD_N} N at the wing "
+                                         f"(foam {NOSE_JOINT_FOAM_MPA} MPa)")
+    if (assembly.get("info") or {}).get("nose_split", {}).get("tenon"):
+        import trimesh
+        aft = trimesh.intersections.slice_mesh_plane(nose_mm, [1.0, 0, 0], [xf + 0.5, 0, 0], cap=True)
+        L = float(aft.bounds[1, 0] - xf) if aft is not None and len(aft.vertices) else 0.0
+        r["nose_has_tenon"] = _entry(L - NOSE_TENON_MIN_MM, f"tenon {L:.2f} mm into the foam, in a pocket from the bottom")
+    return r
+
+
 def _visibility_checks(assembly: dict, solids: dict) -> dict:
     """T4.4.2, T4.4.3, T7.10, T7.11, T8.7, T8.8, T9.6, T9.7, measured on the files that get made (mm)."""
     import math
@@ -203,6 +281,7 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
         ahead = dict(solids)
         ahead.pop("printed_front_assembly", None)
         nose_y = half("nose").bounds[1, 1] if "nose" in stl else 0.0
+        nose_y = max(nose_y, _foam_nose_half_width(assembly, solids))      # evo_patches/nose_material.py
         if "nose" in stl:
             ahead["nose"] = half("nose")
         pts = trimesh.sample.sample_surface(wing, 3000, seed=2)[0]
@@ -229,6 +308,7 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
     if "fwing" in stl:
         pts = trimesh.sample.sample_surface(half("fwing"), 3000, seed=3)[0]
         nose_y = half("nose").bounds[1, 1] if "nose" in stl else 1.5
+        nose_y = max(nose_y, _foam_nose_half_width(assembly, solids))      # evo_patches/nose_material.py
         pts = pts[pts[:, 1] > nose_y + 5.0]
         others = {k: m for k, m in solids.items() if k != "printed_front_assembly"}
         others.update(wheels)
@@ -248,8 +328,7 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
         # one that arcs back over or under the wing is measured
         sups = [p for p in pieces if p is not wing]
         for p in sups:
-            jy = p.vertices[trimesh.proximity.closest_point(wing, p.vertices)[1] < 0.5, 1]
-            lo, hi = (jy.min(), jy.max()) if len(jy) else (p.bounds[0, 1], p.bounds[1, 1])
+            lo, hi = support_joint_y(wing, p)
             pts = pts[(pts[:, 1] < lo - 5.5) | (pts[:, 1] > hi + 5.5)]
         others = {k: m for k, m in solids.items() if k != "printed_rwing"}
         others.update({f"rwing_support_{i}": p for i, p in enumerate(sups)})
@@ -326,6 +405,15 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
                                                 "8 mm number fits ahead of the halo" if ok
                                                 else "no 8 x 14 mm patch of body between Ref A and the halo")
     return r
+
+
+def support_joint_y(wing, support, tol_mm: float = 0.5):
+    """(lo, hi) y of where a support joins a wing (mm): its vertices on the wing's surface OR buried in it.
+    A pylon's top sits up to its own depth inside the wing; by surface distance alone only its centre-plane
+    corners were found, so T9.6's fillet was measured from y = 0 instead of the pylon's face (team car, 4.51 mm)."""
+    import trimesh
+    jy = support.vertices[trimesh.proximity.signed_distance(wing, support.vertices) > -tol_mm, 1]
+    return (float(jy.min()), float(jy.max())) if len(jy) else (float(support.bounds[0, 1]), float(support.bounds[1, 1]))
 
 
 def _clear_air(pts, others: dict, need_mm: float = 5.0) -> dict:
@@ -478,6 +566,47 @@ def _wing_measures(prefix: str, rule: dict, elements, blockers, n_vanes_max: int
     return r
 
 
+def _rear_span_strict(elements, blockers, tol_mm=0.05):
+    """evo_patches L7, T9.5.1 strict (docs/rules/README.md): the longest stretch of the rear wing that no other part
+    touches or passes through, its own supports included; on the full car (the stretch through the centre counts
+    its two halves). Points of each blocker within tol_mm of (or inside) the wing break the span at their y."""
+    import trimesh
+    W = trimesh.util.concatenate(list(elements))
+    y_hi = float(min(e.bounds[1, 1] for e in elements))
+    y_lo = float(max(0.0, max(e.bounds[0, 1] for e in elements)))
+    hit = []
+    for m in blockers:
+        if m is None or not len(getattr(m, "faces", [])):
+            continue
+        n = int(min(80000, max(4000, m.area * 6)))
+        P = m.sample(n)
+        P = P[(P[:, 1] >= y_lo - 1.0) & (P[:, 1] <= y_hi + 1.0) & (P[:, 0] >= W.bounds[0, 0] - 1.0)
+              & (P[:, 0] <= W.bounds[1, 0] + 1.0) & (P[:, 2] >= W.bounds[0, 2] - 1.0) & (P[:, 2] <= W.bounds[1, 2] + 1.0)]
+        if not len(P):
+            continue
+        dist = np.concatenate([trimesh.proximity.closest_point(W, P[i:i + 512])[1] for i in range(0, len(P), 512)])
+        inside = W.contains(P) if W.is_volume else np.zeros(len(P), bool)
+        hit.extend(P[(dist <= tol_mm) | inside, 1].tolist())
+    if not hit:
+        return 2.0 * y_hi if y_lo <= 0.05 else y_hi - y_lo, []
+    ys = np.sort(np.clip(np.asarray(hit), y_lo, y_hi))
+    iv, a, b = [], ys[0], ys[0]
+    for y in ys[1:]:
+        if y - b > 0.3:
+            iv.append((a, b)); a = y
+        b = y
+    iv.append((a, b))
+    runs, prev = [], y_lo
+    for a, b in iv:
+        runs.append((prev, a)); prev = b
+    runs.append((prev, y_hi))
+    best = 0.0
+    for a, b in runs:
+        L = (b - a) * (2.0 if a <= y_lo + 0.05 and y_lo <= 0.05 else 1.0)
+        best = max(best, L)
+    return best, [(round(float(a), 2), round(float(b), 2)) for a, b in iv]
+
+
 def _wing_checks(assembly: dict, body_mm, parts_mm: dict) -> dict:
     """The wing rules measured on the wing files (mm)."""
     W, xf = assembly["W_mm"], assembly["x_front_mm"]
@@ -517,6 +646,10 @@ def _wing_checks(assembly: dict, body_mm, parts_mm: dict) -> dict:
                                                     "chord": "T9.5.2_rear_chord", "thick": "T9.5.3_rear_thickness",
                                                     "deviation": "T9.5.4_rear_height_deviation"},
                                     el, [body_mm] + list(others.values()), 2))
+            # evo_patches L7: T9.5.1 strict -- the wing's own supports break its span too
+            _span, _breaks = _rear_span_strict(el, [body_mm] + list(others.values()) + list(rest))
+            r["T9.5.1_rear_span"] = _entry(_span - 50.0, f"{_span:.2f} mm unbroken (strict: own supports break it; "
+                                                         f"breaks at y {_breaks})")
         back = float(parts_mm["rwing"].bounds[0, 0])
         r["T9.4.1_rear_wing_behind_ref_B"] = _entry(back - ref_b, f"starts {back - ref_b:+.2f} mm behind Ref B")
     # T8.5.1 for the printed nose and the front wing's supports (the body's own nose is
@@ -1205,6 +1338,8 @@ def check(body_half_stl: str, assembly: dict, mass_state: dict | None = None,
     if zs:
         r["T8.5.1_nose_z"] = _entry(REGS["T8.5.1_nose_z"] - max(zs), f"{max(zs):.2f} mm high")
         r["T8.5.1_nose_half_width"] = _entry(REGS["T8.5.1_nose_half_width"] - max(ys), f"{max(ys):.2f} mm out")
+    if (assembly.get("info") or {}).get("nose_split") and "nose" in parts:      # evo_patches/nose_material.py
+        r.update(nose_joint_checks(assembly, mm(body), mm(parts["nose"]), mm(parts["fwing"]) if "fwing" in parts else None))
 
     # Model Block: milled body is everything aft of Ref A.
     milled = v[v[:, 0] >= ref_a - 0.5]

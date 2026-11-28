@@ -3,8 +3,8 @@
 # case job does, run every case of the manifest with carhybrid/fine_adjoint.sh one after another, copy each case's
 # results to S3 the moment it ends, and power off (= terminate) at the end.
 #
-# Layout: /opt/ch/manifest.json, /opt/ch/repo (this repository at the launched commit) with repo/evo (builder at
-# EVO_SHA) and repo/adj (adjoint code at ADJ_SHA) inside it, as the workflow checks them out.
+# Layout: /opt/ch/manifest.json, /opt/ch/repo (this repository at the launched commit) (the builder vendored in it)
+# and repo/adj (adjoint code at ADJ_SHA) inside it, as the workflow checks them out.
 # S3 (s3://$BUCKET/runs/$RUN_ID/): instance.log and status.json (every minute), out/<case>/ (each case's outputs
 # as the workflow's collect step keeps them: json, logs, npz, png, md), DONE when the batch has ended.
 #   SKIP_SETUP=1  (tests) skip package installs; NO_POWEROFF=1 keep the machine up at the end; AWS_CMD (tests) the
@@ -63,7 +63,7 @@ else
   [ -f "$W/venv/bin/activate" ] && . "$W/venv/bin/activate"
 fi
 python seedhybrid/patch_adj.py adj || finish "failed: patch_adj"
-python evo_patches/apply.py evo || finish "failed: evo_patches"
+# the builder is vendored in the repository (no run-time patches)
 # OpenFOAM's bashrc reads unset variables: source it without -u (as the workflow, whose steps have no -u)
 set +u; [ -f /usr/lib/openfoam/openfoam2412/etc/bashrc ] && . /usr/lib/openfoam/openfoam2412/etc/bashrc; set -u
 export OMPI_MCA_rmaps_base_oversubscribe=1 OMPI_MCA_hwloc_base_use_hwthreads_as_cpus=1 \
@@ -108,7 +108,7 @@ for E in "$W"/cases/*.env; do
   # resume (launch.sh RESUME=<run_id>): a case already finished in this run's S3 folder is not run again
   if $AWS s3 ls "$PREFIX/out/$NAME/fine_adjoint.json" > /dev/null 2>&1; then say "case $NAME: already in S3, skipped"; continue; fi
   ( . "$E"; NP=${NP:-$PHYS}; SCORE_NP=${SCORE_NP:-$PHYS}
-    export NP SCORE_NP CAR=$W/car_$NAME RUNNER_TEMP=$W/tmp ADJ=adj EVO=evo OUT=out/$NAME
+    export NP SCORE_NP CAR=$W/car_$NAME RUNNER_TEMP=$W/tmp ADJ=adj EVO=. OUT=out/$NAME
     rm -rf "$CAR"; bash carhybrid/fine_adjoint.sh ) > "$W/current_job.log" 2>&1
   RC=$?
   mkdir -p "out/$NAME"; cp "$W/current_job.log" "out/$NAME/job.log"; rm -f "$W/current_job.log"

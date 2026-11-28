@@ -7,9 +7,9 @@ decision 4; carhybrid/FINE_ADJOINT.md).
          [--method lin|fd] [--no-hold] [--no-metric]
 
 car record: layout_car.build's record (genes, decoded layout incl. "freeform" = the stage-2 seed, mass).
-u: the free-form numbers on the grid --grid (default simscale_shape.COARSE = 5,2,3,4: 45 numbers = top 5x2 + bottom
+u: the free-form numbers on the grid --grid (default shape_space.COARSE = 5,2,3,4: 45 numbers = top 5x2 + bottom
    5x4 + side 5x3; "24,9,12,9" = the seed's own grid, 720 numbers, one per seed control point), mm per unit
-   simscale_shape.AMP_MM; the car the gradient was computed on is freeform.from_unit(seed, u, AMP_MM, *grid).
+   shape_space.AMP_MM; the car the gradient was computed on is freeform.from_unit(seed, u, AMP_MM, *grid).
 Several npz files (frames of the same car, comma separated): each is mapped on its own and the mapped gradients are
 averaged; the per-frame cosines with the mean (and pairwise) are reported.
 
@@ -35,16 +35,16 @@ Lift (if the npz has dL_dXs): dL/du_j exactly as drag, from dL_dXs.
 Mass: dm/du_j = 2 * sum over the body's own half surface of V_j dA times the density (foam behind Ref A, printed nose
 ahead of it); counted only while the car carries no lead (with lead, the ballast absorbs it: race mass fixed).
 Race time: dT/du = dT/dD * dD/du + dT/dL * dL/du + dT/dm * dm/du, the partials by central finite differences of the
-evolution race model (simscale_layout.race_time) at this car's own D20 and L20.
+race model (search/layout/race.race_time) at this car's own D20 and L20.
 
 Lift sign convention (checked end to end, 2026-11-28):
-- race model: simscale_layout.race_time(rec, D20, L20) -> objective.RaceModel -> race_objective's parameter
+- race model: race.race_time(rec, D20, L20) -> objective.RaceModel -> race_objective's parameter
   lift_20_n = "lift at 20 m/s, N, + up" (whole car); the wheels carry m g - L, so L20 > 0 (upforce) lowers the
   rolling and guide friction: dT/dL20 < 0 (the team car: -2.0 ms per N, against dT/dD20 = +185 ms per N).
 - score: audit/run_case.py's lift_mN = mean of column 3 of postProcessing/forces/*/force.dat = total_z (OpenFOAM
   v2412 columns: Time total_x total_y total_z ...), HALF car, in the car frame (x from the nose tip to the rear =
   the flow direction, z up from the track at z = 0: part2-simulation's domain clamps z_min to the track). So
-  L20 = 2 * lift_mN / 1e3 with NO sign change (as simscale_step_eval's L20_N = Fz * scale). P0's team car: lift_mN
+  L20 = 2 * lift_mN / 1e3 with NO sign change (as the former SimScale route's L20_N = Fz * scale). P0's team car: lift_mN
   +97 / +89 (frames 0 / 1): an upforce of ~0.19 N whole car.
 - DAFoam: L is the force along +z (fixedDirection [0, 0, 1], scale rho: N, half car, on car + wheelF + wheelR as D),
   so dL_dXs is d(upforce)/dX in N per m, the same sign as lift_mN; whole car x 2 here, as for drag.
@@ -75,14 +75,14 @@ METRIC_MM = 1.5                    # marching-cubes cell of the surface the metr
 def evo_import(evo):
     """Put the pinned evolution checkout's code folders first on sys.path (its own repo_paths.py, loaded by file: this
     repo has a repo_paths module of its own, which a test session may already have imported) and return
-    (freeform, simscale_layout, simscale_shape) from it."""
+    (freeform, race, shape_space) from it (the builder is vendored in this repository: evo = the repo root)."""
     import importlib, importlib.util
     evo = Path(evo).resolve()
     if str(evo) not in sys.path:
         sys.path.insert(0, str(evo))
     spec = importlib.util.spec_from_file_location("_evo_repo_paths", evo / "repo_paths.py")
     rp = importlib.util.module_from_spec(spec); spec.loader.exec_module(rp); rp.add()
-    mods = [importlib.import_module(m) for m in ("freeform", "simscale_layout", "simscale_shape")]
+    mods = [importlib.import_module(m) for m in ("freeform", "race", "shape_space")]
     for m in mods:
         if not Path(m.__file__).resolve().is_relative_to(evo):
             raise ImportError(f"{m.__name__} came from {m.__file__}, not the evolution checkout {evo}")
@@ -90,7 +90,7 @@ def evo_import(evo):
 
 
 def race_fn(SL, rec):
-    """T(D20, L20, extra race mass g) = simscale_layout.race_time(rec with that mass, D20, L20), on ONE race model (each
+    """T(D20, L20, extra race mass g) = race.race_time(rec with that mass, D20, L20), on ONE race model (each
     new model is a fresh jax.jit: race_time per call recompiles, ~3 s)."""
     m = rec["mass"]
     base = {"race_mass_g": m["race_mass_g"], "com_z_mm": m["com_z_mm"], "com_x_car_mm": m["com_x_car_mm"]}
@@ -225,7 +225,7 @@ class FieldMap:
             if not np.any(R):
                 continue
             L = live[s]
-            ds = fr._interp(R, a[L], b[s][L])                # linear in the grid: d surface / d u_j at the points
+            ds = fr._interp(R, a[L], b[s][L], not getattr(ff, "bspline", False))   # linear in the grid
             out[j] = ds @ A[s][L]
         return out
 
@@ -249,7 +249,7 @@ class FieldMap:
             s, Rj = R[j]
             L = C[s] != 0
             if np.any(Rj) and np.any(L):
-                V[L, c] = C[s][L] * fr._interp(Rj, a[L], b[s][L])
+                V[L, c] = C[s][L] * fr._interp(Rj, a[L], b[s][L], not getattr(ff, "bspline", False))
         return V
 
     def surface(self, spacing_mm=METRIC_MM):

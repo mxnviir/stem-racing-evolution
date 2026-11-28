@@ -1,3 +1,7 @@
+> **Applied for good (2026-11-28).** These patches are now part of the vendored builder in `car/` and `search/`
+> (docs/VENDORED_BUILDER.md). `apply.py` on this repository finds every patch already applied. The folder is kept for
+> each patch's documentation and its tests; new fixes are made directly in `car/` and `search/`.
+
 # evo_patches: mass bookkeeping fixes for the pinned evolution builder
 
 Pinned builder: `mxnviir/stem-racing-evolution` @ `e9c896b` (branch `claude/loving-keller-q72mvv`, read only).

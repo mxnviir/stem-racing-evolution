@@ -812,6 +812,39 @@ def gates(r, tag) -> dict:
     return out
 
 
+def _build_axle_checked(sd, body_mm, x, z, R, y_in, w, hub, tag):
+    """evo_patches L3: build_axle_sized, measured (gates); if any gate of this axle is short, the design's
+    variants are tried and the first meeting every gate is kept, else the one whose worst gate is least short."""
+    variants = [sd]
+    for kw in (dict(chord_mm=sd.chord_mm * 0.85), dict(chord_mm=sd.chord_mm * 1.15),
+               dict(saddle_h_mm=sd.saddle_h_mm * 1.5), dict(saddle_h_mm=sd.saddle_h_mm * 0.75),
+               dict(chord_mm=sd.chord_mm * 0.7),
+               # L3 v2 (sweep5 L21: foam over the slot 0.24 mm short of the 3 mm wall at a thin tail): a saddle
+               # deep enough to cut through, so no foam is left over it (the gate's "or absent")
+               dict(saddle_h_mm=sd.saddle_h_mm * 2.5), dict(saddle_h_mm=sd.saddle_h_mm * 4.0)):
+        variants.append(dataclasses.replace(sd, **kw))
+    best = None
+    for i, v in enumerate(variants):
+        try:
+            r = build_axle_sized(v, body_mm, x, z, R, y_in, w, hub, tag)
+        except Exception:                                    # noqa: BLE001  (a variant that cannot be built)
+            if i == 0 and len(variants) == 1:
+                raise
+            continue
+        r["_struct"]["disc_r_mm"] = v.disc_r_mm
+        g = gates(r, tag)
+        worst = min(g.values()) if g else 0.0
+        r["_struct"]["design_variant"] = i
+        r["_struct"]["design_variant_params"] = {k: getattr(v, k) for k in ("chord_mm", "saddle_h_mm")}
+        if worst >= 0:
+            return r, g
+        if best is None or worst > best[2]:
+            best = (r, g, worst)
+    if best is None:
+        raise RuntimeError(f"support_engine: no variant of the {tag} support could be built")
+    return best[0], best[1]
+
+
 def build(sd: SupportDesign, body_half_m, axles, out_dir=None, keep_out_mm=None):
     """Both axles. body_half_m: the body's right half (trimesh, metres). axles: [(tag, x, z, R, y_inner,
     wheel_width, hub_mm)]. keep_out_mm: a solid (manifold, mm) no support may enter (the chamber and its
@@ -822,9 +855,8 @@ def build(sd: SupportDesign, body_half_m, axles, out_dir=None, keep_out_mm=None)
     body_mm = _to_manifold(_mm(body_half_m))
     parts, caps, gts, info, net, com = [], {}, {}, {}, [], []
     for tag, x, z, R, y_in, w, hub in axles:
-        r = build_axle_sized(sd, body_mm, x, z, R, y_in, w, hub, tag)
-        r["_struct"]["disc_r_mm"] = sd.disc_r_mm
-        gts.update(gates(r, tag))
+        r, _g = _build_axle_checked(sd, body_mm, x, z, R, y_in, w, hub, tag)     # evo_patches L3
+        gts.update(_g)
         if keep_out_mm is not None:                # the chamber and its 3 mm wall: foam the saddle may not take
             v = (r["support"] ^ keep_out_mm).volume()
             gts[f"fit_{tag}_clear_of_chamber_wall"] = -round(float(v), 4) if v > 1e-3 else 0.0

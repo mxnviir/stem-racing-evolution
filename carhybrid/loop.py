@@ -52,8 +52,8 @@ NOISE_PRIOR_S, NOISE_PRIOR_DOF = 0.46e-3, 6      # P1 (results/p1/p1_analysis.js
 LAM = 1e-3                                       # metric regularisation, x mean diagonal (numbers moving no surface)
 BG_DIV_PROD, BG_DIV_HOSTED = 12.889, 4.5
 EXIT_NEXT, EXIT_REFUSED, EXIT_STOP, EXIT_AWS = 0, 2, 3, 4
-DEFAULT_WING = ("rw_chord", "rw_t", "rw_half_span", "rw_x_le", "rw_lift", "rw_camber", "rw_camber_pos", "rw_rise",
-                "rw_rise_p", "rw_sweep", "rw_sweep_p", "rw_tip_chord_ratio", "rw_tip_t_ratio",
+DEFAULT_WING = ("rw_chord", "rw_half_span", "rw_x_le", "rw_lift", "rw_rise", "rw_rise_p", "rw_sweep", "rw_sweep_p",
+                "rw_tip_chord_ratio",
                 "rwsup_out", "rwsup_fwd", "rwsup_leave", "rwsup_arrive", "rwsup_chord", "rwsup_thick", "rwsup_flare",
                 "rwsup_round", "rwsup_mid_x", "rwsup_mid_y", "rwsup_mid_z", "rwsup_swell")   # = wing_grad.DEFAULT_NAMES
 
@@ -564,7 +564,8 @@ def ingest_line(A, R, evo):
 
 # ------------------------------------------------------------------ commands
 def init(layout, grid, arm=None, kind="adjoint", radius_mm=RADIUS0_MM, seed=SEED, max_iter=MAX_ITER,
-         grad_backend="github", grad_bg_div=None, line_bg_div=None, np_=None, force=False, wing=None, evo="evo"):
+         grad_backend="github", grad_bg_div=None, line_bg_div=None, np_=None, force=False, wing=None, evo=None):
+    evo = evo or str(Path(__file__).resolve().parents[1])   # the builder is vendored: the repo root
     assert kind in ("adjoint", "random"), kind
     assert grad_backend in ("github", "aws"), grad_backend
     arm = arm or kind
@@ -608,7 +609,8 @@ def find_arm(results, arm=None):
     return hit[0] if hit else None
 
 
-def advance(results, run_id, evo="evo", arm=None):
+def advance(results, run_id, evo=None, arm=None):
+    evo = evo or str(Path(__file__).resolve().parents[1])   # the builder is vendored: the repo root
     a = find_arm(results, arm)
     if a is None:
         print(f"no arm is waiting on {results}", file=sys.stderr)
@@ -663,7 +665,7 @@ def status():
 def main(argv):
     opt = lambda k, d=None: argv[argv.index(k) + 1] if k in argv else d
     cmd = argv[0] if argv else ""
-    evo = opt("--evo", os.environ.get("CARHYBRID_EVO", "evo"))
+    evo = opt("--evo", os.environ.get("CARHYBRID_EVO", str(Path(__file__).resolve().parents[1])))
     if cmd == "init":
         return init(argv[1], argv[2], arm=opt("--arm"), kind=opt("--kind", "adjoint"),
                     radius_mm=float(opt("--radius-mm", RADIUS0_MM)), seed=int(opt("--seed", SEED)),

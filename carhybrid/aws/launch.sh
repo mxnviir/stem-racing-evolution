@@ -23,9 +23,8 @@
 #   (the adjoint code is vendored in this branch: vendor/adjoint, shipped from HEAD as repo/adj)
 #   STOP_ON_FAIL=0  run every case even after one fails a gate (default 1: a failed case or gate F1/F3 stops the batch)
 #   DRY_RUN=1   package and print what would be sent, call no AWS API
-# What is shipped: this repository at HEAD (uncommitted changes are NOT included: commit first), the pinned builder
-# (EVO_SHA) and adjoint code (ADJ_SHA) as pinned in .github/workflows/carhybrid.yml, so the instance runs exactly what
-# the GitHub workflow would.
+# What is shipped: this repository at HEAD (uncommitted changes are NOT included: commit first), with the car builder
+# vendored in it and the adjoint code from vendor/adjoint, so the instance runs exactly what the GitHub workflow would.
 set -euo pipefail
 BATCH=${1:?usage: launch.sh <batch in carhybrid/request.json>}
 ROOT=$(git rev-parse --show-toplevel); cd "$ROOT"
@@ -37,7 +36,7 @@ fi
 REGION=${REGION:-us-east-1}; BUCKET=${BUCKET:-dry-run-bucket}; PROFILE_NAME=${PROFILE_NAME:-carhybrid-dafoam}
 export AWS_DEFAULT_REGION=$REGION
 WF=.github/workflows/carhybrid.yml
-EVO_SHA=$(sed -n 's/^ *EVO_SHA: *//p' $WF | head -1); ADJ_SHA=$(sed -n 's/^ *ADJ_SHA: *\([^ ]*\).*/\1/p' $WF | head -1)
+EVO_SHA=vendored; ADJ_SHA=$(sed -n 's/^ *ADJ_SHA: *\([^ ]*\).*/\1/p' $WF | head -1)
 PY_DEPS=$(sed -n 's/^ *PY_DEPS: *//p' $WF | head -1)
 RUN_ID=${RESUME:-${BATCH}_$(date -u +%Y%m%dT%H%M%SZ)}
 PREFIX=s3://$BUCKET/runs/$RUN_ID
@@ -79,15 +78,12 @@ PY
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   say "WARNING: uncommitted changes in $ROOT are not shipped (the archive is HEAD $(git rev-parse --short HEAD))"
 fi
-git cat-file -e "$EVO_SHA^{commit}" 2>/dev/null || git fetch -q origin "$EVO_SHA" || git fetch -q origin claude/loving-keller-q72mvv
-git cat-file -e "$EVO_SHA^{commit}" || { echo "builder commit $EVO_SHA not found (git fetch origin claude/loving-keller-q72mvv)"; exit 1; }
-mkdir -p "$WORKD/repo/evo" "$WORKD/repo/adj"
+mkdir -p "$WORKD/repo/adj"                                # the builder is vendored in the repository itself
 # results folders are not needed on the instance (it writes its own out/); everything else as the workflow checks out
 git archive HEAD | tar -x -C "$WORKD/repo" --exclude="carhybrid/results" --exclude="audit/results"
-git archive "$EVO_SHA" | tar -x -C "$WORKD/repo/evo"
 git archive HEAD vendor/adjoint | tar -x -C "$WORKD/repo/adj" --strip-components=2     # the vendored adjoint code
 tar -czf "$WORKD/code.tgz" -C "$WORKD" repo
-say "code: repo $(git rev-parse --short HEAD), builder ${EVO_SHA:0:7}, adjoint ${ADJ_SHA:0:7}; $(du -h "$WORKD/code.tgz" | cut -f1)"
+say "code: repo $(git rev-parse --short HEAD) (builder vendored), adjoint ${ADJ_SHA:0:7}; $(du -h "$WORKD/code.tgz" | cut -f1)"
 fi
 NCASES=$(python3 -c "import json; print(len(json.load(open('$WORKD/manifest.json'))['cases']))")
 MH=$(python3 -c "import json; print(json.load(open('$WORKD/manifest.json')).get('aws_max_hours') or '')")

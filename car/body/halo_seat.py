@@ -36,6 +36,13 @@ RIM_Z_MM = HALO_MIN_Z_MM + DEPTH_MM
 _H = 0.05                     # mm: the 2-D distance grids
 REAR_FACE_MM = 3.0            # the halo's rear face: what shows from behind over its last 3 mm
 LOFT_COVER_MM = 0.3           # the loft starts this much larger than the rear face all round
+# Owner, 2026-11-28: the optimiser may shape the halo->canister loft. What stays required is the rule's part: the
+# halo's whole rear face backed by body (the referee's team_halo_face_joined). The forced solid is now the first
+# LOFT_JOIN_MM of the loft behind the face (a joint the body field must meet; 8 mm: a 3 mm one, thinner than the ball,
+# left the face 88 % backed on the team car); the deck from there to the canister is
+# the body field's, like any other body surface (the T5.5 zone round the chamber is forced separately). None = the
+# whole loft to the canister, as before.
+LOFT_JOIN_MM = 8.0                  # longer than the 6.35 mm ball: a 3 mm joint did not survive milling (88 % of the face backed)
 LOFT_GAP_MM = 0.1             # ...and this far behind the seat (whose field is sampled at _H: no shared face)
 
 
@@ -191,7 +198,8 @@ def loft_solid(X, aY, Z, x_rear_mm, x_can_mm, z_can_mm, r_can_mm):
     d0 = _sample("rear", aY, Z) - LOFT_COVER_MM
     d1 = np.hypot(aY, np.asarray(Z, float) - z_can_mm) - r_can_mm
     d = (1.0 - s) * d0 + s * d1
-    return np.maximum(d, np.maximum(x_rear_mm - x, x - x_can_mm))
+    x_end = x_can_mm if LOFT_JOIN_MM is None else min(x_can_mm, x_rear_mm + LOFT_JOIN_MM)
+    return np.maximum(d, np.maximum(x_rear_mm - x, x - x_end))
 
 
 def loft_manifold_m(x_rear_mm, x_can_mm, z_can_mm, r_can_mm, n_x=24, n_ring=160, h=0.05):
@@ -204,7 +212,8 @@ def loft_manifold_m(x_rear_mm, x_can_mm, z_can_mm, r_can_mm, n_x=24, n_ring=160,
     import trimesh
     from skimage import measure
     import support_engine as se
-    xs = np.linspace(x_rear_mm + TOL_MM + LOFT_GAP_MM, x_can_mm + 0.5, n_x)
+    x_end = x_can_mm if LOFT_JOIN_MM is None else min(x_can_mm, x_rear_mm + LOFT_JOIN_MM)
+    xs = np.linspace(x_rear_mm + TOL_MM + LOFT_GAP_MM, x_end + 0.5, n_x)
     ys = np.arange(-22.0, 22.0 + h, h)
     zs = np.arange(10.0, z_can_mm + r_can_mm + 6.0, h)
     YY, ZZ = np.meshgrid(ys, zs, indexing="ij")

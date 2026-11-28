@@ -7,7 +7,7 @@
 #
 #   bash carhybrid/fine_adjoint.sh          (from the repository root, inputs from the environment)
 #
-# Inputs: NAME, LAYOUT (team | genes json | Lxxxx), U ("zero" | json list), K (frame, default 0), BG_DIV (default
+# Inputs: GENOME_KIND (levelset: carhybrid/genome_grad.py maps the gradient; else grad.py), NAME, LAYOUT (team | genes json | Lxxxx), U ("zero" | json list), K (frame, default 0), BG_DIV (default
 #   12.889), GRID (optional, passed to make_car.py and to grad.py if it takes --grid), SMOOTH (grad.py --smooth mm;
 #   default 10 on any grid but 5,2,3,4), NP (DAFoam MPI ranks, default all cores),
 #   SCORE_NP (score's ranks, default 4 = the audit protocol, as every hosted score), GATE_DOMAIN_JSON (meshing frame),
@@ -24,7 +24,7 @@
 set -uo pipefail
 ROOT=$(pwd)
 NAME=${NAME:?NAME}; LAYOUT=${LAYOUT:-team}; U=${U:-zero}; K=${K:-0}; BG_DIV=${BG_DIV:-12.889}; GRID=${GRID:-}
-ADJ=$(realpath "${ADJ:-adj}"); EVO=$(realpath "${EVO:-evo}"); CAR=${CAR:-/tmp/car}
+ADJ=$(realpath "${ADJ:-adj}"); EVO=$(realpath "${EVO:-.}"); CAR=${CAR:-/tmp/car}
 OUT=$(mkdir -p "${OUT:-out/$NAME}" && realpath "${OUT:-out/$NAME}")
 WORK=${WORK:-${RUNNER_TEMP:-/tmp}/fine_adjoint}
 NP=${NP:-$(nproc)}; SCORE_NP=${SCORE_NP:-4}
@@ -185,9 +185,15 @@ if [ -z "${STOP:-}" ] && [ -f "$OUT/dafoam_sens.npz" ]; then
   # the 720-number grid needs smoothing of the surface sensitivities (grad.py: --smooth 10 mm or more there)
   if [ -z "${SMOOTH:-}" ] && [ -n "$GRID" ] && [ "$GRID" != "5,2,3,4" ]; then SMOOTH=10; fi
   if [ -n "${SMOOTH:-}" ] && echo "$HELP" | grep -q -- "--smooth"; then GA+=(--smooth "$SMOOTH"); fi
+  if [ "${GENOME_KIND:-}" = "levelset" ]; then              # a level-set genome's coefficients (carhybrid/genome_grad.py)
+    say "genome_grad.py --d20 $D20 --l20 $L20"
+    $PY -W ignore carhybrid/genome_grad.py "$EVO" "$CAR/rec.json" "$OUT/dafoam_sens.npz" "$OUT/grad.json" --d20 "$D20" --l20 "$L20" 2>&1 | tail -20 \
+      || say "genome gradient failed"
+  else
   say "grad.py ${GA[*]}"
   $PY -W ignore carhybrid/grad.py "$EVO" "$CAR/rec.json" "$OUT/dafoam_sens.npz" "$U" "$OUT/grad.json" "${GA[@]}" 2>&1 | tail -20 \
     || say "grad mapping failed"
+  fi
   echo "=== grad.json"; head -c 2000 "$OUT/grad.json" 2>/dev/null; echo
   # the rear wing's and its struts' numbers (carhybrid/wing_grad.py; WING_GRAD = "default" or a comma list of names)
   if [ -n "${WING_GRAD:-}" ] && [ -f "$CAR/evo/parts/rwing_ctx.pkl" ]; then

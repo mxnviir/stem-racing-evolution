@@ -2,7 +2,7 @@
 occupancy on a fine grid ("shrink-wrap"), then reduced with a topology-preserving edge collapse.
 
 Why: the union of the car's parts carries hundreds of needle triangles and 0.03 mm ledges (where
-parts meet, where the halves overlap at the centre plane); SimScale's importer rejects them
+parts meet, where the halves overlap at the centre plane); CFD surface importers reject them, first seen in the former SimScale route
 ('fault-edge-invalid', 'fault-face-tessellation_failed', both reference uploads, 2026-11-22), and
 neither simplification nor isotropic remeshing removes them. Rebuilt from the grid, nothing thinner
 than about one cell survives -- which is also what guarantees there is no slit or void left.

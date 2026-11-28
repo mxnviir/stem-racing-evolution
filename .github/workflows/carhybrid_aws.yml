@@ -23,7 +23,6 @@ on:
 permissions: { contents: write, actions: write, id-token: write }
 
 env:
-  EVO_SHA: e9c896b9774622eb53552db5b1e2d36d4108b5a1
   PY_DEPS: scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma
 
 jobs:
@@ -64,7 +63,6 @@ jobs:
           EOF
           sed -i 's/^ *//' ~/.config/carhybrid/aws.env
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch -q origin claude/loving-keller-q72mvv || true      # launch.sh archives the pinned builder
 
       - name: launch
         id: launch
@@ -116,14 +114,10 @@ jobs:
       - uses: actions/setup-python@v5
         if: steps.wait.outputs.state == 'done'
         with: { python-version: "3.11" }
-      - uses: actions/checkout@v4
-        if: steps.wait.outputs.state == 'done'
-        with: { repository: mxnviir/stem-racing-evolution, ref: "${{ env.EVO_SHA }}", path: evo }
       - name: fetch, commit, advance the loop, dispatch the next stage
         if: steps.wait.outputs.state == 'done'
-        env: { GH_TOKEN: "${{ github.token }}", RID: "${{ steps.launch.outputs.run_id || github.event.inputs.run_id }}", CARHYBRID_EVO: evo }
+        env: { GH_TOKEN: "${{ github.token }}", RID: "${{ steps.launch.outputs.run_id || github.event.inputs.run_id }}" }
         run: |
-          echo "evo/" >> .git/info/exclude
           git pull -q --rebase origin ${{ github.ref_name }}
           bash carhybrid/aws/fetch.sh "$RID" | tail -20
           BATCH=$(python3 -c "import json; print(json.load(open('carhybrid/aws/pending/$RID.json'))['batch'])" 2>/dev/null || ls -t carhybrid/results | head -1)
@@ -133,8 +127,8 @@ jobs:
             loop*)
               (for i in 1 2 3; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
               sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 > /dev/null
-              pip install -q $PY_DEPS && python evo_patches/apply.py evo > /dev/null
-              set +e; python carhybrid/loop.py advance "carhybrid/results/$BATCH" "aws-$RID" --evo evo | tee /tmp/advance.out; RC=${PIPESTATUS[0]}; set -e
+              pip install -q $PY_DEPS
+              set +e; python carhybrid/loop.py advance "carhybrid/results/$BATCH" "aws-$RID" | tee /tmp/advance.out; RC=${PIPESTATUS[0]}; set -e
               [ $RC -eq 0 ] || [ $RC -eq 3 ] || [ $RC -eq 4 ] || { echo "loop.py advance failed ($RC)"; exit 1; }
               git add carhybrid && git commit -qm "carhybrid loop: advance after $BATCH (AWS run $RID)" || true
               ;;

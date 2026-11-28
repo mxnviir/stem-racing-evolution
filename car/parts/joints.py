@@ -390,14 +390,19 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
     printed parts and the full-car mass change per part (kg)."""
     import trimesh
     from pathlib import Path
-    keep = trimesh.creation.box(bounds=[[x_ref_a_mm / 1e3, -0.01, -0.01], [1.0, 0.2, 0.2]])
-    milled = _bool("intersection", [body_half, keep])          # aft of Ref A
+    # evo_patches/nose_material.py: a split nose's foam is milled with the body (from x_cut), its print already
+    # carries the tenon and the body the pocket: the print is kept as it is, glued in (not cut again here)
+    split = (assembly.get("info") or {}).get("nose_split")
+    x_keep = split["x_cut_mm"] if split else x_ref_a_mm
+    keep = trimesh.creation.box(bounds=[[x_keep / 1e3, -0.01, -0.01], [1.0, 0.2, 0.2]])
+    milled = _bool("intersection", [body_half, keep])          # aft of Ref A (or of a foam nose's face)
     from geometry_contract import MODEL_BLOCK_BORE_DEPTH_MM
     ko = t55_keep_out(rear_face_mm - MODEL_BLOCK_BORE_DEPTH_MM - 4.0, rear_face_mm + 1.0)
     parts = {s["name"]: trimesh.load(s["stl"], force="mesh") for s in assembly["extra_surfaces"]
              if not s["name"].startswith("wheel") and s["name"] != "halo"}
+    split_nose = parts.pop("nose", None) if split else None      # (evo_patches/nose_material.py)
     cone = parts.get("nose")                  # the CFD cone (Part 4 nose.py), if any
-    np_ = nose_part(body_half, x_ref_a_mm)
+    np_ = nose_part(body_half, x_ref_a_mm) if not split else None
     if np_ is not None:
         parts["nose"] = np_
     elif cone is not None:
@@ -427,6 +432,13 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
                                      "pocket_cm3_per_side": j.pocket_cm3,
                                      "embedded_cm3_per_side": j.embedded_cm3}
         report["mass_delta_kg"][name] = dm
+    if split_nose is not None:    # evo_patches/nose_material.py: glued on its face and by its tenon in the pocket
+        parts["nose"] = split_nose
+        t = split.get("tenon")
+        report["parts"]["nose"] = ({"joint": "tenon glued in a pocket from the bottom, face glued at x_cut (nose_split)",
+                                    "pocket_cm3_per_side": (t["x1"] - t["x0"]) * t["hw"] * (t["z1"] - t["z0"]) / 1e3}
+                                   if t else {"joint": "face glued at x_cut, no tenon fits (nose_split)"})
+        report["mass_delta_kg"]["nose"] = 0.0
     mb = machined_body(milled, joints)
     report["machined_body_cm3_full"] = 2 * abs(mb.volume) * 1e6
     report["machined_body_watertight"] = bool(mb.is_watertight)

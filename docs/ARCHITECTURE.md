@@ -1,12 +1,13 @@
 # Architecture
 
-Three searches share one car builder, one CFD route and one race model.
+One car builder, one CFD route (OpenFOAM, `carhybrid/`) and one race model. The builder is vendored in this
+repository (docs/VENDORED_BUILDER.md); the SimScale route and the SimScale searches were removed on 2026-11-28.
 
 ```
                  genes (numbers in [0, 1])
                           |
-   search/layout  ->  layout_genes.decode  ->  layout, body loft, nose, wings, cargo, lattice
-   search/shape   ->  (stage-1 layout + a lattice of control points)
+   search/layout  ->  layout_genes.decode  ->  layout, free-form body, nose, wings, cargo
+   search/shape   ->  shape_space: the free-form body's stage-2 numbers
                           |
                  search/layout/layout_car.build
                           |   runs car/build/run_car.py (a subprocess per car)
@@ -18,23 +19,18 @@ Three searches share one car builder, one CFD route and one race model.
    layout_car.judge   waivers (below), mass + lead to 48.2 g, COM
    layout_car.export_cfd   ONE closed solid of the whole car with its supports (cfd/layout_wrap.py)
                           |
-   cfd/   simscale_layout.LayoutEvaluator: reduce to N triangles -> air volume with exact wheels (STEP)
-          -> SimScale import -> mesh -> k-omega SST, 1000 iterations -> drag and lift
+   carhybrid/adapt.py -> OpenFOAM half car -> the audit protocol (fresh wall-resolved mesh, k-omega SST,
+          1000 iterations, mean of 200-1000) -> drag and lift; DAFoam for their surface sensitivities
                           |
-   search/sidepod/objective.RaceModel (car/race): race time with THIS car's wheelbase, thrust point,
-   mass and COM  ->  the search is told the race time
+   search/layout/race.py -> car/race/objective.RaceModel: race time with THIS car's wheelbase, thrust point,
+   mass and COM
 ```
-
-The sidepod search is older and narrower: the team's own STEP outside the sidepod region, a voxel field
-inside it (search/sidepod/geometry.py), the same SimScale evaluator (cfd/simscale_step_eval.py) with the
-pod as triangles and the rest exact CAD.
 
 ## Frames and units
 
-- Car frame (car/, search/layout, search/shape, cfd/): x from the nose tip towards the tail, y left,
+- Car frame (car/, search/layout, search/shape, cfd/, carhybrid/): x from the nose tip towards the tail, y left,
   z up from the track; mm in the builder, metres in the CFD files. Ref A = front axle - 16 mm,
   Ref B = rear axle + 16 mm.
-- Team STEP frame (search/sidepod/geometry.py): x forward (nose at +x), mm. `Car.to_car_frame` mirrors it.
 - Forces: whole car (the CFD is a half car; x2), at 20 m/s, `D20_N` and `L20_N`.
 
 ## The pieces
@@ -132,25 +128,20 @@ typed from the regulations; `docs/RULES.md` maps every rule to its check).
 ### car/race (was Part 2)
 `race_objective.py`: the race simulation (measured thrust sheet, mass, wheel inertia, rolling and guide
 friction, drag and lift), `pitch_balance.py`: axle loads with the thrust line above or below the COM,
-`physics_contract.py`: calibrated constants. `search/sidepod/objective.RaceModel` wraps it for one car's
-layout.
+`physics_contract.py`: calibrated constants. `objective.RaceModel` wraps it for one car's layout
+(`search/layout/race.py` builds it from a decoded layout).
 
 ### cfd
 - `layout_wrap.py`: the merged car rebuilt from its own occupancy on a 0.3 mm grid and reduced with a
-  topology-keeping edge collapse. The union of parts carries needle triangles and 0.03 mm ledges that
-  SimScale's importer rejects; nothing thinner than a cell survives the rebuild, so no slit or void is left.
-- `simscale_step_eval.py`: the SimScale state machine (keys, project, import, mesh, run, forces), one
-  case per car, restartable from its JSON state; retires a key on 402/403 or a quota message and moves
-  its unfinished cases to the next key; flags diverged runs.
-- `simscale_template.py`: the simulation spec (half car, 20 m/s inlet, moving road 0.15 mm under the
-  wheels, rotating wheels, k-omega SST, manual mesh 30 mm far field / 0.8 mm smallest, 1.5 mm refinement box;
-  small-feature suppression 0.05 mm for the sidepod route, 0.8 mm for the whole car, see RUNBOOK "Meshing").
-- `simscale_step_domain.py`: the half wind tunnel with the car cut out, faces named for the boundary
-  conditions, written as STEP.
+  topology-keeping edge collapse. The union of parts carries needle triangles and 0.03 mm ledges that CFD surface
+  importers reject; nothing thinner than a cell survives the rebuild, so no slit or void is left.
 - `cadio.py`: mesh <-> OpenCASCADE / manifold3d helpers.
 
 ### search
-See [SEARCH.md](SEARCH.md).
+`search/layout`: the layout numbers (`layout_genes`, `layout_params.json`), one car's build record
+(`layout_car`), the race time (`race.py`), named layouts of the earlier search (`named_layouts.json`, genes only).
+`search/shape/shape_space.py`: the free-form body's stage-2 grid. The searches themselves live in `carhybrid/`
+(the adjoint loop, the Bayesian layout search, evolution).
 
 ## What is waived, and why
 

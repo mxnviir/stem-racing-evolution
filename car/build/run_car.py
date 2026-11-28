@@ -12,7 +12,7 @@ run_car.py -- one whole car: build it and judge it.
   4. REPORT    report.md + summary.json (mass, COM, every check with its margin).
 
 The searches (search/layout, search/shape) call this per car with --support engine --no-joints and a
-fixed skin, then time the car on SimScale themselves (cfd/). Every stage writes its artefacts to
+fixed skin; the car is then timed by OpenFOAM (carhybrid/: adapt.py, the audit protocol). Every stage writes its artefacts to
 --out; the run never hides a failure.
 """
 from __future__ import annotations
@@ -64,7 +64,7 @@ def build_body(a, out: Path):
                  rear_len_mm=getattr(a, "rear_mm", None), with_cargo=not getattr(a, "no_cargo", False),
                  cargo_placement=json.loads(a.cargo_json) if getattr(a, "cargo_json", None) else None,
                  lattice=json.loads(a.lattice_json) if getattr(a, "lattice_json", None) else None,
-                 freeform=_freeform(a))
+                 freeform=_freeform(a), nose_split=getattr(a, "_nose_split", None))   # (evo_patches/nose_material.py)
     return g, {"param_body": bp.as_dict(), "spacing_mm": a.cfd_mm,
                "build": getattr(g, "build_report", {})}
 
@@ -86,8 +86,12 @@ def parts_and_joints(a, out: Path, geom, body_stl: Path, parts_dir: str, **p4kw)
         # foam plus the printed parts as drawn; a finalist is rebuilt with the joints.
         import unified_phi as up
         body_g = sum(c.mass_kg for c in up.compute_mass_com(geom)) * 1e3
-        asm["joints"] = {"manufactured_g": body_g + sum(asm["parts_mass_g"].values()), "mass_delta_kg": {},
-                         "manufactured": {}, "skipped": True}
+        # evo_patches P1: the wheel supports (part + hubcap - the foam its slot removes, per side, as Part 4
+        # puts them in the wheels' masses the race model uses) are made and weighed too. Without them T3.6
+        # read 45.29 g for the team car the race model weighs at 53.79 g (supports 8.50 g).
+        sup_g = 2.0 * sum(asm.get("info", {}).get("support_mass_g_each", []))
+        asm["joints"] = {"manufactured_g": body_g + sum(asm["parts_mass_g"].values()) + sup_g, "mass_delta_kg": {},
+                         "manufactured": {}, "skipped": True, "supports_g": sup_g}
         return asm
     import trimesh
     lm = geom.landmarks
@@ -187,10 +191,36 @@ def build_car(a, out: Path, **p4kw):
     info["build_passes"] = pass_
     info["body_targets_g"] = [p[0] * 1e3 for p in pts]
     info["car_mass_error_g"] = err * 1e3
-    info["mass_converged"] = abs(err) <= MASS_TOL_KG
-    if not info["mass_converged"]:
+    # evo_patches P2: a fixed skin is not sized (param_body.build: make(skin_offset_mm), one pass): its
+    # body is what the design draws, so the optimiser's mass changes reach the race model; no target applies.
+    info["sized"] = getattr(a, "skin_mm", None) is None
+    info["mass_converged"] = (abs(err) <= MASS_TOL_KG) if info["sized"] else None
+    if info["sized"] and not info["mass_converged"]:
         log(f"  MASS NOT CONVERGED: car {(T + err)*1e3:.3f} g, {err*1e3:+.3f} g from the target")
+    elif not info["sized"]:
+        log(f"  fixed skin, not sized: car {(T + err)*1e3:.3f} g as built")
     return geom, info, asm
+
+
+def _nose_split(a, nk):
+    """evo_patches/nose_material.py: the nose's material plan for this car (car/body/nose_split.py), once per run:
+    a free-form car with the searches' front wing and a fixed skin (every search build). None: all printed."""
+    import os
+    if hasattr(a, "_nose_split"):
+        return a._nose_split
+    plan = None
+    ff = _freeform(a)
+    fj = json.loads(a.fwing_json) if getattr(a, "fwing_json", None) else {}
+    if (os.environ.get("EVO_NOSE_SPLIT", "1") != "0" and ff is not None and "pieces" in fj
+            and getattr(a, "skin_mm", None) is not None):
+        import nose_split as nsx
+        rear = a.rear_mm if getattr(a, "rear_mm", None) is not None else 56.0      # Ref B + 40
+        plan = nsx.plan(ff, a.x_front, a.W, rear, fj, nk, a.skin_mm)
+        (Path(a.out) / "nose_split.json").write_text(json.dumps(plan, indent=1, default=float))
+        log(f"  nose: printed ahead of x {plan['x_cut_mm']:.2f} mm ({plan['decided_by']}), foam "
+            f"{plan['foam_len_mm']:.2f} mm to Ref A, tenon {'yes' if plan.get('tenon') else 'no'}")
+    a._nose_split = plan
+    return plan
 
 
 def part4_kwargs(a) -> dict:
@@ -210,6 +240,7 @@ def part4_kwargs(a) -> dict:
         nk.update(json.loads(a.nose_json))
     kw = {"support": sup, "nose": ns.NoseCone(**nk), "freeform": _freeform(a),
           "supports": not getattr(a, "no_supports", False), "tethers": not getattr(a, "no_tethers", False)}
+    kw["nose_split"] = _nose_split(a, nk)            # evo_patches/nose_material.py
     if getattr(a, "tether_json", None):
         kw["tether_offsets_mm"] = tuple(json.loads(a.tether_json))
     if getattr(a, "rear_mm", None) is not None:
@@ -236,11 +267,61 @@ def part4_kwargs(a) -> dict:
 SPECK_MM3 = 20.0          # a field piece this small, not in the made body, is not a second body (T4.1)
 
 
+def _clamp_to_official_block(half, path):
+    """evo_patches L2: the half body (metres) intersected with the official Model Block as the referee places it
+    (legality.block_body_inside_official_block: rear face = measured bore end + 52 mm, bore on the measured axis,
+    underside slot), every face 0.02 mm inside the referee's. Returns the body (unchanged if the boolean fails or
+    would remove more than 5 %), and writes what it did to body_clamp.json next to path."""
+    import numpy as np
+    import trimesh
+    import legality as _lg
+    rep = {"applied": False}
+    try:
+        pm = half.copy(); pm.apply_scale(1e3)
+        mir = pm.copy(); mir.vertices[:, 1] *= -1.0; mir.invert()
+        full = trimesh.boolean.union([pm, mir], engine="manifold")
+        ch = _lg.chamber_measures(full)
+        if ch is None:
+            rep["why"] = "no chamber found"
+        else:
+            rear = ch["rim_x_mm"] - ch["depth_mm"] + _lg.rc.BLOCK_BORE_DEPTH_MM
+            blk = _lg.official_block_mm(rear, slack_mm=-0.02, axis_z_mm=ch["axis_z_mm"])
+            out = trimesh.boolean.intersection([pm, blk], engine="manifold")
+            v0 = abs(float(pm.volume))
+            removed = v0 - abs(float(out.volume)) if out is not None and not out.is_empty else v0
+            rep.update(block_rear_face_mm=rear, removed_mm3=round(removed, 3), body_mm3=round(v0, 1))
+            if out is None or out.is_empty or not out.is_volume:
+                rep["why"] = "the intersection is not a volume"
+            elif removed > 0.05 * v0:
+                rep["why"] = "it would remove more than 5 % of the body"
+            else:
+                out.apply_scale(1e-3)
+                half, rep["applied"] = out, True
+    except Exception as e:                                   # noqa: BLE001  (never fails a build: the referee judges)
+        rep["why"] = f"error: {e!r}"[:300]
+    path.with_name("body_clamp.json").write_text(json.dumps(rep, indent=1, default=float))
+    return half
+
+
 def export_body(geom, path: Path) -> dict:
     import unified_phi as up
     from scipy.ndimage import label
     half = up.extract_half_surface(geom)
     half.vertices[half.vertices[:, 1] < 0, 1] = 0.0
+    _ns = (getattr(geom, "landmarks", None) or {}).get("nose_split")
+    if _ns:     # evo_patches/nose_material.py: the foam nose's face cut exactly at x_cut, the tenon's pocket
+        import nose_split as _nsx
+        # the foam inside the block as the referee places it on THIS body (its measured bore), the plan updated
+        _ns = _nsx.fit_to_block(half, _ns)
+        geom.landmarks["nose_split"] = _ns
+        path.with_name("nose_split.json").write_text(json.dumps(_ns, indent=1, default=float))
+        half, _ten = _nsx.cut_body(half, _ns)
+        _tp = path.with_name("nose_tenon_half.stl")
+        if _ten is not None:
+            _ten.export(str(_tp))
+        elif _tp.exists():
+            _tp.unlink()
+    half = _clamp_to_official_block(half, path)      # evo_patches L2: inside the block the referee places
     if len(half.faces) > MAX_BODY_FACES:      # a 0.3 mm grid otherwise runs a 16 GB machine out of memory
         # manifold's simplify keeps it a closed solid, which decimation does not (20 um)
         import manifold3d as m3

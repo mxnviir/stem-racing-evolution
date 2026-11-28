@@ -328,7 +328,7 @@ def test_wing_arm_without_wing_grad_retries(env, monkeypatch):
 
 def test_real_race_time(tmp_path):
     """frame_score with the evolution race model on P0's frame-0 score: T = race_time(rec, 2 D, 2 L) (whole car)."""
-    evo = Path(os.environ.get("CARHYBRID_EVO", CH.parent / "evo"))
+    evo = Path(os.environ.get("CARHYBRID_EVO", CH.parent))
     if not (evo / "repo_paths.py").exists():
         pytest.skip("no evolution checkout (CARHYBRID_EVO)")
     src = CH / "results" / "p0" / "p0_team_score_k0"

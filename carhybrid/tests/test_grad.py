@@ -16,7 +16,7 @@ sys.path.insert(0, str(CH))
 import grad as G  # noqa: E402
 
 P0 = CH / "results" / "p0" / "p0_team_dafoam"
-EVO = Path(os.environ.get("CARHYBRID_EVO", CH.parent / "evo"))
+EVO = Path(os.environ.get("CARHYBRID_EVO", CH.parent))
 pytestmark = pytest.mark.skipif(not (EVO / "repo_paths.py").exists(), reason="no evolution checkout (CARHYBRID_EVO)")
 FINE = "24,9,12,9"
 

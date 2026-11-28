@@ -1,4 +1,4 @@
-"""One car of the layout search: genes -> Parts 1-5 build -> legality -> mass -> SimScale folder.
+"""One car of the layout search: genes -> Parts 1-5 build -> legality -> mass -> CFD export (body_full.stl, wheels; carhybrid/adapt.py takes it to OpenFOAM).
 
 The whole car is made by the repo's own pipeline (car/build/run_car.py, --gate-only):
 Part 1's parametric body (param_body: the halo-canister loft through eight stations from Ref A
@@ -125,6 +125,7 @@ def judge(out: Path, rec: dict, d: dict, rc=0) -> dict:
     return _save(out, rec)
 
 
+BLOCK_SPECK_MM3 = 1.0                    # outside the block by less than this in one place: a grid speck, not a body
 BORE_BOX = ((-9.2, 9.2), (21.8, 40.2))   # |y|, z of the 18.15 mm bore round the 31 mm chamber axis, 0.1 mm over
 
 
@@ -138,9 +139,12 @@ def _grid_bore(key, S) -> bool:
     if key == "T5.5_chamber_clear":
         return bool(note) and all(part.strip().startswith("machined_body") for part in note.split(","))
     if key == "block_body_inside_official_block":
-        boxes = re.findall(r"\[\[([-\d.]+), ([-\d.]+), ([-\d.]+)\], \[([-\d.]+), ([-\d.]+), ([-\d.]+)\]\]", note)
+        # each "<v> mm3 in [[x, y, z], [x, y, z]]": the bore's own envelope is waived, and so are specks under
+        # SPECK_MM3 anywhere (a free-form surface grazing the block's floor by a cell edge: 0.2 mm3, 2026-11-28)
+        boxes = re.findall(r"([\d.]+) mm3 in \[\[([-\d.]+), ([-\d.]+), ([-\d.]+)\], \[([-\d.]+), ([-\d.]+), ([-\d.]+)\]\]", note)
         (ylo, yhi), (zlo, zhi) = BORE_BOX
-        return bool(boxes) and all(ylo <= float(b[1]) and float(b[4]) <= yhi and zlo <= float(b[2]) and float(b[5]) <= zhi
+        return bool(boxes) and all(float(b[0]) < BLOCK_SPECK_MM3 or
+                                   (ylo <= float(b[2]) and float(b[5]) <= yhi and zlo <= float(b[3]) and float(b[6]) <= zhi)
                                    for b in boxes)
     return False
 
@@ -182,7 +186,10 @@ def mass(out: Path, d) -> dict:
     rear_face = d["x_front"] + d["W"] + d["rear"]
     items.append(("cartridge", CARTRIDGE_SHELL_G, rear_face + CARTRIDGE_OUT_MM - 32.5, CHAMBER_Z_MM))
     tot = sum(i[1] for i in items)
-    return dict(car_g=car_g, foam_g=foam, lead_g=lead, lead_cap_g=cap, race_mass_g=tot,
+    # evo_patches/nose_material.py: the nose's foam is in "foam" (the body's mesh), its print in "printed"
+    _ns = (asm.get("info") or {}).get("nose_split") or {}
+    nose_split = {k: _ns.get(k) for k in ("x_cut_mm", "foam_len_mm", "decided_by", "foam_g", "printed_g")} if _ns else None
+    return dict(nose_split=nose_split, car_g=car_g, foam_g=foam, lead_g=lead, lead_cap_g=cap, race_mass_g=tot,
                 com_x_car_mm=sum(i[1] * i[2] for i in items) / tot, com_z_mm=sum(i[1] * i[3] for i in items) / tot,
                 items={i[0]: [round(float(v), 3) for v in i[1:]] for i in items})
 

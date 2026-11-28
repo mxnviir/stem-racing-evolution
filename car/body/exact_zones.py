@@ -151,7 +151,8 @@ def block_slot(X, aY, Z):
 def t851_cap(X, aY, Z, ref_A_mm):
     """unified_phi.build_rule_masks' T8.5.1 cap: within 1 mm of Ref A the body stays inside
     14.5 mm of the centreline and 24.5 mm of the track (the mask adds a cell; not needed)."""
-    return np.minimum(ref_A_mm + 1.0 - X, np.maximum(aY - 14.5, Z - 24.5))
+    import unified_phi as _up                    # (evo_patches/nose_material.py: T851_CAP_AFT_MM)
+    return np.minimum(ref_A_mm + getattr(_up, "T851_CAP_AFT_MM", 1.0) - X, np.maximum(aY - 14.5, Z - 24.5))
 def _shift(a, s, axis, fill=0.0):
     """a moved by s cells along axis (value at p is a[p - s]); the cells it uncovers get fill."""
     out = np.full_like(a, fill)

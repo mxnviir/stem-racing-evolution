@@ -15,10 +15,9 @@ FOLDERS = {
     "race": ROOT / "car" / "race",          # race-time model, thrust data, mass/COM roll-up
     "parts": ROOT / "car" / "parts",        # nose, wings, wheels, halo, tether guides, joints
     "build": ROOT / "car" / "build",        # one whole car: build + referee
-    "cfd": ROOT / "cfd",                    # SimScale route: air volume, surface, evaluator
-    "sidepod": ROOT / "search" / "sidepod", # CMA on the team car's sidepods
-    "layout": ROOT / "search" / "layout",   # stage 1: the layout numbers (Bayesian)
-    "shape": ROOT / "search" / "shape",     # stage 2: free-form body (CMA)
+    "cfd": ROOT / "cfd",                    # CAD I/O and the closed CFD surface (cadio, layout_wrap)
+    "layout": ROOT / "search" / "layout",   # the layout numbers, the car record, the race time (race.py)
+    "shape": ROOT / "search" / "shape",     # the free-form body's stage-2 numbers (shape_space.py)
 }
 
 

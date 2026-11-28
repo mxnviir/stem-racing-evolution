@@ -1,8 +1,7 @@
 name: carhybrid
 run-name: "Whole-car hybrid: ${{ github.event.inputs.batch || 'request file' }}"
 
-# carhybrid/DESIGN.md. Each case builds one whole car with the pinned evolution builder (another agent's branch
-# claude/loving-keller-q72mvv at EVO_SHA, read only), adapts it to an OpenFOAM half car, and either scores it on the
+# carhybrid/DESIGN.md. Each case builds one whole car with this branch's builder (car/, search/; vendored), adapts it to an OpenFOAM half car, and either scores it on the
 # audit protocol ("score") or computes its coarse DAFoam gradient and maps it to stage 2's free-form numbers
 # ("dafoam"). Launch: commit carhybrid/request.json on this branch.
 # "fine_adjoint" (carhybrid/FINE_ADJOINT.md, job body carhybrid/fine_adjoint.sh): the score of frame k with its state
@@ -20,7 +19,8 @@ on:
 permissions: { contents: write }
 
 env:
-  EVO_SHA: e9c896b9774622eb53552db5b1e2d36d4108b5a1
+  # the car builder is vendored in this branch (car/, search/, cfd/: e9c896b of claude/loving-keller-q72mvv with every
+  # evo_patches fix applied, the SimScale route removed; docs/VENDORED_BUILDER.md)
   ADJ_SHA: 9ab9092debd0e0297b290d886bf45a765045448c   # provenance only: vendor/adjoint was copied from this commit
   PY_DEPS: scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma
   OMPI_MCA_rmaps_base_oversubscribe: "1"
@@ -49,9 +49,9 @@ jobs:
           b = os.environ.get("I_BATCH") or r["launch"]
           # carhybrid/loop.py writes each stage's cases to carhybrid/loop/batches/<batch>.json (one file per batch, so
           # two arms never edit the same file); request.json holds every other batch
-          lb = f"carhybrid/loop/batches/{b}.json"
-          if b not in r["batches"] and os.path.exists(lb):
-              r["batches"][b] = json.load(open(lb))
+          for lb in (f"carhybrid/loop/batches/{b}.json", f"carhybrid/evolve/batches/{b}.json"):
+              if b not in r["batches"] and os.path.exists(lb):
+                  r["batches"][b] = json.load(open(lb))
           # a push launches only when it changed "launch": any other edit of request.json (adding a batch) must not
           # re-run the current launch batch (commit 9b41a11 re-launched all of P1 that way)
           skip = False
@@ -89,8 +89,6 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
           sudo fallocate -l 10G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { repository: mxnviir/stem-racing-evolution, ref: "${{ env.EVO_SHA }}", path: evo }
       - name: the adjoint code, vendored in this branch (vendor/adjoint/VENDORED.md; patched in the copy, never committed)
         run: cp -r vendor/adjoint adj
       - uses: actions/setup-python@v5
@@ -108,7 +106,6 @@ jobs:
           fi
           pip install $PY_DEPS
           python seedhybrid/patch_adj.py adj
-          python evo_patches/apply.py evo                     # this branch's fixes to the pinned builder (evo_patches/README.md)
           case "${{ matrix.case.type }}" in dafoam|fine_adjoint) for i in 1 2 3; do docker pull -q dafoam/opt-packages:v5.1.1 && break; sleep 30; done;; esac
       - name: build the car (evolution builder) and adapt it for OpenFOAM
         timeout-minutes: 90
@@ -117,7 +114,14 @@ jobs:
           mkdir -p out/${{ matrix.case.name }}
           rm -rf /tmp/car                                     # a self-hosted machine keeps /tmp between jobs
           set +e
-          python -W ignore carhybrid/make_car.py evo "$LAYOUT" "$U" /tmp/car ${{ matrix.case.grid && format('--grid {0}', matrix.case.grid) || '' }} ${WING:+--wing "$WING"} > out/${{ matrix.case.name }}/make_car.log 2>&1
+          if [ "${{ matrix.case.type }}" = "evo" ]; then
+            # carhybrid/EVOLUTION.md: the genome projected onto the rules (kept as genome.json: what is built is what is
+            # inherited), then built
+            python -W ignore carhybrid/genome.py project "${{ matrix.case.genome }}" out/${{ matrix.case.name }}/genome.json out/${{ matrix.case.name }}/project.json 2>&1 | grep -v "HiGHS\|THIRD_PARTY" | tail -3
+            python -W ignore carhybrid/make_car.py . --genome out/${{ matrix.case.name }}/genome.json /tmp/car > out/${{ matrix.case.name }}/make_car.log 2>&1
+          else
+            python -W ignore carhybrid/make_car.py . "$LAYOUT" "$U" /tmp/car ${{ matrix.case.grid && format('--grid {0}', matrix.case.grid) || '' }} ${WING:+--wing "$WING"} > out/${{ matrix.case.name }}/make_car.log 2>&1
+          fi
           RC=$?
           set -e
           tail -c 2500 out/${{ matrix.case.name }}/make_car.log
@@ -128,16 +132,23 @@ jobs:
           # renders and the shape audit of every car built (owner 2026-11-28: renders of all; no extreme squareness or
           # hard-coded shapes)
           if [ -f /tmp/car/evo/body_half.stl ] && [ -f /tmp/car/evo/parts/assembly.json ]; then
-            (cd evo && python -W ignore search/layout/layout_render.py /tmp/car/evo /tmp/render_full.png > /dev/null 2>&1) || echo "render failed"
+            python -W ignore search/layout/layout_render.py /tmp/car/evo /tmp/render_full.png > /dev/null 2>&1 || echo "render failed"
             python3 -c "from PIL import Image; im = Image.open('/tmp/render_full.png'); im.thumbnail((1400, 1600)); im.save('out/${{ matrix.case.name }}/render.png', optimize=True)" 2>/dev/null || true
             python -W ignore carhybrid/shape_audit.py /tmp/car/evo out/${{ matrix.case.name }}/shape.json || echo "shape audit failed"
           fi
           if [ "${{ matrix.case.type }}" = "build" ]; then exit 0; fi       # build-only cases: the verdict is the result
+          if [ "${{ matrix.case.type }}" = "evo" ] && [ $RC -eq 0 ]; then
+            python -W ignore carhybrid/genome.py descr /tmp/car/evo out/${{ matrix.case.name }}/descr.json || true
+            echo '${{ toJSON(matrix.case) }}' > /tmp/evo_case.json
+            set +e; python -W ignore carhybrid/evolve.py screen /tmp/car/rec.json /tmp/evo_case.json out/${{ matrix.case.name }}/result.json; SC=$?; set -e
+            [ $SC -eq 10 ] && echo "screened out by its mass: no CFD"
+          fi
           exit $RC
       - name: score (audit protocol; fresh wall-resolved mesh, production scheme, 1000 its)
-        if: matrix.case.type == 'score'
+        if: matrix.case.type == 'score' || (matrix.case.type == 'evo' && matrix.case.mode == 'score')
         timeout-minutes: 300
         run: |
+          if grep -q '"screened": true' out/${{ matrix.case.name }}/result.json 2>/dev/null; then echo "screened: not scored"; exit 0; fi
           source /usr/lib/openfoam/openfoam2412/etc/bashrc || true
           export GATE_DOMAIN_JSON='${{ needs.init.outputs.domain }}'
           python3 -c "import json; print(json.dumps({'name': '${{ matrix.case.name }}', 'design': 'folder:/tmp/car/cfd', 'k': ${{ matrix.case.k || 0 }}, 'bg_div': ${{ matrix.case.bg_div || needs.init.outputs.bgdiv }}}))" > /tmp/case.json
@@ -161,10 +172,10 @@ jobs:
           grep -E "DAFOAM|Killed|Maximum resident" $O/dafoam.out || tail -30 $O/dafoam.out
           cp gate/dafoam_case/dafoam_sens.npz gate/dafoam_case/dafoam_sens.json $O/ 2>/dev/null || { echo "no gradient"; exit 0; }
           cd $GITHUB_WORKSPACE
-          python -W ignore carhybrid/grad.py evo /tmp/car/rec.json $O/dafoam_sens.npz "$U" $O/grad.json --body /tmp/car/evo ${{ matrix.case.d20 && format('--d20 {0}', matrix.case.d20) || '' }} || echo "grad mapping failed"
+          python -W ignore carhybrid/grad.py . /tmp/car/rec.json $O/dafoam_sens.npz "$U" $O/grad.json --body /tmp/car/evo ${{ matrix.case.d20 && format('--d20 {0}', matrix.case.d20) || '' }} || echo "grad mapping failed"
           cat $O/grad.json | head -c 1500 || true
       - name: fine adjoint (production-mesh score with its state kept -> DAFoam D and L on that state -> gradient)
-        if: matrix.case.type == 'fine_adjoint'
+        if: matrix.case.type == 'fine_adjoint' || (matrix.case.type == 'evo' && matrix.case.mode == 'grad')
         timeout-minutes: 320
         env:
           NAME: "${{ matrix.case.name }}"
@@ -175,6 +186,7 @@ jobs:
           GRID: "${{ matrix.case.grid || '' }}"
           WING: "${{ matrix.case.wing || '' }}"
           WING_GRAD: "${{ matrix.case.wing_grad || '' }}"
+          GENOME_KIND: "${{ matrix.case.type == 'evo' && matrix.case.kind || '' }}"
           NP: "${{ matrix.case.np || '' }}"
           SCORE_NP: "${{ matrix.case.score_np || 4 }}"
           GATE_DOMAIN_JSON: "${{ needs.init.outputs.domain }}"
@@ -221,28 +233,23 @@ jobs:
           git commit -m "carhybrid ${{ needs.init.outputs.batch }}: results (run ${{ github.run_id }})" || true
           for i in 1 2 3 4 5; do git pull --rebase origin ${{ github.ref_name }} && git push origin HEAD:${{ github.ref_name }} && break; sleep $((i*10)); done
       # the loop hook (batches named loop*): loop.py advance judges the stage from the committed results (it needs the
-      # evolution race model: the builder checkout at EVO_SHA with this branch's patches) and writes the next stage
-      - uses: actions/checkout@v4
-        if: startsWith(needs.init.outputs.batch, 'loop') || startsWith(needs.init.outputs.batch, 'bo_')
-        with: { repository: mxnviir/stem-racing-evolution, ref: "${{ env.EVO_SHA }}", path: evo }
+      # race model: search/layout/race.py of the vendored builder) and writes the next stage
       - uses: actions/setup-python@v5
-        if: startsWith(needs.init.outputs.batch, 'loop') || startsWith(needs.init.outputs.batch, 'bo_')
+        if: startsWith(needs.init.outputs.batch, 'loop') || startsWith(needs.init.outputs.batch, 'bo_') || startsWith(needs.init.outputs.batch, 'evo_')
         with: { python-version: "3.11" }
       # batches loop*: carhybrid/loop.py (P2F); batches bo_*: carhybrid/bo.py (P3, the stage-1 layout search)
       - name: loop hook (carhybrid/loop.py or bo.py advance; dispatch the batch it writes)
-        if: startsWith(needs.init.outputs.batch, 'loop') || startsWith(needs.init.outputs.batch, 'bo_')
+        if: startsWith(needs.init.outputs.batch, 'loop') || startsWith(needs.init.outputs.batch, 'bo_') || startsWith(needs.init.outputs.batch, 'evo_')
         timeout-minutes: 40
-        env: { GH_TOKEN: "${{ github.token }}", CARHYBRID_EVO: evo }
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           (for i in 1 2 3; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
           for i in 1 2 3; do sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 && break; sleep 30; done
           pip install -q $PY_DEPS
-          python evo_patches/apply.py evo
-          echo "evo/" >> .git/info/exclude                     # never committed
           R=carhybrid/results/${{ needs.init.outputs.batch }}
           set +e
-          case "${{ needs.init.outputs.batch }}" in bo_*) DRV=carhybrid/bo.py;; *) DRV=carhybrid/loop.py;; esac
-          python $DRV advance $R ${{ github.run_id }} --evo evo | tee /tmp/advance.out
+          case "${{ needs.init.outputs.batch }}" in bo_*) DRV=carhybrid/bo.py;; evo_*) DRV=carhybrid/evolve.py;; *) DRV=carhybrid/loop.py;; esac
+          python $DRV advance $R ${{ github.run_id }} | tee /tmp/advance.out
           RC=${PIPESTATUS[0]}
           set -e
           # 0 = next stage written (dispatch it here); 4 = the next stage is a production-mesh grad stage (AWS);
@@ -255,7 +262,7 @@ jobs:
           fi
           NEXT=$(sed -n 's/^NEXT_BATCH=//p' /tmp/advance.out | tail -1)
           [ -n "$NEXT" ] || NEXT=$(python3 -c "import json; print(json.load(open('carhybrid/request.json'))['launch'])")   # bo.py writes launch
-          python3 -c "import json, os, sys; r = json.load(open('carhybrid/request.json')); sys.exit(0 if sys.argv[1] in r['batches'] or os.path.exists(f'carhybrid/loop/batches/{sys.argv[1]}.json') else 1)" "$NEXT" \
+          python3 -c "import json, os, sys; r = json.load(open('carhybrid/request.json')); sys.exit(0 if sys.argv[1] in r['batches'] or os.path.exists(f'carhybrid/loop/batches/{sys.argv[1]}.json') or os.path.exists(f'carhybrid/evolve/batches/{sys.argv[1]}.json') else 1)" "$NEXT" \
             || { echo "$DRV wrote next batch $NEXT but no such batch"; exit 1; }
           git add carhybrid
           git commit -m "carhybrid loop: advance after ${{ needs.init.outputs.batch }} (run ${{ github.run_id }}), next $NEXT" || true

@@ -47,7 +47,8 @@ import front_wing_engine as fwe   # noqa: E402
 
 SPEED_MPS = 20.0
 SINK_MM = 0.3
-PART_MATERIAL = "PLA"           # wings, mounts, tether guides: printed, solid
+# evo_patches P3: ABS, as the team prints (team, 2026-11-14) and as joints.DENSITY_G_CM3 weighs the same parts.
+PART_MATERIAL = "ABS"           # nose, wings, mounts, tether guides: printed, solid
 # No separate axles (team spec 2026-09-27): 3 mm stubs printed as part of each
 # support, bearings pressed on. Their mass is in the support's.
 
@@ -196,7 +197,7 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
           rotate_wheels: bool = True, nose: "ns.NoseCone | None" = None,
           support: "bsm.BeamSupport | None" = None, support_modes: dict | None = None,
           supports: bool = True, tethers: bool = True, rear_face_mm: float | None = None,
-          tether_offsets_mm: tuple = (5.0, 5.0), freeform=None) -> dict:
+          tether_offsets_mm: tuple = (5.0, 5.0), freeform=None, nose_split=None) -> dict:
     """support: None = the team's v2 CAD supports (reference), or a BeamSupport.
     supports / tethers False: no wheel supports / tether guides at all (the layout search,
     search/layout/layout_car.py, adds them later); the wheels then float in the CFD.
@@ -301,7 +302,7 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
 
     # -- front wing --------------------------------------------------------
     # -- nose cone (printed, ahead of Ref A) --------------------------------
-    nm = None
+    nm = nm_drawn = None             # evo_patches/nose_material.py: nm_drawn, the whole drawn nose (foam + print)
     if nose is not None:
         if freeform is not None:
             # the free-form car's nose: its own surfaces ahead of Ref A (car/body/freeform.py)
@@ -313,9 +314,26 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
         else:
             nm = ns.build_nose(nose, x_front_mm, body)
         gates.update(ns.nose_gates(nose, nm, x_front_mm))
+        nm_drawn = nm
+        if nose_split is not None and freeform is not None:
+            # evo_patches/nose_material.py: the printed piece only (ahead of x_cut, and the tenon); the foam nose
+            # is the body's (car/body/nose_split.py). The wing is designed against the whole drawn nose, as before.
+            import nose_split as nsx
+            _pj = Path(body_half_stl).with_name("nose_split.json")      # as fitted to the referee's block
+            if _pj.exists():
+                nose_split = json.loads(_pj.read_text())
+            _tp = Path(body_half_stl).with_name("nose_tenon_half.stl")
+            nm = nsx.printed_nose(freeform, nose_split, trimesh.load(str(_tp), force="mesh") if _tp.exists() else None)
+            if nm is None:
+                raise ValueError("illegal car: no printed nose ahead of the foam")
+            gates.update(nsx.gates(nose_split))
         _export_half(nm["nose"], out / "nose.stl")
         surfaces.append({"name": "nose", "stl": str(out / "nose.stl"), "rotating": None})
-        parts_mass["nose"] = ns.nose_mass_com(nose, nm["_full"])
+        if nm is not nm_drawn:       # (evo_patches/nose_material.py) the print, as nose_mass_com weighs a nose
+            parts_mass["nose"] = nsx.printed_mass_com(nm["nose"], nose_split, cc.DENSITY_G_CM3[nose.material],
+                                                      shell_wall_mm=nose.wall_mm)
+        else:
+            parts_mass["nose"] = ns.nose_mass_com(nose, nm["_full"])
 
     # -- front wing --------------------------------------------------------
     # A nose or body the wing passes through splits its span there (T8.6.1): each outer
@@ -326,18 +344,27 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
         # with the nose (nose.stl), and every T8 rule measured
         if nm is None:
             raise ValueError("the generated front wing needs a nose to hold it")
-        res = fwe.build(front, nm["nose"], x_front_mm, (x_front_mm, FY, R), body)
+        res = fwe.build(front, (nm_drawn or nm)["nose"], x_front_mm, (x_front_mm, FY, R), body)   # (nose_material)
         gates.update({f"P4.{k}" if not k.startswith("P4.") else k: v for k, v in res["gates"].items()})
         info["front_wing_engine"] = {k: v for k, v in res["info"].items()}
         if res["pylons"] is not None:
             nose_with = _union_closed([nm["nose"], res["pylons"]])
             _export_half(nose_with, out / "nose.stl")
             parts_mass["nose"] = _full_mass_com([nose_with], cc.DENSITY_G_CM3[PART_MATERIAL])
+            if nm is not nm_drawn:   # evo_patches/nose_material.py: the print only, not its 0.3 mm into the foam
+                parts_mass["nose"] = nsx.printed_mass_com(nose_with, nose_split, cc.DENSITY_G_CM3[PART_MATERIAL])
         _export_half(res["wing"], out / "fwing.stl")
         surfaces.append({"name": "fwing", "stl": str(out / "fwing.stl"), "rotating": None})
         parts_mass["fwing"] = _full_mass_com([res["wing"]], cc.DENSITY_G_CM3[PART_MATERIAL])
     else:
         _legacy_front_wing(front, nm, x_front_mm, R, body, out, gates, info, surfaces, parts_mass)
+
+    if nm is not None and nm is not nm_drawn:
+        # evo_patches/nose_material.py: the nose's two materials, for the reports and the race model's breakdown
+        fk, fc = nsx.foam_mass_com(body, nose_split)
+        info["nose_split"] = dict(nose_split, foam_g=fk * 1e3, foam_com_mm=[v * 1e3 for v in fc],
+                                  printed_g=parts_mass["nose"][0] * 1e3,
+                                  printed_com_mm=[v * 1e3 for v in parts_mass["nose"][1]])
 
     # -- rear wing ---------------------------------------------------------
     forward = [body, halo] + sup
@@ -347,6 +374,13 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
         wheel_r = (x_rear, RY, R, r.w)
         res = rwe.build(rear, body, x_front_mm, W_mm, wheel_r, clear_of=[halo] + sup + [wheel_meshes["wheelR"]],
                         forward_parts=forward)
+        try:                                              # evo_patches W8: the engine's inputs, for the wing gradient
+            import pickle                                 # (carhybrid/wing_grad.py rebuilds the wing at perturbed numbers)
+            with open(out / "rwing_ctx.pkl", "wb") as _fh:
+                pickle.dump(dict(design=rear, body=body, x_front_mm=x_front_mm, W_mm=W_mm, wheel_rear=wheel_r,
+                                 clear_of=[halo] + sup + [wheel_meshes["wheelR"]], forward_parts=forward), _fh)
+        except Exception as _e:                           # noqa: BLE001  (never fails the build)
+            info["rwing_ctx_error"] = repr(_e)
         gates.update({f"P4.{k}": v for k, v in res["gates"].items()})
         info["rear_wing_engine"] = res["info"]
         rparts = [res["wing"]] + res["struts"]

@@ -157,8 +157,9 @@ def surface_maps(seed, grid, amp, xs, ys, zs, frame):
         T, B, _ = fr.from_unit(seed, u, amp, gu, gv, gw, gb).grids()
         S = (S0 + JS @ np.asarray(u, float)).reshape(S_shape)
         uu = (Xc - x_tip) / (x_rear - x_tip); vv = np.abs(Yc) / fr.Y_MAX_MM
-        side = fr._interp(S, (Xs - x_tip) / (x_rear - x_tip), Zs / fr.Z_MAX_MM)
-        return fr._interp(T, uu, vv).ravel(), fr._interp(B, uu, vv).ravel(), side.ravel()
+        pf = not getattr(seed, "bspline", False)
+        side = fr._interp(S, (Xs - x_tip) / (x_rear - x_tip), Zs / fr.Z_MAX_MM, pf)
+        return fr._interp(T, uu, vv, pf).ravel(), fr._interp(B, uu, vv, pf).ravel(), side.ravel()
 
     base = at(np.zeros(n))
     J = [np.zeros((len(v), n)) for v in base]
@@ -199,7 +200,7 @@ def build(evo, layout="team", grid=None, spacing_mm=1.0) -> Constraints:
     builder(evo)
     import layout_genes as LG
     import freeform as fr
-    import simscale_shape as SS
+    import shape_space as SS
     sys.path.insert(0, str(HERE))
     from make_car import genes_of, grid_of
     t0 = time.time()
@@ -207,8 +208,17 @@ def build(evo, layout="team", grid=None, spacing_mm=1.0) -> Constraints:
     seed = fr.Freeform.from_dict(d["freeform"])
     g4 = tuple(int(v) for v in grid.split(",")) if isinstance(grid, str) else (grid or tuple(SS.COARSE))
     g4 = g4 if len(g4) == 4 else g4 + (None,)
-    amp = SS.AMP_MM
-    xs, ys, zs, solid, clip, fixed, geom, h = masks_of(d, spacing_mm)
+    C = build_for(d, seed, g4, SS.AMP_MM, spacing_mm=spacing_mm, t0=t0)
+    C.info["layout"] = layout
+    return C
+
+
+def build_for(d, seed, g4, amp, spacing_mm=1.0, box=1.0, t0=None, masks=None) -> Constraints:
+    """The rule rows of any decoded layout d and any free-form body `seed` (u = displacements of its control points on
+    grid g4, amp mm per unit; carhybrid/genome.py uses the body's own grid at 1 mm per unit and a wide box)."""
+    t0 = t0 or time.time()
+    layout = d.get("name", "decoded")
+    xs, ys, zs, solid, clip, fixed, geom, h = masks if masks is not None else masks_of(d, spacing_mm)
     t_masks = time.time() - t0
     frame = (seed.x_tip_mm, seed.x_rear_mm)
     inx = (xs >= frame[0]) & (xs <= frame[1])
@@ -294,8 +304,8 @@ def build(evo, layout="team", grid=None, spacing_mm=1.0) -> Constraints:
     S0, JS = side_grid_map(seed, g4, amp)
     add(-JS, S0.copy(), [("side_grid_nonneg", "side grid", float(q), 0.0) for q in range(len(S0))])
     # the box
-    add(np.eye(n), np.ones(n), [("box", "u<=1", float(q), 0.0) for q in range(n)])
-    add(-np.eye(n), np.ones(n), [("box", "u>=-1", float(q), 0.0) for q in range(n)])
+    add(np.eye(n), np.full(n, float(box)), [("box", "u<=box", float(q), 0.0) for q in range(n)])
+    add(-np.eye(n), np.full(n, float(box)), [("box", "u>=-box", float(q), 0.0) for q in range(n)])
     A = np.vstack(rows_A); b = np.concatenate(rows_b)
     keep = np.abs(A).sum(1) > 1e-12                      # rows u cannot move: kept only if violated at every u
     const_bad = (~keep) & (b < -1e-9)
@@ -401,6 +411,45 @@ def _project_admm(C: Constraints, v, rho=1.0, iters=4000, tol=1e-7):
 
 
 # ------------------------------------------------------------------ the builder's own check
+def project_l1(C: Constraints, w_violation=200.0, S=None, w_smooth=4.0):
+    """One LP for a genome far from the rules (carhybrid/genome.py): min w * sum(s) + sum(|u|) s.t. A u - s <= b,
+    s >= 0 (box rows hard). Meets every row it can (the rows it cannot, s > 0, are the sharp ones the masks keep) and
+    among those moves the body the least (L1, mm). One HiGHS LP instead of split_sharp's LP and then a QP from a far
+    start (176 s + > 10 min on a random seed's 24 k rows).
+    S (k x n, optional): second differences of u over each control grid; + w_smooth * sum |S u| keeps the correction
+    smooth (without it B-spline coefficients zig-zag +-60 mm to meet sharp rows: seen on every seed)."""
+    from scipy.optimize import linprog
+    import scipy.sparse as sp
+    n, m = C.n, len(C.b)
+    soft = np.array([t[0] != "box" for t in C.tags])
+    ms = int(soft.sum())
+    S_ = sp.csr_matrix((-np.ones(ms), (np.nonzero(soft)[0], np.arange(ms))), shape=(m, ms))
+    I = sp.identity(n, format="csr")
+    # variables [u (n), t (n), s (ms), q (k)]:  A u - s <= b;  |u| <= t;  |S u| <= q
+    k = 0 if S is None else S.shape[0]
+    Z = lambda r, c_: sp.csr_matrix((r, c_))
+    blocks = [[sp.csr_matrix(C.A), Z(m, n), S_, Z(m, k)],
+              [I, -I, Z(n, ms), Z(n, k)],
+              [-I, -I, Z(n, ms), Z(n, k)]]
+    if k:
+        Ss = sp.csr_matrix(S); Ik = sp.identity(k, format="csr")
+        blocks += [[Ss, Z(k, n), Z(k, ms), -Ik], [-Ss, Z(k, n), Z(k, ms), -Ik]]
+    A = sp.vstack([sp.hstack(r) for r in blocks]).tocsr()
+    b = np.r_[C.b, np.zeros(2 * n + 2 * k)]
+    c = np.r_[np.zeros(n), np.ones(n), np.full(ms, w_violation), np.full(k, w_smooth)]
+    bounds = [(None, None)] * n + [(0, None)] * (n + ms + k)
+    for meth in ("highs-ds", "highs-ipm", "highs"):          # HiGHS' simplex now and then ends "Not Set" on these
+        r = linprog(c, A_ub=A, b_ub=b, bounds=bounds, method=meth)
+        if r.status == 0:
+            break
+    if r.status != 0:
+        raise RuntimeError(r.message)
+    u = r.x[:n]
+    s_all = np.zeros(m); s_all[soft] = r.x[2 * n:2 * n + ms]
+    return u, {"solver": "highs-lp-l1", "sharp_rows": int((s_all > 0.05).sum()),
+               "max_violation_mm": float(s_all.max(initial=0)), "moved_l1_mm": float(np.abs(u).sum())}
+
+
 def feasibility(C: Constraints):
     """The smallest worst violation any u can reach (mm; 0 = feasible): min t s.t. A u - t <= b, t >= 0 (HiGHS LP),
     and the rows that bind at that optimum, by rule family. Tells which rules the numbers cannot meet."""

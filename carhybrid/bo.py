@@ -37,7 +37,7 @@ REQ = HERE / "request.json"
 EXIT_OK, EXIT_REFUSED, EXIT_DONE = 0, 2, 3
 CONFIRM_TOP, CONFIRM_FRAMES = 3, (0, 1, 2, 3)
 # re-run alongside the best layouts in the confirm stage, paired by frame (P3's mark: does the search's best beat the
-# layout P2 starts from by >= 3 SE): L0039 (the fastest SimScale-timed layout, P2's start) and the team car
+# layout P2 starts from by >= 3 SE): L0039 (P2's start, named_layouts.json) and the team car
 CONFIRM_REFS = (("REF_L0039", "L0039"), ("REF_team", "team"))
 
 
@@ -65,12 +65,12 @@ def append_rows(new, root=ROOT):
 
 # ------------------------------------------------------------------ the evolution search, fed with OpenFOAM data
 def evo_modules(evo):
-    """(layout_genes, simscale_layout) from the patched builder checkout."""
+    """(layout_genes, race) from the builder (vendored: the repo root)."""
     sys.path.insert(0, str(HERE))
     from grad import evo_import
     evo_import(evo)
     import layout_genes as LG
-    import simscale_layout as SL
+    import race as SL
     return LG, SL
 
 
@@ -187,7 +187,8 @@ def ask_next(st, evo, n):
 
 
 # ------------------------------------------------------------------ commands
-def init(budget=48, batch=8, initial=16, seed=1, evo="evo", force=False):
+def init(budget=48, batch=8, initial=16, seed=1, evo=None, force=False):
+    evo = evo or str(Path(__file__).resolve().parents[1])   # the builder is vendored: the repo root
     if load(ROOT / "state.json") and not force:
         print("bo: already initialised (carhybrid/bo/state.json); --force starts again", file=sys.stderr)
         return EXIT_REFUSED
@@ -264,9 +265,10 @@ def ingest_confirm(st, results, run_id, evo):
     return out
 
 
-def confirm_cases(st, evo="evo"):
+def confirm_cases(st, evo=None):
     """The CONFIRM_TOP best cars by the model's posterior mean race time at their genes (de-noised: a single lucky
     frame does not pick a finalist); without a model, by the mean of each car's frames."""
+    evo = evo or str(Path(__file__).resolve().parents[1])   # the builder is vendored: the repo root
     mrows = model_rows(evo)
     byid = {}
     for r in mrows:
@@ -291,7 +293,8 @@ def confirm_cases(st, evo="evo"):
     return cases, lays
 
 
-def advance(results, run_id, evo="evo"):
+def advance(results, run_id, evo=None):
+    evo = evo or str(Path(__file__).resolve().parents[1])   # the builder is vendored: the repo root
     st = load(ROOT / "state.json")
     if not st or not st.get("pending"):
         print("bo: nothing pending", file=sys.stderr)
@@ -357,7 +360,7 @@ def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__); return EXIT_OK
     opt = lambda k, d=None: argv[argv.index(k) + 1] if k in argv else d
-    evo = opt("--evo", os.environ.get("CARHYBRID_EVO", "evo"))
+    evo = opt("--evo", os.environ.get("CARHYBRID_EVO", str(Path(__file__).resolve().parents[1])))
     if argv[0] == "init":
         return init(int(opt("--budget", 48)), int(opt("--batch", 8)), int(opt("--initial", 16)), int(opt("--seed", 1)),
                     evo, force="--force" in argv)

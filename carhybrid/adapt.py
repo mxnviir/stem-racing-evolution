@@ -47,7 +47,7 @@ def main(src, out):
     surfaces, bounds = [], [h.bounds]
     for name in ("wheelF", "wheelR"):
         w = trimesh.load(src / f"{name}.stl", force="mesh")
-        # the evolution route floats the wheels 0.15 mm over the road (SimScale); Part 2's sinks them 0.3 mm into it
+        # the evolution route floats the wheels 0.15 mm over the road (the former SimScale route); Part 2's sinks them 0.3 mm into it
         # (a contact patch snappyHexMesh can mesh): moved down so the lowest point is 0.3 mm under the road
         dz = -SINK_M - float(w.bounds[0][2])
         w.apply_translation([0.0, 0.0, dz])

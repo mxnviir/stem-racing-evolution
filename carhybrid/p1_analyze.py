@@ -52,7 +52,7 @@ def pair(V, a, b, q):
 
 def main(argv):
     folders = argv[1:] or [str(HERE / "results" / "p1")]
-    evo = os.environ.get("CARHYBRID_EVO", "evo")
+    evo = os.environ.get("CARHYBRID_EVO", str(Path(__file__).resolve().parents[1]))
     V = gather(folders, evo)
     print("case  frame  D_whole_mN  L_whole_mN  mass_g  T_s")
     for n in NAMES:

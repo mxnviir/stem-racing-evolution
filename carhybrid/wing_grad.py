@@ -37,8 +37,8 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-DEFAULT_NAMES = ("rw_chord", "rw_t", "rw_half_span", "rw_x_le", "rw_lift", "rw_camber", "rw_camber_pos", "rw_rise",
-                 "rw_rise_p", "rw_sweep", "rw_sweep_p", "rw_tip_chord_ratio", "rw_tip_t_ratio",
+DEFAULT_NAMES = ("rw_chord", "rw_half_span", "rw_x_le", "rw_lift", "rw_rise", "rw_rise_p", "rw_sweep", "rw_sweep_p",
+                 "rw_tip_chord_ratio",
                  "rwsup_out", "rwsup_fwd", "rwsup_leave", "rwsup_arrive", "rwsup_chord", "rwsup_thick", "rwsup_flare",
                  "rwsup_round", "rwsup_mid_x", "rwsup_mid_y", "rwsup_mid_z", "rwsup_swell")
 METRIC_SAMPLES = 3000     # area-weighted sample of the wing's and struts' own surface for the metric

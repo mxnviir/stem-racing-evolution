@@ -32,6 +32,8 @@ MARGIN_MM = 0.3
 WHEEL_CLEAR_MM = 1.0
 HALF_WIDTH_MAX_MM = 42.5        # T3.4: 85 mm
 CENTRE_CLEAR_MM = 2.5           # team (user 2026-11-23): nothing on the centre line -- a support's inner face this far off it
+ROOT_MIN = 0.15                # a pylon no nearer the centre line than this share of the half span
+ROOT_FALLBACK = (1.0, 0.8, 0.6, 0.4)   # where else a support is tried when the asked one cannot be built
 STRUT_ROOM_MM = 4.0             # the half span leaves its side struts this much of T3.4's 42.5 mm
 ZONE_MARGIN_MM = 0.6            # the wing this far clear of T7.9's zones (its struts' first section is 0.1 mm bigger)
 FOOT_REACH_MM = 60.0            # a support reaches no further than this to the body
@@ -54,6 +56,14 @@ class Support:
     mid_y: float = 0.0
     mid_z: float = 0.0
     swell: float = 1.0          # its section half way, times its own          # 2 an ellipse, higher squarer
+    root: float = 1.0           # where it leaves the wing, share of the half span: 1 through the tip's face, below 1 a
+                                # pylon out of the wing's underside at that share (owner 2026-11-28: not only struts)
+
+
+# Owner, 2026-11-28: every wing section is a NACA 0015 (thickness 15 % of its own chord, no camber) at 0 deg angle
+# of attack; everything else the regulations allow stays free (span shape, sweep, taper, height, supports).
+# T9.5.2/T9.5.3 are met at any legal chord: 15.3-25 mm -> 2.3-3.75 mm thick, inside 2-6 mm.
+T_C = 0.15
 
 
 @dataclass
@@ -63,6 +73,15 @@ class RearWingDesign:
     half_span_mm: float = 26.0  # T9.5.1: >= 25 a side
     x_le_mm: float = 3.5        # leading edge behind Ref B
     lift_mm: float = 0.0        # above the lowest height T9.6 and T9.7 allow
+    # evo_patches/rear_wing_shape.py W1: the shape along the span (every section's chord line level: AoA 0)
+    camber: float = 0.0         # NACA camber, fraction of chord: + lifts, - presses down
+    camber_pos: float = 0.4     # where the camber peaks, share of the chord
+    rise_mm: float = 0.0        # the tip's height above the root (- droops): T9.5.4
+    rise_p: float = 2.0         # how the height runs out to the tip: s^rise_p
+    sweep_mm: float = 0.0       # the tip's leading edge behind the root's (- forward)
+    sweep_p: float = 1.0
+    tip_chord_ratio: float = 1.0
+    tip_t_ratio: float = 1.0
     support: Support = field(default_factory=Support)
 
 
@@ -93,11 +112,69 @@ def section(d: RearWingDesign) -> np.ndarray:
     return P
 
 
+def span_shape(d, y):
+    """evo_patches W1: (dx, dz, chord, t) of the section at span position y (mm, |y| used): the leading edge's and
+    the chord line's offsets from the root's, the local chord and thickness."""
+    hs = max(float(d.half_span_mm), 1e-6)
+    s = np.clip(np.abs(np.asarray(y, float)) / hs, 0.0, 1.0)
+    dx = float(d.sweep_mm) * s ** max(float(d.sweep_p), 0.5)
+    dz = float(d.rise_mm) * s ** max(float(d.rise_p), 0.5)
+    c = d.chord_mm + (tip_chord(d) - d.chord_mm) * s
+    t = T_C * c                                                     # NACA 0015 at every section (owner 2026-11-28)
+    return dx, dz, c, t
+
+
+def tip_chord(d):
+    return float(np.clip(d.chord_mm * float(d.tip_chord_ratio), cc.REAR_CHORD_MIN + MARGIN_MM, cc.REAR_CHORD_MAX - MARGIN_MM))
+
+
+def tip_t(d):
+    return T_C * tip_chord(d)                                      # NACA 0015 (owner 2026-11-28); tip_t_ratio unused
+
+
+def section_at(d, y):
+    """evo_patches W1: the section at span position y, (x from its LE, z about its chord line): NACA 4-digit with the
+    local chord and thickness, camber of either sign, chord line level."""
+    import wings as wg
+    _dx, _dz, c, t = span_shape(d, y)
+    c, t = float(c), float(t)
+    m = 0.0                                                         # NACA 0015: no camber (owner 2026-11-28)
+    tf = t / c
+    P = None
+    for _ in range(3):
+        P = wg.naca4(c, tf, abs(m), float(getattr(d, "camber_pos", 0.4)), te_mm=cc.BUILD_WALL_MM)
+        th = _thickness_of(P)
+        if th <= 0 or abs(th - t) < 1e-3:
+            break
+        tf *= t / th
+    if m < 0:
+        P = P * np.array([1.0, -1.0])
+        P = P[::-1]                                       # keep the loop's orientation
+    return P
+
+
+def _thickness_of(P):
+    """The section's thickness: its largest vertical extent at one x (its upper minus lower surface)."""
+    xs = np.linspace(P[:, 0].min(), P[:, 0].max(), 60)[1:-1]
+    n = len(P) // 2
+    up, lo = P[: n + 1], P[n:]
+    zu = np.interp(xs, up[:, 0], up[:, 1]) if up[0, 0] < up[-1, 0] else np.interp(xs, up[::-1, 0], up[::-1, 1])
+    zl = np.interp(xs, lo[:, 0], lo[:, 1]) if lo[0, 0] < lo[-1, 0] else np.interp(xs, lo[::-1, 0], lo[::-1, 1])
+    return float(np.max(np.abs(zu - zl)))
+
+
+def stations(d, n=24):
+    return np.linspace(-0.5, float(d.half_span_mm), max(N_SPAN, n))
+
+
 def _wing(d, x_le, z):
     """Right half of the straight wing (manifold, mm), its root just across the centre line."""
     import support_engine as se
-    sec = section(d)
-    st = [(float(y), np.c_[x_le + sec[:, 0], z + sec[:, 1]]) for y in np.linspace(-0.5, d.half_span_mm, N_SPAN)]
+    st = []
+    for y in stations(d):                                 # evo_patches W1: each section its own
+        dx, dz, _c, _t = span_shape(d, y)
+        sec = section_at(d, y)
+        st.append((float(y), np.c_[x_le + float(dx) + sec[:, 0], z + float(dz) + sec[:, 1]]))
     return se.loft_sections(st) ^ se._box(-1e3, 1e3, 0.0, 1e3, -1e3, 1e3)
 
 
@@ -117,6 +194,23 @@ def _front_view_top(wing, forward_parts) -> float:
 
 
 def build(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clear_of=(), forward_parts=()):
+    """evo_patches L5: _build_at, and if none of the wing's supports could be placed, again further forward (the
+    x_le gene halved, then at Ref B): the first supported wing is kept, else the first."""
+    first = _build_at(d, body_half_m, x_front_mm, W_mm, wheel_rear, clear_of, forward_parts)
+    if first["info"].get("supported"):
+        return first
+    for x_le in (0.5 * d.x_le_mm, 0.0):
+        if x_le >= d.x_le_mm - 1e-6:
+            continue
+        r = _build_at(dataclasses.replace(d, x_le_mm=x_le), body_half_m, x_front_mm, W_mm, wheel_rear, clear_of,
+                      forward_parts)
+        if r["info"].get("supported"):
+            r["info"]["moved_forward_for_supports_mm"] = float(d.x_le_mm - x_le)
+            return r
+    return first
+
+
+def _build_at(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clear_of=(), forward_parts=()):
     """The wing and its supports, right halves (trimesh, metres), on this body. wheel_rear = (x_axle,
     y_inner, R, width); clear_of: other parts the wing keeps T9.6's 5 mm from; forward_parts: what T9.7
     looks over. Returns {"wing", "struts" (the supports), "plugs" ([]), "gates", "info"}."""
@@ -137,19 +231,58 @@ def build(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clear_of
     hs = float(np.clip(d.half_span_mm, cc.REAR_SPAN_MIN / 2 + MARGIN_MM, HALF_WIDTH_MAX_MM - MARGIN_MM - STRUT_ROOM_MM))
     chord = float(np.clip(d.chord_mm, cc.REAR_CHORD_MIN + MARGIN_MM, cc.REAR_CHORD_MAX - MARGIN_MM))
     t = float(np.clip(d.t_mm, cc.WING_THICK_MIN + MARGIN_MM, cc.WING_THICK_MAX - MARGIN_MM))
-    room = cc.REAR_OVERHANG_MAX - 2 * MARGIN_MM - chord
-    x_le = float(np.clip(ref_b + d.x_le_mm, ref_b + MARGIN_MM, ref_b + MARGIN_MM + max(room, 0.0)))
+    # evo_patches L1: the wing (and its supports) also end before the body's back face: behind it, T5.6 wants
+    # nothing round the protruding cartridge. A short tail therefore gets a shorter chord (never below T9.5.2).
+    body_back = float(body.bounds[1, 0])
+    x_aft_max = min(ref_b + cc.REAR_OVERHANG_MAX, body_back) - MARGIN_MM
+    chord = float(np.clip(min(chord, x_aft_max - ref_b - MARGIN_MM - 0.05), cc.REAR_CHORD_MIN + MARGIN_MM, cc.REAR_CHORD_MAX - MARGIN_MM))
+    t = T_C * chord                                                 # NACA 0015 at the root as everywhere
+    info["x_aft_max_mm"] = x_aft_max
+    # evo_patches W1/W2: the shape numbers clipped to the rules, and the whole span placed (not the root alone)
+    hs = float(max(hs, cc.REAR_SPAN_MIN / 2 + 0.6))                     # W4: 2 x (hs - 0.35) >= 50.5
+    d = dataclasses.replace(d, half_span_mm=hs, chord_mm=chord, t_mm=t,
+                            camber=0.0, tip_t_ratio=1.0,                  # NACA 0015, no camber (owner)
+                            camber_pos=float(np.clip(getattr(d, "camber_pos", 0.4), 0.2, 0.6)),
+                            rise_mm=float(np.clip(getattr(d, "rise_mm", 0.0), -13.5, 13.5)),
+                            sweep_mm=float(np.clip(getattr(d, "sweep_mm", 0.0), -15.0, 15.0)))
+
+    def _ext(dd):
+        ys = stations(dd)
+        sh = [span_shape(dd, y) for y in ys]
+        return min(float(a) for a, _, _, _ in sh), max(float(a) + float(c) for a, _, c, _ in sh)
+    for _ in range(30):                                   # a sweep the room cannot take is scaled down
+        lo_dx, hi_ext = _ext(d)
+        room = (x_aft_max - ref_b) - MARGIN_MM - (hi_ext - lo_dx)
+        if room >= 0 or abs(d.sweep_mm) < 1e-6:
+            break
+        d = dataclasses.replace(d, sweep_mm=0.8 * d.sweep_mm if abs(d.sweep_mm) > 0.2 else 0.0)
+        info["sweep_cut_for_room"] = True
+    lo_dx, hi_ext = _ext(d)
+    room = (x_aft_max - ref_b) - MARGIN_MM - (hi_ext - lo_dx)
+    x_le = float(np.clip(ref_b + d.x_le_mm, ref_b + MARGIN_MM - lo_dx, ref_b + MARGIN_MM - lo_dx + max(room, 0.0)))
     # T7.9's zones run the car's full height: a wing tip in one moves aft until clear
     import exact_zones as ez
     Y_, Z_ = np.meshgrid(np.linspace(0.0, hs, 40), np.linspace(0.0, cc.REAR_Z_MAX, 14), indexing="ij")
     for _ in range(40):
-        zv = ez.t79_zones(np.full(Y_.size, x_le - ZONE_MARGIN_MM), Y_.ravel(), Z_.ravel(), W_mm, x_front_mm)
+        zv = ez.t79_zones(x_le + np.asarray(span_shape(d, Y_.ravel())[0], float) - ZONE_MARGIN_MM, Y_.ravel(), Z_.ravel(),
+                          W_mm, x_front_mm)                    # evo_patches W2: every section's LE
         if not (zv > -MARGIN_MM).any():
             break
         x_le += float(zv.max()) + MARGIN_MM + 0.05
         info["moved_aft_of_T7.9"] = True
+    # evo_patches L1: T7.9 may have pushed the wing aft: cut the chord so the trailing edge stays ahead of the
+    # body's back face (the section's own x extent, so a cambered or pitched section is measured as built)
+    for _ in range(3):
+        _dd = dataclasses.replace(d, half_span_mm=hs, chord_mm=chord, t_mm=t)
+        over = x_le + _ext(_dd)[1] - x_aft_max                # evo_patches W2: the furthest-aft section
+        if over <= 0 or chord <= cc.REAR_CHORD_MIN + MARGIN_MM + 1e-6:
+            break
+        chord = float(max(cc.REAR_CHORD_MIN + MARGIN_MM, chord - over - 0.05))
+        info["chord_cut_for_T5.6_mm"] = round(float(d.chord_mm) - chord, 3)
     d = dataclasses.replace(d, half_span_mm=hs, chord_mm=chord, t_mm=t)
-    info.update(half_span_mm=hs, chord_mm=chord, t_mm=t, x_le_mm=x_le)
+    info.update(half_span_mm=hs, chord_mm=chord, t_mm=t, x_le_mm=x_le,
+                shape={k: getattr(d, k) for k in ("camber", "camber_pos", "rise_mm", "rise_p", "sweep_mm", "sweep_p")},
+                tip_chord_mm=tip_chord(d), tip_t_mm=tip_t(d))
 
     def bands():
         return [(hs - cc.CLEAR_AIR, hs + 99.0)]           # the joints with the side struts, at the tips
@@ -157,38 +290,49 @@ def build(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clear_of
     # -- height: the lowest T9.6 (but at the joints) and T9.7 allow, then the search's lift --------------
     cloud = np.vstack([m.sample(int(min(400000, max(20000, m.area * 8)))) for m in [body] + others])
     tree = cKDTree(cloud)
-    base = se._to_trimesh(_wing(d, x_le, 0.0))
-    pts0, _ = trimesh.sample.sample_surface_even(base, 1500, seed=1)
-    keep = np.ones(len(pts0), bool)
-    for a, b in bands():
-        keep &= ~((pts0[:, 1] >= a) & (pts0[:, 1] <= b))
-    q0 = pts0[keep] if keep.any() else pts0
-    lo0 = float(base.bounds[0, 2])
+    import wing_strut as _ws0
+    _top_max = cc.REAR_Z_MAX - MARGIN_MM - _ws0.FACE_GROW_MM - 0.05
+    for _rise_try in range(8):                        # evo_patches W7: a rise the height limit (T9.4.3) cannot take
+                                                      # is cut and the height found again (as W2 does for the sweep)
+        base = se._to_trimesh(_wing(d, x_le, 0.0))
+        pts0, _ = trimesh.sample.sample_surface_even(base, 1500, seed=1)
+        keep = np.ones(len(pts0), bool)
+        for a, b in bands():
+            keep &= ~((pts0[:, 1] >= a) & (pts0[:, 1] <= b))
+        q0 = pts0[keep] if keep.any() else pts0
+        lo0 = float(base.bounds[0, 2])
 
-    def short(zr, exact=False):
-        q = q0 + np.array([0.0, 0.0, zr])
-        if exact:
-            gap = min(float(np.concatenate([trimesh.proximity.closest_point(m, q[i:i + 256])[1]
-                                            for i in range(0, len(q), 256)]).min()) for m in [body] + others)
+        def short(zr, exact=False):
+            q = q0 + np.array([0.0, 0.0, zr])
+            if exact:
+                gap = min(float(np.concatenate([trimesh.proximity.closest_point(m, q[i:i + 256])[1]
+                                                for i in range(0, len(q), 256)]).min()) for m in [body] + others)
+            else:
+                gap = float(tree.query(q)[0].min()) - 0.15
+            gap = min(gap, float(q[:, 2].min()))
+            w_ = base.copy(); w_.apply_translation([0.0, 0.0, zr])
+            return cc.CLEAR_AIR + MARGIN_MM - gap, _front_view_top(w_, fwd) + 0.1 - (lo0 + zr)
+        lo, hi = 0.0, cc.REAR_Z_MAX - 1.0
+        if max(short(hi)) > 0:
+            z = hi
         else:
-            gap = float(tree.query(q)[0].min()) - 0.15
-        gap = min(gap, float(q[:, 2].min()))
-        w_ = base.copy(); w_.apply_translation([0.0, 0.0, zr])
-        return cc.CLEAR_AIR + MARGIN_MM - gap, _front_view_top(w_, fwd) + 0.1 - (lo0 + zr)
-    lo, hi = 0.0, cc.REAR_Z_MAX - 1.0
-    if max(short(hi)) > 0:
-        z = hi
-    else:
-        for _ in range(16):
-            mid = 0.5 * (lo + hi)
-            lo, hi = (mid, hi) if max(short(mid)) > 0 else (lo, mid)
-        z = hi
-        for _ in range(3):
-            a, b = short(z, exact=True)
-            if max(a, b) <= 0:
-                break
-            z += max(a, b) + 0.05
-    wing_tm = se._to_trimesh(_wing(d, x_le, z))
+            for _ in range(16):
+                mid = 0.5 * (lo + hi)
+                lo, hi = (mid, hi) if max(short(mid)) > 0 else (lo, mid)
+            z = hi
+            for _ in range(3):
+                a, b = short(z, exact=True)
+                if max(a, b) <= 0:
+                    break
+                z += max(a, b) + 0.05
+        wing_tm = se._to_trimesh(_wing(d, x_le, z))
+        _over = float(wing_tm.bounds[1, 2]) - _top_max
+        if _over <= 0 or abs(float(d.rise_mm)) < 1e-6:
+            break
+        _r = float(d.rise_mm)
+        d = dataclasses.replace(d, rise_mm=float(np.sign(_r) * max(0.0, abs(_r) - _over - 0.1)))
+        info["rise_cut_for_T9.4.3_mm"] = round(float(info["shape"]["rise_mm"]) - float(d.rise_mm), 3)
+    info["shape"]["rise_mm"] = float(d.rise_mm)
     import wing_strut as _ws                              # (its struts' first section is FACE_GROW_MM bigger)
     room_up = (cc.REAR_Z_MAX - MARGIN_MM - _ws.FACE_GROW_MM - 0.05) - float(wing_tm.bounds[1, 2])
     lift = float(np.clip(d.lift_mm, 0.0, max(room_up, 0.0)))
@@ -199,9 +343,11 @@ def build(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clear_of
 
     # -- the side struts: out of the wing's tips (their aerofoil faces), swept to the body ---------------
     import wing_strut as ws
-    sec = section(d)
-    face_xz = np.c_[x_le + sec[:, 0], z + sec[:, 1]]
-    face_pt = np.array([x_le + 0.5 * chord, hs, z])
+    # evo_patches W3: the tip section as built (its own chord, thickness, camber, height and LE)
+    _tdx, _tdz, _tc, _tt = span_shape(d, hs)
+    sec = section_at(d, hs)
+    face_xz = np.c_[x_le + float(_tdx) + sec[:, 0], z + float(_tdz) + sec[:, 1]]
+    face_pt = np.array([x_le + float(_tdx) + 0.5 * float(_tc), hs, z + float(_tdz)])
     Mbody = se._to_manifold(body)
     half = se._box(-1e3, 1e3, 0.0, 1e3, -1e3, 1e3)
 
@@ -209,35 +355,78 @@ def build(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clear_of
         pcs = sorted(((M - Mbody) ^ half).decompose(), key=lambda p: -p.volume())
         return pcs[0] if pcs else None
 
-    # T9.6 against its own strut: the wing away from the joint (5.5 mm in from the tip) keeps 5 mm from it
+    # T9.6 against its own support: the wing away from the joint (5.5 mm either side of it) keeps 5 mm from it
     import trimesh as _tm
-    Pw, _ = _tm.sample.sample_surface_even(wing_tm, 2500, seed=3)
-    Pw = Pw[Pw[:, 1] < hs - cc.CLEAR_AIR - 0.5]
-
+    Pw_all, _ = _tm.sample.sample_surface_even(wing_tm, 2500, seed=3)
     wb = wing_tm.bounds
     span_box = se._box(wb[0, 0] - 1.0, wb[1, 0] + 1.0, -1.0, hs - 0.35, wb[0, 2] - 0.5, wb[1, 2] + 0.5)
-
-    def accept(M):
-        if (M ^ span_box).volume() > 1e-3:              # not back into the wing's own span past the joint
-            return False
-        T = trimmed(M)
-        if T is None:
-            return False
-        t = wl.to_trimesh(T)
-        b = t.bounds
-        if len(Pw) and _tm.proximity.closest_point(t, Pw)[1].min() < cc.CLEAR_AIR + 0.05:
-            return False
-        return (b[0, 0] >= ref_b + MARGIN_MM and b[1, 0] <= ref_b + cc.REAR_OVERHANG_MAX - MARGIN_MM
-                and b[1, 1] <= HALF_WIDTH_MAX_MM - MARGIN_MM and b[0, 1] >= CENTRE_CLEAR_MM
-                and b[1, 2] <= cc.REAR_Z_MAX - MARGIN_MM and _clear(t, wheel_rear, W_mm, x_front_mm))
     g = dataclasses.asdict(sp)
-    M, sinfo = ws.design(face_xz, face_pt, np.array([0.0, 1.0, 0.0]), ws.whole(body), np.array([0.0, 0.0, -1.0]), g,
-                         reach_mm=FOOT_REACH_MM, accept=accept, wall_mm=cc.BUILD_WALL_MM, go_around=True)
-    sup, placed = None, []
-    if M is not None:
-        sup = wl.to_trimesh(trimmed(M))
-        placed = [dict(y_mm=round(hs, 2), width_mm=0.0, plate_mm=cc.BUILD_WALL_MM, **sinfo)]
-    else:
+    root0 = float(np.clip(g.pop("root", 1.0), ROOT_MIN, 1.0))
+
+    def attempt(root):
+        """One support leaving at `root` (share of the half span): (manifold or None, info, joint y)."""
+        if root >= 1.0 - 1e-6:                            # through the tip's aerofoil face, out and down (as before)
+            Pw = Pw_all[Pw_all[:, 1] < hs - cc.CLEAR_AIR - 0.5]
+            fxz, fpt, n_out, fv, around, y_j = face_xz, face_pt, np.array([0.0, 1.0, 0.0]), None, True, hs
+            check_span = True
+        else:                                             # a pylon: its footprint under the wing at y_s, straight down
+            w = max(float(g["thick_mm"]), cc.BUILD_WALL_MM)
+            y_s = float(np.clip(root * hs, CENTRE_CLEAR_MM + 0.5 * w + 0.5, hs - 0.5 * w - 0.5))
+            # evo_patches W4 (T9.5.1 strict): a pylon joined to the wing breaks its span there; the stretch between
+            # the two pylons must stay >= 50 mm unbroken, or this root is refused
+            if 2.0 * (y_s - 0.5 * w) < cc.REAR_SPAN_MIN + 0.3:
+                return None, {"refused": "T9.5.1 strict: the pylons would leave %.2f mm unbroken" % (2.0 * (y_s - 0.5 * w))}, y_s
+            _pdx, _pdz, _pc, _pt = span_shape(d, y_s)          # evo_patches W3: the section above the pylon
+            xa, xb = x_le + float(_pdx) + 0.2 * float(_pc), x_le + float(_pdx) + 0.8 * float(_pc)
+            fxz = np.array([[xa, y_s - 0.5 * w], [xb, y_s - 0.5 * w], [xb, y_s + 0.5 * w], [xa, y_s + 0.5 * w]])
+            fpt, n_out, fv, around, y_j = np.array([x_le + float(_pdx) + 0.5 * float(_pc), y_s, z + float(_pdz)]), np.array([0.0, 0.0, -1.0]), np.array([0.0, 1.0, 0.0]), False, y_s
+            Pw = Pw_all[np.abs(Pw_all[:, 1] - y_s) > 0.5 * w + cc.CLEAR_AIR + 0.5]
+            check_span = False
+
+        why = {}                                          # evo_patches W9: why each strut tried was refused
+
+        def no(k):
+            why[k] = why.get(k, 0) + 1
+            return False
+
+        def accept(M):
+            if check_span and (M ^ span_box).volume() > 1e-3:   # a tip strut: not back into the wing's own span
+                return no("back_into_span")
+            T = trimmed(M)
+            if T is None:
+                return no("nothing_outside_body")
+            t = wl.to_trimesh(T)
+            b = t.bounds
+            if len(Pw) and _tm.proximity.closest_point(t, Pw)[1].min() < cc.CLEAR_AIR + 0.05:
+                return no("T9.6_clear_of_own_wing")
+            for k, ok in (("T9.4.1_ahead_of_ref_B", b[0, 0] >= ref_b + MARGIN_MM),
+                          ("T9.4.2_overhang_or_body_back", b[1, 0] <= min(ref_b + cc.REAR_OVERHANG_MAX - MARGIN_MM, x_aft_max)),
+                          ("T3.4_width", b[1, 1] <= HALF_WIDTH_MAX_MM - MARGIN_MM),
+                          ("centre_clear", b[0, 1] >= CENTRE_CLEAR_MM),
+                          ("T9.4.3_height", b[1, 2] <= cc.REAR_Z_MAX - MARGIN_MM),
+                          ("T7.9_or_wheel", _clear(t, wheel_rear, W_mm, x_front_mm))):
+                if not ok:
+                    return no(k)
+            return True
+        M, sinfo = ws.design(fxz, fpt, n_out, ws.whole(body), np.array([0.0, 0.0, -1.0]), g,
+                             reach_mm=FOOT_REACH_MM, accept=accept, wall_mm=cc.BUILD_WALL_MM, go_around=around, face_v=fv)
+        sinfo = dict(sinfo, refused_by=dict(why))
+        return M, sinfo, y_j
+
+    sup, placed, tried = None, [], []
+    for root in [root0] + [r for r in ROOT_FALLBACK if abs(r - root0) > 1e-6]:
+        M, sinfo, y_j = attempt(root)
+        tried.append(round(root, 2))
+        info.setdefault("attempts", []).append(dict(root=round(root, 2), **{k: v for k, v in sinfo.items()
+                                                                           if k in ("refused", "refused_by", "too_weak",
+                                                                                    "folds", "in_target", "leaned_back",
+                                                                                    "stress_mpa")}))   # evo_patches W9
+        if M is not None:
+            sup = wl.to_trimesh(trimmed(M))
+            placed = [dict(y_mm=round(y_j, 2), width_mm=0.0, plate_mm=cc.BUILD_WALL_MM, root=round(root, 2), **sinfo)]
+            break
+    info["roots_tried"] = tried
+    if not placed:
         info["supports_not_placed"] = sinfo
     info["struts"] = placed
     info["supported"] = bool(placed)
@@ -276,23 +465,44 @@ def measure(d, wing, sup, body, others, fwd, ref_b, wheel_rear, x_front_mm, W_mm
     g["T9.4.2_rw_overhang"] = cc.REAR_OVERHANG_MAX - (float(allb[1, 0]) - ref_b)
     g["T9.4.3_rw_height"] = cc.REAR_Z_MAX - float(allb[1, 2])
     g["T3.4_rw_width"] = HALF_WIDTH_MAX_MM - float(allb[1, 1])
-    g["T9.5.1_rw_span"] = 2 * float(b[1, 1]) - cc.REAR_SPAN_MIN
-    g["T9.5.2_rw_chord_min"] = float(b[1, 0] - b[0, 0]) - cc.REAR_CHORD_MIN
-    g["T9.5.2_rw_chord_max"] = cc.REAR_CHORD_MAX - float(b[1, 0] - b[0, 0])
-    g["T9.5.3_rw_thick_min"] = float(b[1, 2] - b[0, 2]) - cc.WING_THICK_MIN
-    g["T9.5.3_rw_thick_max"] = cc.WING_THICK_MAX - float(b[1, 2] - b[0, 2])
+    # evo_patches W5: per section (a bent or swept wing's bounding box says nothing), and T9.5.1 strict (W4)
+    ys = stations(d)
+    secs = [section_at(d, y) for y in ys]
+    sh = [span_shape(d, y) for y in ys]
+    chords = [float(P[:, 0].max() - P[:, 0].min()) for P in secs]
+    thick = [_thickness_of(P) for P in secs]
+    tops = [float(dz) + float(P[:, 1].max()) for P, (_dx, dz, _c, _t) in zip(secs, sh)]
+    if any(p.get("root", 1.0) < 1.0 - 1e-6 for p in placed):
+        unbroken = min(2.0 * (float(p["y_mm"]) - 0.5 * max(float(d.support.thick_mm), cc.BUILD_WALL_MM))
+                       for p in placed if p.get("root", 1.0) < 1.0 - 1e-6)
+    else:
+        unbroken = 2.0 * (float(b[1, 1]) - 0.35)
+    unbroken -= 0.3                                      # the referee measured 0.2 mm less on a pylon (test, 2026-11-28)
+    g["T9.5.1_rw_span"] = unbroken - cc.REAR_SPAN_MIN
+    g["T9.5.2_rw_chord_min"] = min(chords) - cc.REAR_CHORD_MIN
+    g["T9.5.2_rw_chord_max"] = cc.REAR_CHORD_MAX - max(chords)
+    g["T9.5.3_rw_thick_min"] = min(thick) - cc.WING_THICK_MIN
+    g["T9.5.3_rw_thick_max"] = cc.WING_THICK_MAX - max(thick)
+    g["T9.5.4_rw_height_deviation"] = 15.0 - (max(tops) - min(tops))
     pts, _ = trimesh.sample.sample_surface_even(wing, 2500, seed=3)
-    keep = np.ones(len(pts), bool)
-    for p in placed:                                     # the joint with a side support: 5 mm in from the tip
-        keep &= pts[:, 1] < b[1, 1] - cc.CLEAR_AIR
-    q = pts[keep]
+    def off_joints(P, extra=0.0):
+        """Points of the wing away from every support's joint (the fillet the rule allows)."""
+        k = np.ones(len(P), bool)
+        for p in placed:
+            if p.get("root", 1.0) >= 1.0 - 1e-6:          # a tip strut: 5 mm in from the tip
+                k &= P[:, 1] < b[1, 1] - cc.CLEAR_AIR - extra
+            else:                                        # a pylon under the wing: 5 mm either side of its footprint
+                w = 0.5 * max(float(p.get("thick_mm", cc.BUILD_WALL_MM)), cc.BUILD_WALL_MM)
+                k &= np.abs(P[:, 1] - float(p["y_mm"])) > w + cc.CLEAR_AIR + extra
+        return k
+    q = pts[off_joints(pts)]
     if len(q):
         gaps = [float(np.concatenate([trimesh.proximity.closest_point(m, q[i:i + 256])[1]
                                       for i in range(0, len(q), 256)]).min()) for m in [body] + others]
         # its own struts too, away from the joint (the fillet the rule allows: the strut runs 0.3 mm into the
         # tip, so 5.5 mm in): a strut that arcs back over or under the wing must not take its clear air
         if sup is not None:
-            qs = pts[pts[:, 1] < b[1, 1] - cc.CLEAR_AIR - 0.5]
+            qs = pts[off_joints(pts, 0.5)]
             if len(qs):
                 gaps.append(float(np.concatenate([trimesh.proximity.closest_point(sup, qs[i:i + 256])[1]
                                                   for i in range(0, len(qs), 256)]).min()))

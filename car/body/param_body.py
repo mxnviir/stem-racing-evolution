@@ -262,8 +262,12 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, bp: BodyParams,
           target_body_kg: float | None = None, machinable: bool = True,
           skin_offset_mm: float | None = None, field_mm=None,
           rear_len_mm: float | None = None, with_cargo: bool = True,
-          cargo_placement: dict | None = None, lattice: dict | None = None, freeform=None):
+          cargo_placement: dict | None = None, lattice: dict | None = None, freeform=None,
+          nose_split=None):
     """UnifiedGeometry whose body is `bp`, with every rule mask applied.
+
+    nose_split: the nose's material plan (car/body/nose_split.py, evo_patches/nose_material.py): the body's field
+      runs on to the plan's field front ahead of Ref A (the foam nose is body), labelled and weighed as foam.
 
     freeform: the searches' free-form body (freeform.Freeform: top, bottom and side surfaces), drawn instead
       of `bp`'s loft; the same rules, milling, joins and mass sizing follow.
@@ -293,6 +297,10 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, bp: BodyParams,
     from phi_updater import reinitialise_sdf
     import machining
     ugk = {"with_cargo": with_cargo, "cargo_placement": cargo_placement}
+    # evo_patches/nose_material.py: with the nose's material split, no printed cone takes its root from the body's
+    # section behind Ref A, so T8.5.1's cap (25 / 15 mm, 0.5 inside) stops at Ref A, where the rule stops; aft of
+    # it, it made a 0.8 mm step in the body's top 2-3 mm behind Ref A
+    up.T851_CAP_AFT_MM = 0.0 if nose_split is not None else 1.0
     if rear_len_mm is not None:
         from dataclasses import replace as _replace
         from bounding_volumes import default_rule_envelope
@@ -317,6 +325,16 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, bp: BodyParams,
     X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
     x_ref_a = base.landmarks["ref_plane_A_m"] * 1e3
     x_rear_mm = base.landmarks["rear_face_m"] * 1e3
+    # evo_patches/nose_material.py: the foam part of the nose is the body's own field; it ends at the plan's field
+    # front (LAP_MM ahead of x_cut, where export_body cuts the mesh), foam (main body) not nose (printed) density
+    x_front_cut = x_ref_a
+    if nose_split is not None:
+        import nose_split as _nsx
+        x_front_cut = _nsx.field_front(nose_split)
+        for _g in (base, mill_base):
+            if _g is not None:
+                _g.labels[_g.labels == up.LABEL_NOSE] = up.LABEL_MAIN_BODY
+                _g.landmarks["nose_split"] = nose_split
     if field_mm is not None:
         if np.shape(field_mm) != X.shape:
             raise ValueError(f"field_mm has shape {np.shape(field_mm)}, this car's grid is {X.shape}")
@@ -326,8 +344,9 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, bp: BodyParams,
     elif freeform is not None:
         import freeform as fr
         phi0 = fr.field(freeform, X, Y, Z, freeform.x_tip_mm, freeform.x_rear_mm,
-                        axles=(x_front_mm, x_front_mm + W_mm, None))
-        phi0 = np.maximum(phi0, np.maximum(x_ref_a - X, X - x_rear_mm))      # the milled body: Ref A .. rear face
+                        axles=None,                                  # evo_patches/sidepod_rules.py S1: no team cap
+                        halo=fr.halo_span(x_ref_a, d_halo_mm))     # evo_patches/soft_cap.py v2: the halo's rule
+        phi0 = np.maximum(phi0, np.maximum(x_front_cut - X, X - x_rear_mm))  # the milled body: Ref A (or the foam nose) .. rear face
     else:
         phi0 = phi_mm(bp, X, Y, Z, x_ref_a, x_rear_mm)
     if lattice:
@@ -423,7 +442,7 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, bp: BodyParams,
         # Cut before, the front face moved forward with the skin, 4 mm into the printed nose at
         # a 4 mm skin, and at exactly 4.00 a whole slab ahead of Ref A turned solid at once
         # (Part 2: +0.17 g, halo drag -35 %, between skins 3.99 and 4.00, 2026-11-09).
-        field = np.maximum(field, np.maximum(x_ref_a - X, X - x_rear_mm))
+        field = np.maximum(field, np.maximum(x_front_cut - X, X - x_rear_mm))   # (evo_patches/nose_material.py)
         if bar_to is not None:
             g.phi.hard_mask_solid |= stub & (X >= x_ref_a) & (X <= bar_to)
         if bridges is not None:

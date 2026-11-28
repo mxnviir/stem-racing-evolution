@@ -2,12 +2,13 @@
 
     python carhybrid/make_car.py <evolution checkout> <layout: "team" | genes json | Lxxxx (search/layout/results)>
                                  <stage-2 numbers u: "zero" | json list> <out folder> [--grid gu,gv,gw,gb]
-                                 [--wing '{"rw_rise": 6, "rw_camber": -0.03, "rwsup_root": 0.9, ...}']
+                                 [--wing '{"rw_rise": 6, "rwsup_root": 0.9, ...}']
+    python carhybrid/make_car.py <evolution checkout> --genome <genome json> <out folder>   (carhybrid/genome.py)
 
 Writes <out>/evo/ (the evolution car folder: summary.json, layout_car.json, body_half.stl, parts/, body_full.stl,
 wheels), <out>/rec.json (the build record: genes, decoded layout incl. the free-form seed, legal, mass, cfd report) and
 <out>/cfd/ (the OpenFOAM half-car folder, carhybrid/adapt.py). Exit code 0 only if the car is legal and adapted.
-The stage-2 numbers move the free-form body and nose exactly as stage 2 does (simscale_shape.ShapeCampaign.job:
+The stage-2 numbers move the free-form body and nose exactly as stage 2 does (the former stage-2 campaign:
 freeform.from_unit(seed, u, AMP_MM, *grid)); the seed is the stage-1 car's own organic free-form surfaces.
 grid: [--grid gu,gv,gw,gb] (carhybrid/grad.py's), else from the length of u: 45 = stage 2's COARSE (5,2,3,4), the
 seed's own grid's count (team car: 720 = 24,9,12,9, carhybrid/FINE_ADJOINT.md) = that grid; any other length is
@@ -30,11 +31,9 @@ def genes_of(evo, layout):
         return LG.x_default()
     if layout.strip().startswith("["):
         return np.asarray(json.loads(layout), float)
-    for f in (evo / "search" / "layout" / "results" / "designs.jsonl",):
-        for line in f.read_text().splitlines():
-            r = json.loads(line)
-            if r.get("id") == layout and r.get("genes") is not None:
-                return np.asarray(r["genes"], float)
+    named = json.loads((evo / "search" / "layout" / "named_layouts.json").read_text())["layouts"]
+    if layout in named:
+        return np.asarray(named[layout], float)
     raise SystemExit(f"layout {layout} not found")
 
 
@@ -75,7 +74,7 @@ def rear_wing_of(d, over):
 def main(evo, layout, u_s, out, grid=None, wing=None):
     evo, out = Path(evo).resolve(), Path(out).resolve()
     sys.path.insert(0, str(evo)); import repo_paths; repo_paths.add()
-    import layout_car as LC, layout_genes as LG, freeform as fr, simscale_shape as SS
+    import layout_car as LC, layout_genes as LG, freeform as fr, shape_space as SS
     x = genes_of(evo, layout)
     d = LG.decode(x)
     freeform, g = None, None
@@ -107,7 +106,33 @@ def main(evo, layout, u_s, out, grid=None, wing=None):
     return r.returncode
 
 
+def main_genome(evo, genome_path, out):
+    """A carhybrid/genome.py genome: its layout numbers, its body (either representation) and its wing numbers."""
+    evo, out = Path(evo).resolve(), Path(out).resolve()
+    sys.path.insert(0, str(evo)); import repo_paths; repo_paths.add()
+    import layout_car as LC, layout_genes as LG
+    g = json.loads(Path(genome_path).read_text())
+    x = np.asarray(g["genes"], float)
+    d = LG.decode(x)
+    car = out / "evo"
+    over = g.get("wing") or None
+    rec = LC.build(x, car, freeform=g["body"], rwing=rear_wing_of(d, over) if over else None)
+    rec.update(wing=over, u=None, grid=None, layout_name="genome", genome_id=g.get("id"), genome_kind=g.get("kind"))
+    if rec.get("legal"):
+        try:
+            rec.update(LC.export_cfd(car, rec["decoded"]))
+        except Exception as e:                       # noqa: BLE001
+            rec["cfd_error"] = repr(e)[-400:]
+    (out / "rec.json").write_text(json.dumps(rec, indent=1, default=float))
+    print(json.dumps({k: rec.get(k) for k in ("legal", "failed", "why", "mass", "build_s")}, default=float)[:1500])
+    if not rec.get("legal") or "cfd" not in rec:
+        return 2
+    return subprocess.run([sys.executable, str(HERE / "adapt.py"), str(car), str(out / "cfd")]).returncode
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
+    if "--genome" in a:
+        sys.exit(main_genome(a[0], a[a.index("--genome") + 1], a[a.index("--genome") + 2]))
     sys.exit(main(*a[:4], grid=a[a.index("--grid") + 1] if "--grid" in a else None,
                   wing=a[a.index("--wing") + 1] if "--wing" in a else None))

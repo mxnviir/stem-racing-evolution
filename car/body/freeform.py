@@ -33,6 +33,8 @@ Y_MAX_MM = 36.0                 # top/bottom fields over |y| in 0 .. this
 Z_MAX_MM = 52.0                 # side field over z in 0 .. this
 SIDEPOD_TOP_MM = 27.175         # team: nothing above this outboard of the spine between the wheels
 SPINE_HALF_MM = 12.5            # the spine: the halo pocket's half-width (Appendix ix: 25 mm wide)
+CAP_TAPER_MM = 5.0              # evo_patches/soft_cap.py: the cap fades in over this length outside the axles
+CAP_SOFT_MM = 6.0               # evo_patches/soft_cap.py: the top surface is compressed into this band below the cap
 NOSE_HALF_MAX_MM = 15.0         # T8.5.1
 NOSE_Z_MAX_MM = 25.0            # T8.5.1
 NOSE_OVERHANG_MM = 40.0         # T8.2
@@ -52,6 +54,11 @@ class Freeform:
     blend_mm: float = 1.5       # rounding where two surfaces meet
     x_tip_mm: float = 0.0       # the fields run from the nose tip ...
     x_rear_mm: float = 240.0    # ... to the rear face (car frame, mm): the layout they were drawn for
+    # False (the seeds): the surfaces INTERPOLATE the control values (prefiltered cubic spline: every value reaches
+    # far along the grid). True (carhybrid/genome.py's evolved bodies): the values are cubic B-spline COEFFICIENTS:
+    # each moves the surface only within two control spacings (no ringing past an empty column; local, sparse rule
+    # rows and adjoint maps)
+    bspline: bool = False
 
     def grids(self):
         return (np.asarray(self.top, float).reshape(self.nu, self.nv),
@@ -63,16 +70,21 @@ class Freeform:
 
     @classmethod
     def from_dict(cls, d):
-        return cls(**{k: (tuple(v) if isinstance(v, list) else v) for k, v in d.items()})
+        if d.get("kind") == "levelset":                 # the 3-D level-set body (car/body/levelset_body.py)
+            import levelset_body as lsb
+            return lsb.LevelSetBody.from_dict(d)
+        return cls(**{k: (tuple(v) if isinstance(v, list) else v) for k, v in d.items() if k != "kind"})
 
 
-def _interp(grid, a, b):
-    """Cubic interpolation of a control grid at fractional coordinates a, b in [0, 1] (arrays)."""
+def _interp(grid, a, b, prefilter=True):
+    """Cubic spline of a control grid at fractional coordinates a, b in [0, 1] (arrays): interpolating the values
+    (prefilter, the default) or with the values as B-spline coefficients (prefilter=False: Freeform.bspline)."""
     from scipy import ndimage
     n0, n1 = grid.shape
     c0 = np.clip(a, 0.0, 1.0) * (n0 - 1)
     c1 = np.clip(b, 0.0, 1.0) * (n1 - 1)
-    return ndimage.map_coordinates(grid, [c0.ravel(), c1.ravel()], order=3, mode="nearest").reshape(np.shape(a))
+    return ndimage.map_coordinates(grid, [c0.ravel(), c1.ravel()], order=3, mode="nearest",
+                                   prefilter=prefilter).reshape(np.shape(a))
 
 
 def _smax(a, b, k):
@@ -87,22 +99,67 @@ def surfaces(ff: Freeform, X, Y, Z, x_tip, x_rear):
     u = (X - x_tip) / (x_rear - x_tip)
     v = np.abs(Y) / Y_MAX_MM
     w = Z / Z_MAX_MM
-    return _interp(T, u, v), _interp(B, u, v), _interp(S, u, w)
+    pf = not getattr(ff, "bspline", False)
+    return _interp(T, u, v, pf), _interp(B, u, v, pf), _interp(S, u, w, pf)
 
 
-def field(ff: Freeform, X, Y, Z, x_tip, x_rear, axles=None):
+def halo_span(ref_a_mm, d_halo_mm):
+    """(evo_patches/soft_cap.py) (Ref A, halo front, halo rear, halo half-width), mm: where T4.4.2-3 keep the body
+    below the halo's rim (halo_seat.view_air, seat_air); for field(..., halo=)."""
+    import halo_pocket as hp
+    import halo_seat as hs
+    x0 = hp.compute_halo_pocket_box_m(ref_a_mm / 1e3, d_halo_mm)["x_min_m"] * 1e3
+    x0, x1, hw, _top = hs.box_mm(x0)
+    return (float(ref_a_mm), float(x0), float(x1), float(hw))
+
+
+def field(ff: Freeform, X, Y, Z, x_tip, x_rear, axles=None, halo=None):
     """Signed distance-like field (mm, negative inside) of the drawn body + nose on grids X, Y, Z (mm).
     axles = (x_front_axle, x_rear_axle, R): between the wheels, nothing outboard of the spine above the
-    sidepod top."""
+    sidepod top.
+    A levelset_body.LevelSetBody is evaluated as its own field (its rules are its genome's projection and the masks)."""
+    if getattr(ff, "kind", None) == "levelset":
+        return ff.phi(X, Y, Z, x_tip, x_rear)
     top, bot, side = surfaces(ff, X, Y, Z, x_tip, x_rear)
     k = ff.blend_mm
+    if axles is not None or halo is not None:
+        # evo_patches/soft_cap.py: where a 27.175 mm limit applies (outboard of the spine between the axles: the team's
+        # sidepod top; ahead of, beside and over the halo: T4.4.2-3, whose rim is 24 + 3.175 = the same 27.175 mm) the
+        # top surface is COMPRESSED into the last CAP_SOFT_MM below it (z0 + s * tanh((top - z0) / s), s = CAP_SOFT_MM):
+        # monotone, smooth, always below the limit, the identity well below it. Truncating it (the cap or the rule's cut
+        # alone) left a flat deck wherever the seed's top rose above 27.175 mm; this keeps the surface's own shape.
+        s_ = CAP_SOFT_MM
+        z0 = SIDEPOD_TOP_MM - s_
+        tc = np.where(top > z0, z0 + s_ * np.tanh((top - z0) / s_), top)
+        wt = np.zeros(np.shape(top))
+        if axles is not None:
+            xf_, xr_ = axles[0], axles[1]
+            tx = np.clip(np.minimum(X - xf_, xr_ - X) / CAP_TAPER_MM + 1.0, 0.0, 1.0)
+            ty = np.clip((np.abs(Y) - SPINE_HALF_MM) / CAP_TAPER_MM + 1.0, 0.0, 1.0)
+            wt = (tx * tx * (3.0 - 2.0 * tx)) * (ty * ty * (3.0 - 2.0 * ty))
+        if halo is not None:
+            xa_, xh0_, xh1_, hw_ = halo
+            T_ = CAP_TAPER_MM
+
+            def ss_(u):
+                c = np.clip(u, 0.0, 1.0)
+                return c * c * (3.0 - 2.0 * c)
+            # Ref A .. the halo's rear face, fading out BEFORE it: behind the rear face the body must stand up to the
+            # halo's top to back it (referee: team_halo_face_joined; sweep3 L03 / L19 lost it when the fade ran past it)
+            wh = (ss_((X - xa_) / T_) * ss_((xh1_ - X) / T_) *
+                  np.maximum(ss_((hw_ + T_ - np.abs(Y)) / T_), ss_((X - xh0_ + T_) / T_)))   # its width ahead; all y beside
+            wt = np.maximum(wt, wh)
+        top = top + wt * (tc - top)
     phi = _smax(_smax(Z - top, bot - Z, k), np.abs(Y) - side, k)
     phi = np.maximum(phi, np.maximum(x_tip - X, X - x_rear))
     if axles is not None:
         xf, xr, R = axles
-        between = (X > xf) & (X < xr)
         cap = np.minimum(Z - SIDEPOD_TOP_MM, np.abs(Y) - SPINE_HALF_MM)   # > 0 above the top AND outboard of the spine
-        phi = np.where(between, np.maximum(phi, cap), phi)
+        # evo_patches/soft_cap.py: smooth maximum (no sharp shelf edge) and a taper just outside the axle span (no step
+        # at the axles); fully applied between the axles, so the limit holds as before
+        t = np.clip(np.minimum(X - xf, xr - X) / CAP_TAPER_MM + 1.0, 0.0, 1.0)
+        w = t * t * (3.0 - 2.0 * t)
+        phi = phi + w * (_smax(phi, cap, k) - phi)
     return phi
 
 
@@ -157,26 +214,41 @@ def seed_nose(ff: Freeform, body_mm, ref_a, x_nose_tip, p=2.0) -> Freeform:
     through it. Ahead of x_nose_tip the fields are empty (top = bottom, no width) but still free: the search
     can grow the nose there. body_mm: the milled body (mm, right half or both); only control points ahead
     of Ref A change."""
+    return seed_nose_from_section(ff, ref_a_section(body_mm, ref_a), ref_a, x_nose_tip, p)
+
+
+def ref_a_section(body_mm, ref_a) -> dict:
+    """The body's cross-section just behind Ref A (mm): top and bottom heights over |y|, half-width over z.
+    Measured once on a body and stored, so a nose can be grown for any front wing without the mesh."""
     import trimesh
     m = trimesh.util.concatenate(body_mm) if isinstance(body_mm, (list, tuple)) else body_mm
-    T, B, S = (g.copy() for g in ff.grids())
-    xs = ff.x_tip_mm + np.linspace(0.0, 1.0, ff.nu) * (ff.x_rear_mm - ff.x_tip_mm)
-    vs = np.linspace(0.0, 1.0, ff.nv) * Y_MAX_MM
-    ws = np.linspace(0.0, 1.0, ff.nw) * Z_MAX_MM
     xa = ref_a + 1.0                                                   # the section, just behind Ref A
     yy = np.arange(0.05, Y_MAX_MM, 0.25)
     O = np.c_[np.full(len(yy), xa), yy, np.full(len(yy), 200.0)]
     loc, ri, _ = m.ray.intersects_location(O, np.tile([0, 0, -1.0], (len(O), 1)), multiple_hits=True)
     hit = np.unique(ri)
     if len(hit) < 3:
-        return ff
+        return {}
     ty = np.array([loc[ri == i, 2].max() for i in hit]); by = np.array([loc[ri == i, 2].min() for i in hit])
-    yh = yy[hit]
     zz = np.arange(0.05, Z_MAX_MM, 0.25)
     O = np.c_[np.full(len(zz), xa), np.full(len(zz), 200.0), zz]
     loc, ri, _ = m.ray.intersects_location(O, np.tile([0, -1.0, 0], (len(O), 1)), multiple_hits=True)
     hz = np.unique(ri)
-    sz = np.array([np.abs(loc[ri == i, 1]).max() for i in hz]); zh = zz[hz]
+    sz = np.array([np.abs(loc[ri == i, 1]).max() for i in hz])
+    return {"yh": yy[hit].tolist(), "ty": ty.tolist(), "by": by.tolist(), "zh": zz[hz].tolist(), "sz": sz.tolist()}
+
+
+def seed_nose_from_section(ff: Freeform, sec: dict, ref_a, x_nose_tip, p=2.0) -> Freeform:
+    """seed_nose from a stored ref_a_section(): the section carried forward from Ref A and rounded off to
+    nothing at x_nose_tip (superellipse in x, exponent p). Only control points ahead of Ref A change."""
+    if not sec:
+        return ff
+    T, B, S = (g.copy() for g in ff.grids())
+    xs = ff.x_tip_mm + np.linspace(0.0, 1.0, ff.nu) * (ff.x_rear_mm - ff.x_tip_mm)
+    vs = np.linspace(0.0, 1.0, ff.nv) * Y_MAX_MM
+    ws = np.linspace(0.0, 1.0, ff.nw) * Z_MAX_MM
+    yh, ty, by = (np.asarray(sec[k], float) for k in ("yh", "ty", "by"))
+    zh, sz = np.asarray(sec["zh"], float), np.asarray(sec["sz"], float)
     zc = 0.5 * (ty[0] + by[0])                                         # the section's centre height on y = 0
     L = max(ref_a - x_nose_tip, 1.0)
     for i, x in enumerate(xs):

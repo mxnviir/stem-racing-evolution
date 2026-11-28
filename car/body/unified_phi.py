@@ -784,6 +784,9 @@ def build_unified_geometry(
     return geom
 
 
+T851_CAP_AFT_MM = 1.0     # evo_patches/nose_material.py: how far aft of Ref A the T8.5.1 cap runs (+ a cell; 0: to Ref A)
+
+
 def apply_build_rules(geom: "UnifiedGeometry") -> None:
     """Rules every body obeys, lofted (param_body) or carved from the block, found by the
     stress rounds of 2026-11-07. Forced air and forced solid, so a carving step cannot undo
@@ -816,7 +819,8 @@ def build_rule_masks(geom: "UnifiedGeometry"):
     zs = (r.origin_m[2] + np.arange(r.shape[2]) * d) * 1e3
     X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
     x_ref_a = geom.landmarks["ref_plane_A_m"] * 1e3
-    air = (X <= x_ref_a + 1.0 + d * 1e3) & ((np.abs(Y) > 14.5) | (Z > 24.5))
+    aft = T851_CAP_AFT_MM + d * 1e3 if T851_CAP_AFT_MM > 0 else 0.0      # (evo_patches/nose_material.py)
+    air = (X <= x_ref_a + aft) & ((np.abs(Y) > 14.5) | (Z > 24.5))
     solid = (np.abs(Y) <= 4.0) & (Z >= 9.0) & (Z <= 18.0) & (X >= x_ref_a) & (X <= x_ref_a + 2.0)
     pk = compute_halo_pocket_box_m(geom.landmarks["ref_plane_A_m"], geom.d_halo_mm)
     in_y = np.abs(Y) <= min(-pk["y_min_m"], pk["y_max_m"]) * 1e3 - 1.5
@@ -1374,6 +1378,12 @@ def compute_mass_com(geom: UnifiedGeometry) -> list:
     # fraction agrees with the mesh to 0.04 g. Where phi is not a distance
     # (|phi| >= dx/2 everywhere) this is exactly the old cell count.
     fill = fill_fraction(geom.phi.grid, dx)
+    # evo_patches/nose_material.py: the field's cells ahead of the foam nose's face and in the tenon's pocket are
+    # cut off the milled body (run_car.export_body): they are printed, and weighed with the print
+    _ns = (getattr(geom, "landmarks", None) or {}).get("nose_split")
+    if _ns:
+        import nose_split as _nsx
+        fill = fill * _nsx.foam_weight(geom, _ns, dx * 1e3)
 
     for name in ("nose", "sidepod", "rearpod", "main_body"):
         w = np.where(geom.component_mask(name), fill, 0.0)
