@@ -68,6 +68,7 @@ EDITS = [
 ''',
         new='''            return (b[0, 0] >= ref_b + MARGIN_MM and b[1, 0] <= min(ref_b + cc.REAR_OVERHANG_MAX - MARGIN_MM, x_aft_max)
 ''',
+        refined_marker="evo_patches W9: why each strut tried was refused",   # rear_wing_shape W9 rewrites this check
     ),
     dict(
         id="L2a_clamp_helper",
@@ -249,7 +250,7 @@ def apply(evo) -> str:
             done.append(f"{e['id']}: already applied")
             continue
         # applied, then refined by a later module (rear_wing_shape rewrites L1a's last two lines): its marker is there
-        marker = next((l.strip() for l in e["new"].splitlines() if "evo_patches" in l), None)
+        marker = e.get("refined_marker") or next((l.strip() for l in e["new"].splitlines() if "evo_patches" in l), None)
         if e["old"] not in t and marker and marker in t:
             done.append(f"{e['id']}: already applied (refined by a later patch)")
             continue

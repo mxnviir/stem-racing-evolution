@@ -40,7 +40,7 @@ def main():
     # drop points inside another part (the strut's root inside the wing): not on the union's surface
     inside = np.zeros(len(P), bool)
     for q in base.parts:
-        inside |= trimesh.proximity.signed_distance(q, P) > 0.05
+        inside |= WG.signed(q, P) > 0.05
     P, N, A = P[~inside], N[~inside], A[~inside]
     with tempfile.TemporaryDirectory() as td:
         npz = Path(td) / "sens.npz"

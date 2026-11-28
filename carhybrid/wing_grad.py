@@ -74,6 +74,26 @@ def topology(info):
             round(float(info.get("moved_forward_for_supports_mm", 0.0)), 3))
 
 
+CHUNK = 1500              # points per proximity query (trimesh's candidate-face memory limit on the dense struts)
+
+
+def closest(mesh, P):
+    """trimesh.proximity.closest_point in chunks: (points, distances, triangle ids)."""
+    import trimesh
+    out = [trimesh.proximity.closest_point(mesh, P[i:i + CHUNK]) for i in range(0, len(P), CHUNK)]
+    if not out:
+        return np.zeros((0, 3)), np.zeros(0), np.zeros(0, int)
+    return np.concatenate([o[0] for o in out]), np.concatenate([o[1] for o in out]), np.concatenate([o[2] for o in out])
+
+
+def signed(mesh, P):
+    """trimesh.proximity.signed_distance in chunks (positive inside)."""
+    import trimesh
+    if not len(P):
+        return np.zeros(0)
+    return np.concatenate([trimesh.proximity.signed_distance(mesh, P[i:i + CHUNK]) for i in range(0, len(P), CHUNK)])
+
+
 class Built:
     """One engine build: its parts (mm, right halves) and the signed distance to their union."""
 
@@ -89,7 +109,7 @@ class Built:
 
     def sd(self, P):
         import trimesh
-        return np.max([trimesh.proximity.signed_distance(p, P) for p in self.parts], axis=0)
+        return np.max([signed(p, P) for p in self.parts], axis=0)
 
 
 def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, one_sided=False, quiet=False):
@@ -116,14 +136,18 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
         S = np.load(p)
         X = S["Xs"] * 1e3
         Gs = [S["dD_dXs"]] + ([S["dL_dXs"]] if "dL_dXs" in S.files else [])
-        dw = np.min([trimesh.proximity.closest_point(q, X)[1] for q in base.parts], axis=0)
-        db = trimesh.proximity.closest_point(body, X)[1]
+        # only points near the wing's box can be on it (the body has ~10^5 more): test those
+        lo_, hi_ = np.min([q.bounds[0] for q in base.parts], 0) - 1.0, np.max([q.bounds[1] for q in base.parts], 0) + 1.0
+        near = np.flatnonzero(np.all((X >= lo_) & (X <= hi_), axis=1))
+        dw = np.full(len(X), np.inf); db = np.full(len(X), np.inf)
+        dw[near] = np.min([closest(q, X[near])[1] for q in base.parts], axis=0)
+        db[near] = closest(body, X[near])[1]
         on = (dw < ON_WING_MM) & (dw < db)
         Q = X[on]
         # outward normals of the parts at the points (the nearest part's face normal)
         best, nrm = np.full(len(Q), np.inf), np.zeros((len(Q), 3))
         for q in base.parts:
-            _, dist, tri = trimesh.proximity.closest_point(q, Q)
+            _, dist, tri = closest(q, Q)
             k = dist < best
             best[k], nrm[k] = dist[k], q.face_normals[tri[k]]
         Wn = np.stack([(g[on] * nrm).sum(1) for g in Gs], 1)       # N/m along the outward normal

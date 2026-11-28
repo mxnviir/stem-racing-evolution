@@ -30,6 +30,8 @@ W7 The rise is cut when the wing, placed at the lowest height T9.6 allows, would
    info["rise_cut_for_T9.4.3_mm"].
 W8 The assembly saves the wing engine's inputs (parts/rwing_ctx.pkl: design, body, clearance parts) so
    carhybrid/wing_grad.py can rebuild the wing at perturbed numbers (the wing and strut gradient).
+W9 Diagnostics only: every support root tried is recorded (info["attempts"]) with the rule check that refused
+   each strut the generator offered (refused_by: counts per check). No geometry changes.
 W6 The parameters: rw_camber (+-0.06) is released (it was fixed at 0); new shape parameters rw_camber_pos, rw_rise,
    rw_rise_p, rw_sweep, rw_sweep_p, rw_tip_chord_ratio, rw_tip_t_ratio; rw_aoa stays fixed at 0.
 L7 (in car/build/legality.py, the referee) T9.5.1 strict: the rear span is the longest stretch of the wing that no
@@ -322,6 +324,62 @@ def _wing(d, x_le, z):'''),
                                  clear_of=[halo] + sup + [wheel_meshes["wheelR"]], forward_parts=forward), _fh)
         except Exception as _e:                           # noqa: BLE001  (never fails the build)
             info["rwing_ctx_error"] = repr(_e)'''),
+    dict(id="W9a_strut_refusal_reasons", file=RW,
+         old='''        def accept(M):
+            if check_span and (M ^ span_box).volume() > 1e-3:   # a tip strut: not back into the wing's own span
+                return False
+            T = trimmed(M)
+            if T is None:
+                return False
+            t = wl.to_trimesh(T)
+            b = t.bounds
+            if len(Pw) and _tm.proximity.closest_point(t, Pw)[1].min() < cc.CLEAR_AIR + 0.05:
+                return False
+            return (b[0, 0] >= ref_b + MARGIN_MM and b[1, 0] <= min(ref_b + cc.REAR_OVERHANG_MAX - MARGIN_MM, x_aft_max)
+                    and b[1, 1] <= HALF_WIDTH_MAX_MM - MARGIN_MM and b[0, 1] >= CENTRE_CLEAR_MM
+                    and b[1, 2] <= cc.REAR_Z_MAX - MARGIN_MM and _clear(t, wheel_rear, W_mm, x_front_mm))''',
+         new='''        why = {}                                          # evo_patches W9: why each strut tried was refused
+
+        def no(k):
+            why[k] = why.get(k, 0) + 1
+            return False
+
+        def accept(M):
+            if check_span and (M ^ span_box).volume() > 1e-3:   # a tip strut: not back into the wing's own span
+                return no("back_into_span")
+            T = trimmed(M)
+            if T is None:
+                return no("nothing_outside_body")
+            t = wl.to_trimesh(T)
+            b = t.bounds
+            if len(Pw) and _tm.proximity.closest_point(t, Pw)[1].min() < cc.CLEAR_AIR + 0.05:
+                return no("T9.6_clear_of_own_wing")
+            for k, ok in (("T9.4.1_ahead_of_ref_B", b[0, 0] >= ref_b + MARGIN_MM),
+                          ("T9.4.2_overhang_or_body_back", b[1, 0] <= min(ref_b + cc.REAR_OVERHANG_MAX - MARGIN_MM, x_aft_max)),
+                          ("T3.4_width", b[1, 1] <= HALF_WIDTH_MAX_MM - MARGIN_MM),
+                          ("centre_clear", b[0, 1] >= CENTRE_CLEAR_MM),
+                          ("T9.4.3_height", b[1, 2] <= cc.REAR_Z_MAX - MARGIN_MM),
+                          ("T7.9_or_wheel", _clear(t, wheel_rear, W_mm, x_front_mm))):
+                if not ok:
+                    return no(k)
+            return True'''),
+    dict(id="W9b_strut_refusal_record", file=RW,
+         old='''        M, sinfo = ws.design(fxz, fpt, n_out, ws.whole(body), np.array([0.0, 0.0, -1.0]), g,
+                             reach_mm=FOOT_REACH_MM, accept=accept, wall_mm=cc.BUILD_WALL_MM, go_around=around, face_v=fv)
+        return M, sinfo, y_j''',
+         new='''        M, sinfo = ws.design(fxz, fpt, n_out, ws.whole(body), np.array([0.0, 0.0, -1.0]), g,
+                             reach_mm=FOOT_REACH_MM, accept=accept, wall_mm=cc.BUILD_WALL_MM, go_around=around, face_v=fv)
+        sinfo = dict(sinfo, refused_by=dict(why))
+        return M, sinfo, y_j'''),
+    dict(id="W9c_attempts_in_info", file=RW,
+         old='''        M, sinfo, y_j = attempt(root)
+        tried.append(round(root, 2))''',
+         new='''        M, sinfo, y_j = attempt(root)
+        tried.append(round(root, 2))
+        info.setdefault("attempts", []).append(dict(root=round(root, 2), **{k: v for k, v in sinfo.items()
+                                                                           if k in ("refused", "refused_by", "too_weak",
+                                                                                    "folds", "in_target", "leaned_back",
+                                                                                    "stress_mpa")}))   # evo_patches W9'''),
     dict(id="L7a_strict_span_fn", file=REF,
          old='''def _wing_checks(assembly: dict, body_mm, parts_mm: dict) -> dict:''',
          new='''def _rear_span_strict(elements, blockers, tol_mm=0.05):
