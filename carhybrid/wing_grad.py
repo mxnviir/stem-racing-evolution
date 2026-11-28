@@ -43,7 +43,7 @@ ON_WING_MM = 0.3          # a DAFoam point within this of the wing or a strut (a
 
 def ranges(evo):
     P = json.loads((Path(evo) / "search" / "layout" / "layout_params.json").read_text())["params"]
-    return {q["name"]: (float(q["lo"]), float(q["hi"])) for q in P}
+    return {q["name"]: (float(q["lo"]), float(q["hi"])) for q in P if q.get("lo") is not None and q.get("hi") is not None}
 
 
 def field_of(name):
