@@ -156,7 +156,7 @@ for E in "$W"/cases/*.env; do
       python -W ignore carhybrid/genome.py project "$GENOME" "$OUT/genome.json" "$OUT/project.json" 2>&1 | tail -2
       python -W ignore carhybrid/make_car.py . --genome "$OUT/genome.json" "$CAR" > "$OUT/make_car.log" 2>&1
       cp "$CAR/rec.json" "$OUT/" 2>/dev/null || true
-      python -W ignore carhybrid/genome.py descr "$CAR/evo" "$OUT/descr.json" || true
+      python -W ignore carhybrid/genome.py descr "$CAR/evo" "$OUT/descr.json" "$OUT/genome.json" || true
     fi
     bash carhybrid/fine_adjoint.sh ) > "$W/current_job.log" 2>&1
   RC=$?

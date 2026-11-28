@@ -131,7 +131,8 @@ The archive is per representation.
 | `carhybrid/genome.py`: 5 generators, both conversions, mutation, crossover, projection, CLI | built |
 | projection, surfaces | one HiGHS LP (`constraints.project_l1`): violation first, then the L1 movement, plus a curvature penalty on the correction; 2 mm masks; 7–11 s per seed |
 | projection, level set | damped least squares on the violated points, enclosed voids filled; 4–85 s |
-| seeds → projection → build legal? | **under local test** (see the commit that lands this) |
+| seeds → projection → build legal? | level set, streamline seed: **legal**, one closed piece, adapted to CFD. Surfaces, streamline seed (built before the halo-joint fix): illegal (rear wing found no landing; halo face). Measured at scale by `org_noise` (24 jobs, GitHub) |
+| Interaction mechanisms (DECISIONS 6b): motif vocabulary (tunnel, catamaran, side channel, duct), motif seeds and mutation, channel-depth niches, context re-tuning | built; synthetic test 0 % / 0 % / 100 % (staged / joint / joint with them); real motif cars being built |
 | `make_car.py --genome`, workflow case type `evo` (project, build, frontal area, mass screen, score or gradient) | built |
 | `carhybrid/genome_grad.py` (level-set adjoint map + metric) | built; exact test passed (`tests/levelset_grad_exact.py`: predicted against finite-difference volume change, ratios 0.978–1.011 on six coefficients); not yet run on a DAFoam result |
 | `carhybrid/evolve.py` (driver: archive, pooled noise, adjoint children, shares) | built; dry run on synthetic results (`tests/test_evolve.py`) |

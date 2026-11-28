@@ -142,7 +142,7 @@ jobs:
           fi
           if [ "${{ matrix.case.type }}" = "build" ]; then exit 0; fi       # build-only cases: the verdict is the result
           if [ "${{ matrix.case.type }}" = "evo" ] && [ $RC -eq 0 ]; then
-            python -W ignore carhybrid/genome.py descr /tmp/car/evo out/${{ matrix.case.name }}/descr.json || true
+            python -W ignore carhybrid/genome.py descr /tmp/car/evo out/${{ matrix.case.name }}/descr.json out/${{ matrix.case.name }}/genome.json || true
             echo '${{ toJSON(matrix.case) }}' > /tmp/evo_case.json
             set +e; python -W ignore carhybrid/evolve.py screen /tmp/car/rec.json /tmp/evo_case.json out/${{ matrix.case.name }}/result.json; SC=$?; set -e
             [ $SC -eq 10 ] && echo "screened out by its mass: no CFD"

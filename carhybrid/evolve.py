@@ -39,7 +39,8 @@ import genome as GN  # noqa: E402
 NOISE_PRIOR_S, NOISE_PRIOR_DOF = 0.78e-3, 6
 MASS_BINS = (44.0, 46.0, 48.2, 50.0, 52.5)          # g, the car without lead or cartridge (48.2: the lead floor)
 AREA_BINS = (1400.0, 1700.0, 2000.0, 2300.0)        # mm^2, whole-car frontal area
-GENERATORS = ("streamline", "blobs", "pods", "cppn", "team")
+CHANNEL_BINS = (1.5, 4.0)                           # mm, underbody channel depth (structural niches: DECISIONS X4)
+GENERATORS = ("streamline", "blobs", "pods", "cppn", "team", "tunnel", "catamaran")
 BG_DIV_GRAD = 4.5                                   # github backend: the coarse adjoint a 16 GB runner fits
 BG_DIV_PROD = 12.889                                # aws backend: the production mesh
 EXIT_NEXT, EXIT_REFUSED, EXIT_DONE, EXIT_WAIT = 0, 2, 3, 5
@@ -80,10 +81,12 @@ def value(S, r):
 
 
 def cell(r):
+    """Archive cell: mass without lead x frontal area x underbody channel depth (X4: structural niches)."""
     m, a = r.get("car_g"), r.get("frontal_mm2")
     if m is None or a is None:
         return None
-    return f"{int(np.digitize(m, MASS_BINS))}:{int(np.digitize(a, AREA_BINS))}"
+    ch = int(np.digitize(r.get("channel_mm") or 0.0, CHANNEL_BINS))
+    return f"{int(np.digitize(m, MASS_BINS))}:{int(np.digitize(a, AREA_BINS))}:{ch}"
 
 
 def archive(S, kind):
@@ -261,6 +264,20 @@ def next_batch(S):
             gid = add_design(S, c, S["gen"], kind)
             for k in sorted(S["designs"][best]["frames"], key=int)[:2]:
                 mine.append(score_case(S, batch, gid, int(k), screen=False))
+        # context re-tuning (DECISIONS X5): a niche's NEW elite gets 2 children that change only the layout and wing
+        # numbers, so they are re-judged around the body that won the niche
+        seen = S.setdefault("elites_seen", {})
+        for c_, gid_e in archive(S, kind).items():
+            key = f"{kind}:{c_}"
+            if seen.get(key) != gid_e and len(mine) < J - 1:
+                seen[key] = gid_e
+                ge = GN.load(ROOT / S["designs"][gid_e]["genome"])
+                for _ in range(2):
+                    ch_ = GN.mutate(ge, rng, p_layout=1.0, p_wing=1.0, strength=1.5, body_moves=0)
+                    ch_.update(id=None, op="retune:" + ch_["op"].split(":", 1)[1], parents=[gid_e])
+                    gid = add_design(S, ch_, S["gen"], kind)
+                    mine.append(score_case(S, batch, gid, int(sorted(S["designs"][gid_e]["frames"], key=int)[0]),
+                                          screen=False))
         # a gradient for the best elite, when its genome has none yet
         if best and not S["designs"][best].get("grad") and S["gen"] >= S.get("adjoint_from", 1) and S.get("arch") != "A":
             mine.append(grad_case(S, batch, best))
@@ -327,6 +344,8 @@ def ingest(S, Rs, evo):
         ds = load(D / "descr.json")
         if ds:
             r["frontal_mm2"] = ds.get("frontal_mm2")
+            if ds.get("channel_mm") is not None:
+                r["channel_mm"] = ds["channel_mm"]
         if cs["mode"] == "grad":
             g = load(D / "grad.json")
             if g and g.get("metric_file") and (D / g["metric_file"]).exists():

@@ -94,7 +94,7 @@ def test_aws_backend_waits_for_both_halves(env):
 def test_architecture_D_screens_children(env):
     """--arch D: once an elite has a gradient, most new children are its best-predicted local moves, scored on one of
     the parent's frames; the calibration (predicted vs measured) is recorded once 3 are back."""
-    assert EV.init("d", seeds=3, gens=6, jobs=10, arch="D") == 0
+    assert EV.init("d", seeds=3, gens=6, jobs=20, arch="D") == 0
     S = json.loads((EV.EVO / "d" / "state.json").read_text())
     rng = np.random.default_rng(3)
     drag = lambda gid, k: 233.0 + (int(gid[1:]) % 7) + rng.normal(0, 0.5)
