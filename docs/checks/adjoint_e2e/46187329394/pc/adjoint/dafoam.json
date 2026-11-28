@@ -1,0 +1,74 @@
+{
+ "returncode": 0,
+ "dafoam_s": 3095,
+ "env": {
+  "DAF_ADJ": "Krylov",
+  "DAF_PC_FILL": "1",
+  "DAF_PC_LEVEL": "2",
+  "DAF_GMRES_ITERS": "3000",
+  "DAF_GMRES_RESTART": "400",
+  "DAF_GMRES_TOL": "1e-6",
+  "DAF_FUNCS": "D,L",
+  "DAF_KEEP_UNCONVERGED": "1",
+  "DAF_MAX_SKEW": "1000",
+  "DAF_MAX_NONORTH": "89",
+  "DAF_MAX_ASPECT": "1e6"
+ },
+ "failed": true,
+ "first_residual": 0.0,
+ "last_residual": 9.52567240238e-311,
+ "primal_D_half_N": 0.231255,
+ "D_half_N": 0.23125471733021352,
+ "L_half_N": 0.07585242563742552,
+ "functions": [
+  "D",
+  "L"
+ ],
+ "gradients": [
+  "D",
+  "L"
+ ],
+ "adjoint_method": "Krylov",
+ "n_surface_points": 3103,
+ "primal_s": 43.53373956680298,
+ "adjoint_s": 3036.321188688278,
+ "adjoint_s_per_function": {
+  "D": 2363.6016306877136,
+  "L": 672.7019054889679
+ },
+ "nproc": 4,
+ "gmres_rel_tol": 1e-06,
+ "gmres": {
+  "D": {
+   "seconds": 2307.0,
+   "error": null,
+   "iterations": 800,
+   "reason": -5,
+   "residual_norm": 0.023305412405817787,
+   "converged": false,
+   "gradient_kept_unconverged": false
+  },
+  "L": {
+   "seconds": 573.0,
+   "error": null,
+   "iterations": 800,
+   "reason": -5,
+   "residual_norm": 0.04825443836937445,
+   "converged": false,
+   "gradient_kept_unconverged": false
+  }
+ },
+ "sum_dD_dXs": [
+  -0.30865196252685057,
+  0.48286166352493715,
+  0.584372079288538
+ ],
+ "sum_dL_dXs": [
+  1.4603412732329892,
+  4.417951382454357,
+  -1.0700344173152734
+ ],
+ "converged_D": false,
+ "ok": false,
+ "sens": "/scratch/job/run/dafoam_case/dafoam_sens.npz"
+}
