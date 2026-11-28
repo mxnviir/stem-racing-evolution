@@ -7,10 +7,12 @@
 # and repo/adj (adjoint code at ADJ_SHA) inside it, as the workflow checks them out.
 # S3 (s3://$BUCKET/runs/$RUN_ID/): instance.log and status.json (every minute), out/<case>/ (each case's outputs
 # as the workflow's collect step keeps them: json, logs, npz, png, md), DONE when the batch has ended.
-#   SKIP_SETUP=1  (tests) skip package installs; NO_POWEROFF=1 keep the machine up at the end; AWS_CMD (tests) the
-#   aws binary.
+#   SKIP_SETUP=1  (tests, and a worker's later runs) skip package installs; NO_POWEROFF=1 keep the machine up at the
+#   end; WORKER=1 take queued runs after this one (worker_loop); VENV the Python environment; AWS_CMD (tests) the aws
+#   binary.
 set -uo pipefail
 W=${W:-/opt/ch}; R=$W/repo; M=$W/manifest.json
+VENV_DIR=${VENV:-$W/venv}                                  # the worker's later runs reuse this one
 PREFIX=s3://${BUCKET:?}/runs/${RUN_ID:?}
 AWS=${AWS_CMD:-aws}
 export PATH=$PATH:/snap/bin
@@ -28,9 +30,47 @@ PY
 push_status() { $AWS s3 cp --only-show-errors "$W/instance.log" "$PREFIX/instance.log" 2>/dev/null
                 $AWS s3 cp --only-show-errors "$W/status.json" "$PREFIX/status.json" 2>/dev/null
                 [ -f "$W/current_job.log" ] && $AWS s3 cp --only-show-errors "$W/current_job.log" "$PREFIX/current_job.log" 2>/dev/null; true; }
+# ---------------------------------------------------------------- worker mode (WORKER=1, the default from launch.sh)
+# After its own batch the instance stays up and takes the next queued run (launch.sh puts a marker in
+# s3://$BUCKET/queue/ instead of starting an instance while a worker's heartbeat is fresh), reusing this machine's
+# setup (OpenFOAM, Python, the DAFoam image: ~25 min saved per run). Idle for WORKER_IDLE_MIN minutes -> power off.
+heartbeat() {
+  local tok iid
+  tok=$(curl -s -m 5 -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300" 2>/dev/null)
+  iid=$(curl -s -m 5 -H "X-aws-ec2-metadata-token: $tok" http://169.254.169.254/latest/meta-data/instance-id 2>/dev/null)
+  [[ "$iid" =~ ^i-[0-9a-f]+$ ]] || iid=unknown
+  printf '{"instance_id": "%s", "state": "%s", "run": "%s", "updated_epoch": %s}\n' "${iid:-unknown}" "$1" "${2:-}" "$(date +%s)" \
+    | $AWS s3 cp --only-show-errors - "s3://$BUCKET/worker.json" 2>/dev/null || true
+}
+worker_loop() {
+  local idle=0 Q W2
+  while :; do
+    heartbeat idle
+    Q=$($AWS s3 ls "s3://$BUCKET/queue/" 2>/dev/null | awk '{print $4}' | sort | head -1)
+    if [ -n "$Q" ] && $AWS s3 rm --only-show-errors "s3://$BUCKET/queue/$Q"; then
+      say "worker: run $Q"
+      W2=/opt/ch/runs/$Q; rm -rf "$W2"; mkdir -p "$W2"
+      if $AWS s3 cp --only-show-errors "s3://$BUCKET/runs/$Q/code.tgz" "$W2/" && \
+         $AWS s3 cp --only-show-errors "s3://$BUCKET/runs/$Q/manifest.json" "$W2/" && tar -xzf "$W2/code.tgz" -C "$W2"; then
+        heartbeat busy "$Q"
+        ( export W=$W2 RUN_ID=$Q SKIP_SETUP=1 NO_POWEROFF=1 WORKER=0 VENV=$VENV_DIR
+          bash "$W2/repo/carhybrid/aws/instance_run.sh" ) > "$W2/instance.log" 2>&1
+        say "worker: run $Q ended"
+      else
+        say "worker: run $Q has no code in S3: skipped"
+      fi
+      rm -rf "$W2"; idle=0
+    else
+      sleep 60; idle=$((idle + 1))
+      [ "$idle" -ge "${WORKER_IDLE_MIN:-30}" ] && { say "worker: idle ${WORKER_IDLE_MIN:-30} min: stopping"; break; }
+    fi
+  done
+  heartbeat stopped
+}
 finish() {
   status "${1:-done}"; say "end: ${1:-done}"; push_status
   echo "${1:-done}" | $AWS s3 cp --only-show-errors - "$PREFIX/DONE"
+  case "${1:-done}" in failed:*) ;; *) [ "${WORKER:-0}" = 1 ] && worker_loop;; esac   # a broken machine takes no more work
   [ "${NO_POWEROFF:-0}" = 1 ] || { sync; shutdown -h now; }
   exit 0
 }
@@ -60,7 +100,7 @@ if [ "${SKIP_SETUP:-0}" != 1 ]; then
   for i in 1 2 3; do docker pull -q dafoam/opt-packages:v5.1.1 && break; sleep 30; done
   docker image inspect dafoam/opt-packages:v5.1.1 > /dev/null || finish "failed: DAFoam image"
 else
-  [ -f "$W/venv/bin/activate" ] && . "$W/venv/bin/activate"
+  [ -f "${VENV:-$W/venv}/bin/activate" ] && . "${VENV:-$W/venv}/bin/activate"
 fi
 python seedhybrid/patch_adj.py adj || finish "failed: patch_adj"
 # the builder is vendored in the repository (no run-time patches)

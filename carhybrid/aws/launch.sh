@@ -22,6 +22,9 @@
 #   DISK_GB     root volume (default 500 GB gp3)
 #   (the adjoint code is vendored in this branch: vendor/adjoint, shipped from HEAD as repo/adj)
 #   STOP_ON_FAIL=0  run every case even after one fails a gate (default 1: a failed case or gate F1/F3 stops the batch)
+#   WORKER=1    (default) the instance stays up for queued runs after its own (WORKER_IDLE_MIN, default 30 min idle, then
+#               it powers off; hard stop MAX_HOURS_WORKER, default 48 h); a launch while a worker is alive only queues
+#               the run (s3://$BUCKET/queue/). WORKER=0: one instance per batch, as before.
 #   DRY_RUN=1   package and print what would be sent, call no AWS API
 # What is shipped: this repository at HEAD (uncommitted changes are NOT included: commit first), with the car builder
 # vendored in it and the adjoint code from vendor/adjoint, so the instance runs exactly what the GitHub workflow would.
@@ -87,7 +90,10 @@ say "code: repo $(git rev-parse --short HEAD) (builder vendored), adjoint ${ADJ_
 fi
 NCASES=$(python3 -c "import json; print(len(json.load(open('$WORKD/manifest.json'))['cases']))")
 MH=$(python3 -c "import json; print(json.load(open('$WORKD/manifest.json')).get('aws_max_hours') or '')")
+USER_MAX_HOURS=${MAX_HOURS:-}
 MAX_HOURS=${MAX_HOURS:-${MH:-$(( NCASES * 8 > 48 ? 48 : NCASES * 8 ))}}
+# a worker takes later runs too: its hard stop is MAX_HOURS_WORKER unless MAX_HOURS was given
+[ "${WORKER:-1}" = 1 ] && [ -z "$USER_MAX_HOURS" ] && MAX_HOURS=${MAX_HOURS_WORKER:-48}
 case "$REGION" in
   ap-south-1) DEFAULT_TYPES=m8i.32xlarge,m6a.32xlarge,r8i.16xlarge,r8i.24xlarge,r6a.16xlarge ;;
   *)          DEFAULT_TYPES=m7a.32xlarge,r7a.16xlarge,m7a.48xlarge,m8a.48xlarge,r8a.16xlarge,m6a.32xlarge ;;
@@ -102,7 +108,7 @@ cat > "$WORKD/user_data.sh" <<EOF
 exec > /var/log/carhybrid-boot.log 2>&1
 set -x
 shutdown -h +$(( MAX_HOURS * 60 )) "carhybrid MAX_HOURS=$MAX_HOURS reached"   # hard stop; the instance terminates
-export BUCKET=$BUCKET RUN_ID=$RUN_ID AWS_DEFAULT_REGION=$REGION MAX_HOURS=$MAX_HOURS PATH=\$PATH:/snap/bin
+export BUCKET=$BUCKET RUN_ID=$RUN_ID AWS_DEFAULT_REGION=$REGION MAX_HOURS=$MAX_HOURS PATH=\$PATH:/snap/bin WORKER=${WORKER:-1} WORKER_IDLE_MIN=${WORKER_IDLE_MIN:-30}
 for i in 1 2 3 4 5; do snap install aws-cli --classic && break; sleep 20; done
 command -v aws || { apt-get update -q && apt-get install -y -q unzip curl && curl -sfL -o /tmp/awscli.zip \
   https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip && unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install; }
@@ -133,6 +139,25 @@ if [ "${DRY_RUN:-0}" = 1 ]; then
   exit 0
 fi
 
+# worker mode (default WORKER=1): an instance whose heartbeat is under 3 min old takes this run from the queue
+if [ "${WORKER:-1}" = 1 ]; then
+  HB=$(aws s3 cp --quiet "s3://$BUCKET/worker.json" - 2>/dev/null || true)
+  ALIVE=$(python3 -c "import json,sys,time; h=json.loads(sys.argv[1] or '{}'); print(h['instance_id'] if h.get('state') in ('idle','busy') and time.time()-h.get('updated_epoch',0) < 180 else '')" "$HB" 2>/dev/null || true)
+  if [ -n "$ALIVE" ]; then
+    if [ -z "${RESUME:-}" ]; then
+      aws s3 cp --only-show-errors "$WORKD/code.tgz" "$PREFIX/code.tgz"
+      aws s3 cp --only-show-errors "$WORKD/manifest.json" "$PREFIX/manifest.json"
+    else
+      aws s3 rm --only-show-errors "$PREFIX/DONE" 2>/dev/null || true
+    fi
+    echo "{\"run_id\": \"$RUN_ID\", \"instance_id\": \"$ALIVE\", \"worker\": true, \"region\": \"$REGION\", \"queued\": \"$(date -u +%FT%TZ)\"}" \
+      | aws s3 cp --only-show-errors - "$PREFIX/instance.json"
+    echo "$RUN_ID" | aws s3 cp --only-show-errors - "s3://$BUCKET/queue/$RUN_ID"
+    say "queued for the running worker $ALIVE (no new instance)"
+    echo "RUN_ID=$RUN_ID"
+    exit 0
+  fi
+fi
 if [ -z "${RESUME:-}" ]; then
   aws s3 cp --only-show-errors "$WORKD/code.tgz" "$PREFIX/code.tgz"
   aws s3 cp --only-show-errors "$WORKD/manifest.json" "$PREFIX/manifest.json"

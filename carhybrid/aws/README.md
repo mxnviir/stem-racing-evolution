@@ -169,6 +169,17 @@ hosted runners.
    - hands over to a fresh waiter before the 6-hour job limit;
    - runs `fetch.sh`, commits the results, runs `loop.py advance`, and dispatches the next stage.
 
+**Worker mode (default, `WORKER=1`).**
+- After its own batch, the instance keeps taking runs from `s3://<bucket>/queue/`.
+- `launch.sh` queues a run instead of starting an instance whenever a worker's heartbeat (`s3://<bucket>/worker.json`)
+  is under 3 minutes old.
+- A run then starts within a minute instead of after ~25 minutes of setup (OpenFOAM, Python, the DAFoam image).
+- The worker powers off after `WORKER_IDLE_MIN` (default 30) idle minutes, or at the latest after `MAX_HOURS_WORKER`
+  (default 48 h).
+- `WORKER=0` restores one instance per batch.
+- The instance role needs `s3:DeleteObject` on the bucket to claim a queued run: `aws_setup.sh` grants it. Re-run it
+  once if your setup predates this.
+
 Without the variables, `carhybrid_aws.yml` prints a warning and the stage waits for you:
 `bash carhybrid/aws/launch.sh <batch>`, then `fetch.sh`, then `loop.py advance` as in section 3.
 
