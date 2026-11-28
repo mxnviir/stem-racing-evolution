@@ -53,10 +53,11 @@ G3 is the single most important unknown. Every architecture below says what it d
 
 | | What | Why | Effort |
 |---|---|---|---|
-| I1 | **AWS worker mode**: one instance stays up and takes gradient cases from an S3 queue until idle for 30 min | a launch per generation costs ~25 min of setup each time | ½ day |
-| I2 | **Two-part generations**: `evo_<c>_g<n>` (GitHub) and `evo_<c>_g<n>_aws` (AWS); `evolve.py advance` waits for both | the driver today puts its gradient case in the GitHub batch, which refuses a production mesh | ½ day |
-| I3 | **`loop.py` on a genome**: an arm whose body is a genome file and whose numbers are its own grid (surfaces) or its active coefficients (levelset) | A and C refine evolved cars with the loop | ½ day |
-| I4 | **The level-set path verified**: seeds project and build legal | a bug fixed on 2026-11-28 (the lattice box clamped φ ≥ 0, an empty body); not yet rebuilt | in progress |
+| I1 | **AWS worker mode**: one instance stays up and takes runs from an S3 queue until idle for 30 min | a launch per generation costs ~25 min of setup each time | **built** (tested with a fake S3) |
+| I2 | **Two-part generations**: `evo_<c>_g<n>` (GitHub) and `evo_<c>_g<n>_aws` (AWS); `evolve.py advance` waits for both | the gradient half must go to EC2 | **built** (dry-run tested) |
+| I3 | **`loop.py` on a genome**: layout `genome:<path>`, numbers on its own grid | A and C refine evolved cars with the loop | **built** for surfaces; level set OPEN (DECISIONS E14) |
+| I4 | **The level-set path verified**: seeds project and build legal | a bug fixed on 2026-11-28 (the lattice box clamped φ ≥ 0, an empty body) | in progress |
+| – | Architecture switches: `evolve.py --arch A / B / D`, `evolve.py polish` (A's second phase), `bilevel.py` (C) | the bake-off | **built** (dry-run tested); E not built |
 
 ## 3. The candidate architectures
 

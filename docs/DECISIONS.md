@@ -74,7 +74,7 @@ Legend:
 | V2 | CHOSEN: race model, shape grid and layout names kept under neutral names; SimScale removed | O4. The code is unchanged |
 | V3 | CHOSEN: rear wing t = 0.15 × local chord everywhere, no camber; T_C a module constant | O6. Every legal chord (15.3–25 mm) gives 2.3–3.75 mm, inside T9.5.3's 2–6 mm, so the profile is never clipped |
 | V4 | OPEN: front-wing freedoms (sweep, dihedral, taper, endplates, up to 3 elements, all NACA 0015, 0°) | The owner allows them. A front-wing engine extension is needed. Not started |
-| V5 | CHOSEN (under test): the loft is free except a joint behind the halo face; 8 mm long | O8. The referee checks the face is backed, not that the deck reaches the canister. 3 mm left the face 88 % backed. **8 mm still fails on the team car** (`team_halo_face_joined`), so length is not the cause: OPEN, the joint is being diagnosed (§7) |
+| V5 | CHOSEN: the loft is free except an 8 mm joint behind the halo face | O8. The referee checks the face is backed, not that the deck reaches the canister. The face check failed (88 %) because the exact joint solid was silently dropped: its last traced section lay past the capped solid. With that fixed, the team car builds legal, every check passed, the face 100 % backed. 8 mm (longer than the 6.35 mm ball) is kept as the margin |
 | V6 | CHOSEN: `Freeform.bspline` for evolved bodies (values are B-spline coefficients) | Interpolating splines gave every rule row a reach over the whole grid: 30 % of the matrix non-zero, and the coefficients zig-zagged ±60 mm in projection. With the local basis 3.5 % is non-zero. The team seed keeps interpolation (unchanged) |
 | V7 | CHOSEN: the level-set body enters through `Freeform.from_dict` / `freeform.field` dispatch on `kind` | run_car, param_body, the nose and nose_split then need no change |
 
@@ -99,7 +99,12 @@ Legend:
 
 | # | Choice | Reason |
 |---|---|---|
-| E1 | OPEN: the architecture (A explore-then-polish, B memetic, C bilevel, D adjoint-screened, E gradient-enhanced surrogate) | Cannot be chosen before testing: bake-off, ARCHITECTURES §5, decision rule fixed there. B is built first because it is the base D needs |
+| E1 | OPEN: the architecture (A explore-then-polish, B memetic, C bilevel, D adjoint-screened, E gradient-enhanced surrogate) | Cannot be chosen before testing: bake-off, ARCHITECTURES §5, decision rule fixed there. Built: A, B and D (`evolve.py --arch`), C (`bilevel.py`); E not built |
+| E10 | CHOSEN: D screens 200 local mutations (strength 0.6, body only) of the best elite with a gradient and scores the best predicted on one of the parent's frames; 25 % of new children unscreened | Body-only, local moves are where a first-order prediction holds. The parent's frame makes predicted against measured a paired comparison, so the screen's calibration (Spearman, measured / predicted) is measured, not assumed |
+| E11 | OPEN: D's pool size (200) and strength (0.6) | Cheap to change; set from the calibration once it exists |
+| E12 | CHOSEN: C, the best half survive (already refined), children by mutation (strength 1.5) or crossover (p 0.4) | The inner loop does the fine work, so the outer moves are larger than in B |
+| E13 | OPEN: C's population (4) and inner iterations (3) | Cost-limited: 4 × 3 = 12 gradients per generation. A larger population with fewer inner iterations is the alternative, tested if C wins the bake-off |
+| E14 | OPEN: level-set cars as loop arms (needed for A's polish and C on the level set) | The loop's numbers would be ~17 k coefficients; an active-set arm is the likely design. Not built; level-set cars are refined through `evolve.py`'s adjoint children meanwhile |
 | E2 | CHOSEN: noise prior 0.78 ms (2.1 mN half car × 2 × 0.185 ms/mN), 6 dof | The seed evolution's pooled frame scatter on unfamiliar shapes (27 dof). Its 0.57 mN figure, from near-team shapes, cost it its finalists |
 | E3 | CHOSEN: an elite needs ≥ 2 frames; a newcomer must beat a cell holder by ≥ 2 SE | The seed evolution's winner's curse came from one-frame elites |
 | E4 | OPEN: archive descriptors = car mass without lead × frontal area | Both known at build time, without CFD. Mass decides the lead kink, area the drag scale. Alternatives: volume, wing topology, body topology (genus) for the level set. Decide by archive coverage in bake-off R |
@@ -111,9 +116,18 @@ Legend:
 
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
 
-- **The halo joint.** With the loft free, the team car fails `team_halo_face_joined`, at 3 mm and at 8 mm (88 % of
-  the face backed, missing at y 0.8–12.2, z 29.8–33.8). Being diagnosed. If it cannot be fixed quickly, the
-  fallback is the full loft forced again for the team seed only, and the joint for evolved bodies.
+- ~~The halo joint~~: fixed (V5).
+- **Bugs found and fixed in the inherited code** (none of them visible in the unit tests that existed):
+  - `grad.py` applied u twice. `make_car` records the built body; every loop gradient after the first accepted step
+    was taken on a body displaced 2u.
+  - the loop's trust radius was dimension-dependent; L1.
+  - wing numbers at a topology boundary never moved, although the docs said they did; L14.
+  - two arms shared one state file; L17.
+  - `constraints.surface_maps` built its "exact linear" Jacobian through a clamp.
+  - BO: the five issues in BO.md's table.
+- **Surfaces seeds and legality.** The first projected streamline seed (built before the joint fix) was illegal: its
+  rear wing's supports found no landing (`rw_supported`, `attached_rwing`). How often evolved bodies leave the wing
+  nowhere to land is to be measured; if often, the wing engine needs a landing search over the body as it is.
 - **The wing gradient's exact test.** It fails for `rw_rise`: predicted 87 mm³, rebuilt 0 (a pure translation). The
   likely cause is the open surface where the struts meet the wing, which the signed-distance map does not close.
   `rw_sweep` reads 0.896 against a 0.9 mark. To fix before wing numbers enter the loop.
