@@ -126,3 +126,25 @@ def test_fine_grid_vs_coarse(g45, g720):
           f" share of |g720| in the coarse space {share:.3f}; cos(P g45, g720) {G.cos(P @ gc, gf):.3f};"
           f" 720 run {g720['run_s']:.1f} s")
     assert c > 0.99
+
+
+def test_moved_body_not_moved_twice(tmp, g45):
+    """make_car records the built body (seed moved by u) and u; grad.py must map at that body, not move it again:
+    the gradient from a moved record equals the map built on the seed at u directly."""
+    import copy
+    fr, SL, SS = G.evo_import(str(EVO))
+    rec = json.loads((P0 / "rec.json").read_text())
+    seed = fr.Freeform.from_dict(rec["decoded"]["freeform"])
+    u = np.random.default_rng(5).normal(0, 0.3, 45)
+    moved = copy.deepcopy(rec)
+    moved["decoded"]["freeform"] = fr.from_unit(seed, u, SS.AMP_MM, *SS.COARSE).as_dict()
+    moved["u"] = u.tolist()
+    pm = tmp / "rec_moved.json"; pm.write_text(json.dumps(moved))
+    ps = tmp / "rec_seed.json"; ps.write_text(json.dumps(rec))
+    a = G.main(str(EVO), str(pm), str(P0 / "dafoam_sens.npz"), json.dumps(u.tolist()), str(tmp / "a.json"), quiet=True,
+               d20=0.36, metric=False)
+    b = G.main(str(EVO), str(ps), str(P0 / "dafoam_sens.npz"), json.dumps(u.tolist()), str(tmp / "b.json"), quiet=True,
+               d20=0.36, metric=False)
+    # equal but for the side numbers at the clamp at 0 (one-sided on the built body, flat on seed + u): cos 0.998
+    assert G.cos(a["dD_du_N"], b["dD_du_N"]) > 0.995
+    assert a["n_points_on_body"] == b["n_points_on_body"]

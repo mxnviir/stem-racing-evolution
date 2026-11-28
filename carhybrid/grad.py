@@ -352,7 +352,12 @@ def main(evo, rec_p, sens_p, u_s, out_p, body_dir=None, d20=None, l20=None, grid
         axles = None
     # the halo's visibility region (evo_patches/soft_cap.py v2): the builder's field compresses the top there too
     hk = {"halo": fr.halo_span(ref_a, d["d_halo"])} if hasattr(fr, "halo_span") else {}
-    F = FieldMap(fr, seed, u, amp, grid, axles, hk)
+    # make_car.py records the BUILT body (the seed already moved by u) in rec["decoded"]["freeform"] and u in rec["u"]:
+    # applying u to it again evaluated the speeds on a body displaced twice (every loop gradient after the first
+    # accepted step). The surfaces are linear in u (but for the side's clamp at 0), so the speeds of the built body are
+    # those at u = 0 on it.
+    u_field = np.zeros(n) if rec.get("u") is not None else u
+    F = FieldMap(fr, seed, u_field, amp, grid, axles, hk)
     if hold:
         F.held = HeldMasks(d)
 
