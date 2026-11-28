@@ -329,14 +329,22 @@ def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=
     return c
 
 
-AXLE_KEEP_MM = 15.0      # channel motifs fade out within this of each axle station (DECISIONS X11)
+AXLE_KEEP_MM = 15.0      # channel motifs fade out within this of each load station: axles, Ref A (DECISIONS X11, X11b)
 
 
 def _axle_fade(x, genes, evo=None):
-    """1 away from the axles, 0 at them (smooth): the wheel supports land on the body there (support_engine)."""
+    """1 away from the body's load stations, 0 at them (smooth). The stations are where the builder lands a load path
+    on the body:
+    - the two axles: the wheel supports (support_engine);
+    - Ref A: the printed nose is glued to the foam there, and that face carries the front wing's loads
+      (nose_split; legality.nose_joint_checks). The joint cannot move behind Ref A: the body behind it is the
+      block's foam.
+    Measured: catamarans at half strength at Ref A left glued faces of 113 and 131 mm2, at 0.58 and 0.63 MPa
+    against the foam's 0.5 (team car 259 mm2, 0.17 MPa) (DECISIONS X11b, 2026-11-28)."""
+    import component_contract as cc
     d = decode(genes, evo)
     f = np.ones(np.shape(x))
-    for xa in (d["x_front"], d["x_front"] + d["W"]):
+    for xa in (d["x_front"], d["x_front"] + d["W"], cc.ref_plane_A(d["x_front"])):
         f = f * (1.0 - _smooth_box(np.asarray(x, float), xa - AXLE_KEEP_MM, xa + AXLE_KEEP_MM, 8.0))
     return f
 
