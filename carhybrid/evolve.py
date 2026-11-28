@@ -7,6 +7,8 @@
                                     with the aws backend, NEXT_AWS_BATCH=; 5 waiting for the generation's other half;
                                     3 campaign done)
     python carhybrid/evolve.py status <campaign>
+    python carhybrid/evolve.py polish <campaign> [--top 2] [--grad-backend aws] [--max-iter 10]   (architecture A)
+    init --arch A | B | D (carhybrid/ARCHITECTURES.md; default B)
     python carhybrid/evolve.py screen <rec.json> <case json> <out result.json>   (in the job: the mass screen)
 
 State: carhybrid/evolve/<campaign>/state.json; genomes in carhybrid/evolve/<campaign>/genomes/<id>.json (written back
@@ -198,6 +200,48 @@ def adjoint_children(S, kind, rng):
     return out
 
 
+def predicted_dT(S, parent_id, child):
+    """Architecture D: the first-order race-time change of a child relative to its parent, from the parent's stored
+    gradient (drag, lift and, without lead, mass: grad.py / genome_grad.py). Body moves only (screened children change
+    neither layout nor wing). None if the parent has no gradient."""
+    r = S["designs"][parent_id]
+    gr = r.get("grad")
+    if not gr:
+        return None
+    g = load(ROOT / gr["grad_json"])
+    par = GN.load(ROOT / r["genome"])
+    if r["kind"] == "surfaces":
+        GN.builder()
+        import shape_space as SS
+        b0, b1 = par["body"], child["body"]
+        nu, nv, nw = b0["nu"], b0["nv"], b0["nw"]
+        amp = np.r_[np.full(nu * nv, SS.AMP_MM[0]), np.full(nu * nv, SS.AMP_MM[1]), np.full(nu * nw, SS.AMP_MM[2])]
+        dgrid = np.r_[np.subtract(b1["top"], b0["top"]), np.subtract(b1["bottom"], b0["bottom"]),
+                      np.subtract(b1["side"], b0["side"])]
+        return float(np.dot(np.asarray(g["dT_du_s"], float), dgrid / amp))
+    GN.builder()
+    import levelset_body as lsb
+    act = np.asarray(g["active"], int)
+    dc = (lsb.LevelSetBody.from_dict(child["body"]).c().ravel() - lsb.LevelSetBody.from_dict(par["body"]).c().ravel())[act]
+    return float(np.dot(np.asarray(g["dT_dc_s"], float), dc))
+
+
+def screened_children(S, kind, rng, n_pick, n_pool=200, strength=0.6):
+    """Architecture D: n_pool local mutations of the best elite that has a gradient, ranked by predicted dT; the best
+    n_pick go to CFD. Returns [(child genome, parent id, predicted s)]."""
+    cands = [i for i in ranked(S, kind, 2) if S["designs"][i].get("grad")]
+    if not cands or n_pick <= 0:
+        return []
+    pid = cands[0]
+    par = GN.load(ROOT / S["designs"][pid]["genome"])
+    pool = []
+    for _ in range(n_pool):
+        c = GN.mutate(par, rng, p_layout=0.0, p_wing=0.0, strength=strength)
+        pool.append((c, predicted_dT(S, pid, c)))
+    pool.sort(key=lambda t: t[1])
+    return [(c, pid, p) for c, p in pool[:n_pick]]
+
+
 def next_batch(S):
     """The next generation's cases, both representations, by their shares of S['jobs']."""
     rng = np.random.default_rng([S["seed"], S["gen"]])
@@ -218,8 +262,18 @@ def next_batch(S):
             for k in sorted(S["designs"][best]["frames"], key=int)[:2]:
                 mine.append(score_case(S, batch, gid, int(k), screen=False))
         # a gradient for the best elite, when its genome has none yet
-        if best and not S["designs"][best].get("grad") and S["gen"] >= S.get("adjoint_from", 1):
+        if best and not S["designs"][best].get("grad") and S["gen"] >= S.get("adjoint_from", 1) and S.get("arch") != "A":
             mine.append(grad_case(S, batch, best))
+        # architecture D: most of the new children are the gradient's best-predicted local moves (scored on a frame of
+        # their parent: predicted and measured compare pairwise); a quarter stay unscreened (exploration)
+        if S.get("arch") == "D":
+            n_free = max(1, int(np.ceil(0.25 * max(J - len(mine), 0))))
+            for c, pid, pred in screened_children(S, kind, rng, J - len(mine) - n_free):
+                c.update(id=None, op="screened", parents=[pid])
+                gid = add_design(S, c, S["gen"], kind)
+                S["designs"][gid]["screen_pred_s"] = pred
+                k = int(sorted(S["designs"][pid]["frames"], key=int)[0])
+                mine.append(score_case(S, batch, gid, k, screen=False))
         # new children
         while len(mine) < J:
             pa = tournament(S, kind, rng)
@@ -313,6 +367,19 @@ def ingest(S, Rs, evo):
             r["judged"] = {"delta_s": float(dlt.mean()), "se_s": se, "won": bool(dlt.mean() <= -3 * se)}
             rad = p.get("radius_mm", 0.5)
             p["radius_mm"] = float(np.clip(rad * (1.5 if r["judged"]["won"] else 0.75), 0.1, 4.0))
+    # architecture D's calibration: predicted against measured (paired with the parent on the same frame)
+    cal = []
+    for r in S["designs"].values():
+        if r.get("op") == "screened" and r.get("status") == "scored" and r.get("screen_pred_s") is not None:
+            p = S["designs"][r["parents"][0]]
+            ks = sorted(set(r["frames"]) & set(p["frames"]))
+            if ks:
+                cal.append((r["screen_pred_s"], float(np.mean([r["frames"][k]["T"] - p["frames"][k]["T"] for k in ks]))))
+    if len(cal) >= 3:
+        from scipy.stats import spearmanr
+        P_, M_ = np.array(cal).T
+        S["screen_calibration"] = {"n": len(cal), "spearman": float(spearmanr(P_, M_).correlation),
+                                   "median_measured_over_predicted": float(np.median(M_ / np.where(P_ == 0, np.nan, P_)))}
     for kind in S["kinds"]:                                   # a new best elite needs a new gradient
         for gid in ranked(S, kind, 2)[:1]:
             S["designs"][gid].setdefault("radius_mm", 0.5)
@@ -339,13 +406,16 @@ def update_shares(S):
 
 # ------------------------------------------------------------------ commands
 def init(campaign, kinds=("surfaces", "levelset"), seeds=8, gens=12, jobs=20, seed=20261128, adjoint_from=1,
-         grad_backend="github"):
+         grad_backend="github", arch="B"):
+    """arch (carhybrid/ARCHITECTURES.md): A = evolution without the adjoint (then `polish`), B = memetic, D = memetic
+    with the adjoint screening most new children. C runs as loop arms per individual (`bilevel`)."""
+    assert arch in ("A", "B", "D"), arch
     p = camp_dir(campaign) / "state.json"
     if p.exists():
         print(f"campaign {campaign} exists", file=sys.stderr)
         return EXIT_REFUSED
     S = {"campaign": campaign, "kinds": list(kinds), "seeds": seeds, "gens": gens, "jobs": jobs, "seed": seed,
-         "adjoint_from": adjoint_from, "grad_backend": grad_backend, "gen": 0, "designs": {}, "share": {k: 1.0 / len(kinds) for k in kinds},
+         "adjoint_from": adjoint_from, "grad_backend": grad_backend, "arch": arch, "gen": 0, "designs": {}, "share": {k: 1.0 / len(kinds) for k in kinds},
          "noise": {"prior_s": NOISE_PRIOR_S, "prior_dof": NOISE_PRIOR_DOF, "ss": 0.0, "dof": 0}, "runs": []}
     rng = np.random.default_rng(seed)
     batch = f"evo_{campaign}_g0"
@@ -426,6 +496,22 @@ def screen(rec_p, case_p, out_p):
     return 0
 
 
+def polish(campaign, top=2, grad_backend="aws", max_iter=10):
+    """Architecture A's second phase: the best `top` surfaces cars (by mean over >= 2 frames) each become a loop arm
+    (loop.py init "genome:<path>" 24,9,12,9) on the production adjoint. Level-set cars are not loop arms yet
+    (docs/DECISIONS.md: OPEN)."""
+    import loop as LP
+    S = load(camp_dir(campaign) / "state.json")
+    out = []
+    for gid in ranked(S, "surfaces", 2)[:top]:
+        arm = f"{campaign}_{gid}"
+        LP.init(f"genome:{S['designs'][gid]['genome']}", "24,9,12,9", arm=arm, grad_backend=grad_backend,
+                max_iter=max_iter)
+        out.append(arm)
+    print(json.dumps({"arms": out}))
+    return 0
+
+
 def status(campaign):
     S = load(camp_dir(campaign) / "state.json")
     print(json.dumps({"gen": S["gen"], "share": S["share"], "noise_ms": round(noise_s(S) * 1e3, 3),
@@ -442,11 +528,13 @@ def main(argv):
     if cmd == "init":
         return init(argv[1], tuple(opt("--kinds", "surfaces,levelset").split(",")), int(opt("--seeds", 8)),
                     int(opt("--gens", 12)), int(opt("--jobs", 20)), int(opt("--seed", 20261128)),
-                    int(opt("--gens-adjoint-from", 1)), opt("--grad-backend", "github"))
+                    int(opt("--gens-adjoint-from", 1)), opt("--grad-backend", "github"), opt("--arch", "B"))
     if cmd == "advance":
         return advance(argv[1], argv[2], opt("--evo"))
     if cmd == "status":
         return status(argv[1])
+    if cmd == "polish":
+        return polish(argv[1], int(opt("--top", 2)), opt("--grad-backend", "aws"), int(opt("--max-iter", 10)))
     if cmd == "screen":
         return screen(argv[1], argv[2], argv[3])
     print(__doc__, file=sys.stderr)

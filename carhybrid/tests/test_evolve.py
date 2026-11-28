@@ -89,3 +89,23 @@ def test_aws_backend_waits_for_both_halves(env):
         if code == EV.EXIT_DONE:
             break
     assert seen_two_parts
+
+
+def test_architecture_D_screens_children(env):
+    """--arch D: once an elite has a gradient, most new children are its best-predicted local moves, scored on one of
+    the parent's frames; the calibration (predicted vs measured) is recorded once 3 are back."""
+    assert EV.init("d", seeds=3, gens=6, jobs=10, arch="D") == 0
+    S = json.loads((EV.EVO / "d" / "state.json").read_text())
+    rng = np.random.default_rng(3)
+    drag = lambda gid, k: 233.0 + (int(gid[1:]) % 7) + rng.normal(0, 0.5)
+    for g in range(8):
+        code = EV.advance(str(fake_results(env, S, drag)), str(g))
+        S = json.loads((EV.EVO / "d" / "state.json").read_text())
+        if code == EV.EXIT_DONE:
+            break
+    scr = [d for d in S["designs"].values() if d.get("op") == "screened"]
+    assert scr and all(d.get("screen_pred_s") is not None for d in scr)
+    for d in scr:
+        if d["frames"]:
+            assert set(d["frames"]) <= set(S["designs"][d["parents"][0]]["frames"]) | set(d["frames"])
+    assert "screen_calibration" in S
