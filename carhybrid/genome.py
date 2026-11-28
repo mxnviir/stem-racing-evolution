@@ -329,6 +329,18 @@ def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=
     return c
 
 
+AXLE_KEEP_MM = 15.0      # channel motifs fade out within this of each axle station (DECISIONS X11)
+
+
+def _axle_fade(x, genes, evo=None):
+    """1 away from the axles, 0 at them (smooth): the wheel supports land on the body there (support_engine)."""
+    d = decode(genes, evo)
+    f = np.ones(np.shape(x))
+    for xa in (d["x_front"], d["x_front"] + d["W"]):
+        f = f * (1.0 - _smooth_box(np.asarray(x, float), xa - AXLE_KEEP_MM, xa + AXLE_KEEP_MM, 8.0))
+    return f
+
+
 def _motif_move(c, mp, evo=None):
     """Insert a motif into a genome's own numbers: on the surfaces' grids (raise the bottom for a channel open below,
     pull the side in for a side channel) or on the level set's coefficients (carve the motif's air)."""
@@ -338,6 +350,8 @@ def _motif_move(c, mp, evo=None):
         nu, nv, nw = b["nu"], b["nv"], b["nw"]
         t = np.linspace(0, 1, nu)[:, None]
         inx = _smooth_box(t, mp["x0"], mp["x1"], mp["e"] / (b["x_rear_mm"] - b["x_tip_mm"]))
+        if mp["motif"] in ("tunnel", "catamaran"):
+            inx = inx * _axle_fade(b["x_tip_mm"] + t * (b["x_rear_mm"] - b["x_tip_mm"]), c["genes"], evo)
         B = np.asarray(b["bottom"], float).reshape(nu, nv)
         S = np.asarray(b["side"], float).reshape(nu, nw)
         if mp["motif"] in ("tunnel", "catamaran"):
@@ -359,7 +373,7 @@ def _motif_move(c, mp, evo=None):
             inside = C < 0
             zb = np.where(inside.any((1, 2)), np.where(inside, Z, np.inf).min((1, 2)), np.inf)[:, None, None]
             t = (X - L.x_tip_mm) / (L.x_rear_mm - L.x_tip_mm)
-            inx = _smooth_box(t, mp["x0"], mp["x1"], mp["e"] / (L.x_rear_mm - L.x_tip_mm))
+            inx = _smooth_box(t, mp["x0"], mp["x1"], mp["e"] / (L.x_rear_mm - L.x_tip_mm)) * _axle_fade(X, c["genes"], evo)
             air = np.minimum(mp["w"] - np.abs(Y), zb + mp["h"] - Z)           # > 0 inside the channel
             C = np.where(inx > 0.5, np.maximum(C, air), C)
         else:
@@ -541,6 +555,47 @@ def _project_levelset(body, masks, iters=60):
     return L.with_coef(c.reshape(L.shape)).as_dict(), info
 
 
+# ------------------------------------------------------------------ the rules as field operations (CSG)
+CSG_BLEND_MM = 2.0
+
+
+def rule_csg(g, evo=None, masks=None):
+    """The genome combined with the rule masks as fields: rule air cut out (max with the air's distance), then required
+    solid blended in (smooth union: the halo joint, cargo, T5.5 zone, marking room, stubs become part of the body
+    instead of islands; required solid wins over air, as T5.5 demands). Nothing else is touched, so a legal feature
+    the genome carries survives (DECISIONS G6: the coefficient projection erased them). Returns (genome, info)."""
+    builder(evo)
+    import constraints as CN
+    import freeform as fr
+    from scipy import ndimage
+    d = decode(g["genes"], evo)
+    xs, ys, zs, solid, clip, fixed, _g, h = masks or CN.masks_of(d, MASK_MM)
+    sdist = lambda m: (ndimage.distance_transform_edt(~m) - ndimage.distance_transform_edt(m)) * h   # - inside
+    D_s, D_a = sdist(solid), sdist(clip)
+    o = np.array([xs[0], ys[0], zs[0]])
+
+    def at(D, X, Y, Z):
+        q = [(np.asarray(X, float) - o[0]) / h, (np.abs(np.asarray(Y, float)) - o[1]) / h, (np.asarray(Z, float) - o[2]) / h]
+        return ndimage.map_coordinates(D, [a.ravel() for a in q], order=1, mode="nearest").reshape(np.shape(X))
+
+    ff = fr.Freeform.from_dict(g["body"])
+
+    def fn(X, Y, Z, base=None):
+        f = fr.field(ff, X, Y, Z, ff.x_tip_mm, ff.x_rear_mm) if base is None else base
+        f = np.maximum(f, -(at(D_a, X, Y, Z) - AIR_M))                     # out of rule air
+        return _smin(f, at(D_s, X, Y, Z) - SOLID_M, CSG_BLEND_MM)           # required solid in
+    g = copy.deepcopy(g)
+    if g["kind"] == "surfaces":
+        g["body"] = to_surfaces(fn, d).as_dict()
+    else:
+        import levelset_body as lsb
+        L = lsb.LevelSetBody.from_dict(g["body"])
+        n = L.shape
+        X, Y, Z = np.meshgrid(*[L.origin[a] + L.h * np.arange(n[a]) for a in range(3)], indexing="ij")
+        g["body"] = L.with_coef(fn(X, Y, Z, base=L.c())).as_dict()
+    return g, {"mode": "csg", "solid_cells": int(solid.sum()), "air_cells": int(clip.sum())}
+
+
 # ------------------------------------------------------------------ the built car back into the genome (Lamarckian)
 def fitback(g, car_dir):
     """The genome rewritten as the car that was BUILT (car_dir = make_car's <out>/evo: body_half.stl and the nose):
@@ -641,6 +696,11 @@ def main(argv):
         save(g, argv[2])
         if len(argv) > 3:
             Path(argv[3]).write_text(json.dumps(info, indent=1))
+        print(json.dumps(info))
+        return 0
+    if argv[0] == "csg":
+        g, info = rule_csg(load(argv[1]))
+        save(g, argv[2])
         print(json.dumps(info))
         return 0
     if argv[0] == "fitback":

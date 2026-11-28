@@ -99,7 +99,7 @@ def steps(adj_results, h_mm=0.5):
             p = ORG / "genomes" / f"{gid}_{tag}.json"
             GN.save(c, p)
             cases += [{"name": f"org_p1_{gid}_{tag}_k{k}", "type": "evo", "mode": "score", "kind": g["kind"],
-                       "genome": rel(p), "k": k, "id": f"{gid}_{tag}", "no_project": tag != "base"} for k in (0, 1)]
+                       "genome": rel(p), "k": k, "id": f"{gid}_{tag}", "project": "none" if tag != "base" else ""} for k in (0, 1)]
     save(EVO / "batches" / "org_p1.json", cases)
     S["steps"] = made
     save(ORG / "state.json", S)

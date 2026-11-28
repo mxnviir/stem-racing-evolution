@@ -176,8 +176,10 @@ for E in "$W"/cases/*.env; do
       mkdir -p "$OUT"
       if [ "${GENOME_PROJECT:-}" = lp ]; then
         python -W ignore carhybrid/genome.py project "$GENOME" "$OUT/genome_in.json" "$OUT/project.json" 2>&1 | tail -2
-      else
+      elif [ "${GENOME_PROJECT:-}" = none ]; then
         cp "$GENOME" "$OUT/genome_in.json"
+      else
+        python -W ignore carhybrid/genome.py csg "$GENOME" "$OUT/genome_in.json" || cp "$GENOME" "$OUT/genome_in.json"
       fi
       python -W ignore carhybrid/make_car.py . --genome "$OUT/genome_in.json" "$CAR" > "$OUT/make_car.log" 2>&1
       python -W ignore carhybrid/genome.py fitback "$OUT/genome_in.json" "$CAR/evo" "$OUT/genome.json" || cp "$OUT/genome_in.json" "$OUT/genome.json"

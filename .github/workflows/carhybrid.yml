@@ -121,8 +121,10 @@ jobs:
             G_IN=out/${{ matrix.case.name }}/genome_in.json
             if [ "${{ matrix.case.project }}" = "lp" ]; then
               python -W ignore carhybrid/genome.py project "${{ matrix.case.genome }}" $G_IN out/${{ matrix.case.name }}/project.json 2>&1 | grep -v "HiGHS\|THIRD_PARTY" | tail -3
-            else
+            elif [ "${{ matrix.case.project }}" = "none" ]; then   # a measured step (org_gates.py): exactly as given
               cp "${{ matrix.case.genome }}" $G_IN
+            else                                                # default: the rules as field operations (genome.rule_csg)
+              python -W ignore carhybrid/genome.py csg "${{ matrix.case.genome }}" $G_IN || cp "${{ matrix.case.genome }}" $G_IN
             fi
             python -W ignore carhybrid/make_car.py . --genome $G_IN /tmp/car > out/${{ matrix.case.name }}/make_car.log 2>&1
             RC0=$?
