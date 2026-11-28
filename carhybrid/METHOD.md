@@ -76,6 +76,16 @@ builds, not the car.
 - discrete choices (the support topology, one or two vanes, which joint type);
 - moves the surface sensitivity does not see (the support field's growth move, `wing_field/appendage.py`).
 
+**The wing and its struts in the same loop (built 2026-11-28, not yet run on CFD).** `loop.py init ... --wing
+default` puts 25 continuous rear-wing and strut numbers beside the body's: x = [u; s], each s in [-1, 1] over its
+`layout_params.json` range.
+- The gradient stage adds `wing_grad.py`: the wing engine rebuilds the wing and struts at each number ± δ, with every
+  rule it applies. DAFoam's surface points on them move by the change in signed distance, chained to race time
+  exactly as for the body.
+- A number whose ± builds change the wing's topology (another support root, the wing moved forward) gets no
+  derivative. It still moves through the measured steps.
+- The pylon position (`rwsup_root`) is a topology choice, left to evolution and the layout search.
+
 **Not yet in `loop.py`:** today it has an adjoint arm and a random-direction control arm. The plan is to add the
 evolution moves as extra candidates in the same step, judged by the same paired mark. The growth move itself is built
 and prototyped (`evo_patches/wing_field/WING_FIELD.md`).
@@ -97,10 +107,11 @@ and prototyped (`evo_patches/wing_field/WING_FIELD.md`).
 
 1. The rules as constraints on the body numbers: finish the projection, re-seed below the limits, switch off the
    halo-region squash.
-2. `grad.py`: treat surface held by a mask as held, not as moving.
+2. `grad.py`: treat surface held by a mask as held, not as moving. **Done** (`HeldMasks`, 0.6 build cells, as the
+   other agent's `link.Masks`); its exact test is `tests/link_exact.py`.
 3. The rear wing and strut numbers in the search:
-   - in the Bayesian search: as layout-level numbers;
-   - in the inner loop: as numbers with a DAFoam gradient (dX/dθ by finite differences of the generator, no CFD).
+   - in the inner loop: **built** (`wing_grad.py`, `loop.py --wing`), exact test `tests/wing_grad_exact.py`;
+   - in the Bayesian search: when it restarts on the newer car (owner: later).
 4. Wing generator robustness: 5 of 16 random wing1 cars found no support. Each such car costs a search slot.
 5. Re-judge the earlier cars under the strict T9.5.1, and decide what to do with bo_1/bo_2's older-builder data.
 6. AWS: `aws_smoke` → `aws_scaling` → `f0`.
