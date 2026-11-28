@@ -84,3 +84,23 @@ jobs changes the owner's choice, so it goes to the owner first. Marks unchanged.
 
 **Then:** the AWS jobs use linearUpwind if `pc` converges there, otherwise upwind (`upwind_pc` settings). This is
 recorded as decided by the owner. On AWS memory is not the limit; the 2.1 M-cell case is set to fill 1, level 2.
+
+## Amendment 3 (2026-11-28 22:45, after the two amendment-2 runs; before the next probe)
+**Neither run gave a converged adjoint.**
+
+| Run | Variant | Steady drag | Drag adjoint (restart 400) |
+|---|---|---|---|
+| 46187320439 | `upwind_pc` | 270.9 mN | residual 3.2e-2 → 2.2e-2 by iteration 300, then GMRES "breakdown" (reason −5) at 400 |
+| 46187329394 | `pc`, 40 GB swap | 231.3 mN | did not run out of memory; residual 3.2e-2 → 2.5e-2 by 700, then breakdown at 800 |
+
+- **The breakdowns:** both came exactly at a restart boundary, with the residual estimate collapsing to about
+  1e-310. Every earlier run with restart 200 ran on without breaking down.
+- **No gradient, no forward checks:** an unconverged drag adjoint is not kept, so neither run produced a gradient.
+- **Mesh dependence:** the same `upwind_pc` settings converged in 157 iterations in run 46173187207, on another fresh
+  mesh of the same car (steady drag 272.8 mN there). So whether the coarse adjoint converges depends on the mesh
+  realisation, not only on the settings.
+
+**Probe (one run, four jobs, 40 GB swap, no forward checks):** restart 200 with the strong preconditioner, on the
+linearUpwind base (`pc_r200`) and the upwind base (`upwind_pc_r200`), each on meshing frames 0 and 1. The read-out is
+convergence per job: how often each base converges, not one draw. Owner's rule unchanged: linearUpwind if it
+converges reliably, else upwind.

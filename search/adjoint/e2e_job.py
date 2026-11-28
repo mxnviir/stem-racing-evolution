@@ -24,8 +24,10 @@ COARSE_DAFOAM = {"primal_iters": 300, "env": {"DAF_ADJ": "Krylov", "DAF_PC_FILL"
                                                "DAF_GMRES_RESTART": "200", "DAF_GMRES_ITERS": "2000"}}
 TARGET_MN, DELTA = 3.0, (0.1, 0.6)
 STRONG_PC = {"DAF_PC_FILL": "1", "DAF_PC_LEVEL": "2", "DAF_GMRES_RESTART": "400", "DAF_GMRES_ITERS": "3000"}
+STRONG_PC_R200 = dict(STRONG_PC, DAF_GMRES_RESTART="200")        # amendment 3: restart 400 broke down at its restarts
 # E2E_TEST.md amendment 1 (adjoint probes): the base steady flow (rungs) and DAFoam's preconditioner per variant
-VARIANTS = {"A": ({}, None), "pc": (STRONG_PC, None), "upwind": ({}, ["upwind"]), "upwind_pc": (STRONG_PC, ["upwind"])}
+VARIANTS = {"A": ({}, None), "pc": (STRONG_PC, None), "upwind": ({}, ["upwind"]), "upwind_pc": (STRONG_PC, ["upwind"]),
+            "pc_r200": (STRONG_PC_R200, None), "upwind_pc_r200": (STRONG_PC_R200, ["upwind"])}
 
 
 def car_job(jid, genes, seed: dict, v, res="coarse", wall=False, stop_after=None, variant="A"):
@@ -64,10 +66,13 @@ def main():
     ap.add_argument("cmd"); ap.add_argument("args", nargs="*")
     ap.add_argument("--res", default="coarse"); ap.add_argument("--wall", type=int, default=0)
     ap.add_argument("--variant", default="A", choices=sorted(VARIANTS))
+    ap.add_argument("--frame", type=int, default=0, help="meshing frame k of the base car (another mesh of the same car)")
     a = ap.parse_args()
     x, seed = team()
     if a.cmd == "base":
-        Path(a.args[0]).write_text(json.dumps(car_job(f"e2e-base-{a.variant}", x, seed, None, a.res, a.wall, None, a.variant), indent=1))
+        j = car_job(f"e2e-base-{a.variant}-k{a.frame}", x, seed, None, a.res, a.wall, None, a.variant)
+        j["mesh"]["frame_k"] = a.frame
+        Path(a.args[0]).write_text(json.dumps(j, indent=1))
     elif a.cmd == "fd":
         g = json.loads(Path(a.args[0]).read_text())
         gh = np.asarray(g["coarse_half_mN_per_unit"], float)

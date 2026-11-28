@@ -24,6 +24,7 @@ jobs:
       variants: ${{ steps.v.outputs.variants }}
       single: ${{ steps.v.outputs.single }}
       swap: ${{ steps.v.outputs.swap }}
+      frames: ${{ steps.v.outputs.frames }}
     steps:
       - name: room
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true; df -h / | tail -1
@@ -35,7 +36,9 @@ jobs:
           import json
           r = json.load(open(".github/adjoint_e2e_request.json"))
           v = r.get("variants", ["A"])
-          print("variants=" + json.dumps(v)); print("single=" + (v[0] if len(v) == 1 else ""))
+          f = r.get("frames", [0])
+          print("variants=" + json.dumps(v)); print("single=" + (v[0] if len(v) == 1 and len(f) == 1 else ""))
+          print("frames=" + json.dumps(f))
           print("swap=" + str(int(r.get("swap_gb", 16))))
           PY2
       - name: build and push the AWS container
@@ -48,7 +51,7 @@ jobs:
           docker images $IMG
 
   adjoint:
-    name: "adjoint ${{ matrix.variant }}"
+    name: "adjoint ${{ matrix.variant }} k${{ matrix.frame }}"
     needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 355
@@ -56,6 +59,7 @@ jobs:
       fail-fast: false
       matrix:
         variant: ${{ fromJSON(needs.image.outputs.variants) }}
+        frame: ${{ fromJSON(needs.image.outputs.frames) }}
     outputs:
       fd: ${{ steps.fd.outputs.fd }}
     steps:
@@ -74,7 +78,7 @@ jobs:
       - name: the job (team car, v = 0, coarse), packaged as for AWS
         run: |
           mkdir -p io
-          docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -v $PWD:/w -w /w --entrypoint python $IMG -W ignore search/adjoint/e2e_job.py base io/job.json --variant ${{ matrix.variant }}
+          docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -v $PWD:/w -w /w --entrypoint python $IMG -W ignore search/adjoint/e2e_job.py base io/job.json --variant ${{ matrix.variant }} --frame ${{ matrix.frame }}
           python3 search/adjoint/aws/batch.py package io/job.json io/in.tgz --adjoint-repo _adjoint
           ls -la io
       - name: the chain in the container (car, production, steady, DAFoam, link)
@@ -97,7 +101,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "adjoint-${{ matrix.variant }}", path: io/, retention-days: 30 }
+        with: { name: "adjoint-${{ matrix.variant }}-k${{ matrix.frame }}", path: io/, retention-days: 30 }
 
   fd:
     needs: [image, adjoint]
@@ -117,7 +121,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { repository: mxnviir/stem-racing-adjoint, ref: "${{ env.ADJOINT_REF }}", path: _adjoint }
       - uses: actions/download-artifact@v4
-        with: { name: "adjoint-${{ needs.image.outputs.single }}", path: adj }
+        with: { name: "adjoint-${{ needs.image.outputs.single }}-k0", path: adj }
       - name: run the car to its steady state in the container
         timeout-minutes: 330
         run: |
@@ -155,7 +159,7 @@ jobs:
             cp $A/out/run/steady/steady.json $D/adjoint/ 2>/dev/null || true
             tail -c 200000 $A/out/run/dafoam_case/log.dafoam > $D/adjoint/log.dafoam.tail 2>/dev/null || true
             cp $A/fd/fd_cases.json $D/ 2>/dev/null || true
-            if [ "$V" = "${{ needs.image.outputs.single }}" ]; then for d in /tmp/a/fd-*; do [ -d "$d" ] && cp -r "$d"/. $D/fd/; done; fi
+            if [ "$V" = "${{ needs.image.outputs.single }}-k0" ]; then for d in /tmp/a/fd-*; do [ -d "$d" ] && cp -r "$d"/. $D/fd/; done; fi
             { echo "### variant $V"; python3 search/adjoint/e2e_verdict.py $D $D/verdict.json; } | tee -a "$GITHUB_STEP_SUMMARY" || true
           done
           D=$R
