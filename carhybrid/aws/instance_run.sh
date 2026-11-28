@@ -148,6 +148,7 @@ for i, c in enumerate(m["cases"]):
            "BG_DIV": g("bg_div") or str(m["bg_div"]), "GRID": g("grid"), "NP": g("np"), "SCORE_NP": g("score_np"),
            "WING": g("wing"), "WING_GRAD": g("wing_grad"),
            "GENOME": g("genome") if c.get("type") == "evo" else "", "GENOME_KIND": g("kind") if c.get("type") == "evo" else "",
+           "GENOME_PROJECT": g("project"),
            "GATE_DOMAIN_JSON": dom, "DAF_PRIMAL_ONLY": "1" if c.get("primal_only") else "",
            "DAF_FUNCS": g("funcs") or "D,L", "DAF_PRIMAL_ITERS": g("daf_primal_iters") or "300",
            "DAF_GMRES_TOL": g("gmres_tol") or "1e-6", "DAF_GMRES_ITERS": g("gmres_iters") or "6000",
@@ -173,8 +174,13 @@ for E in "$W"/cases/*.env; do
     rm -rf "$CAR"
     if [ -n "${GENOME:-}" ]; then                 # an evolution genome (carhybrid/EVOLUTION.md): projected, then built
       mkdir -p "$OUT"
-      python -W ignore carhybrid/genome.py project "$GENOME" "$OUT/genome.json" "$OUT/project.json" 2>&1 | tail -2
-      python -W ignore carhybrid/make_car.py . --genome "$OUT/genome.json" "$CAR" > "$OUT/make_car.log" 2>&1
+      if [ "${GENOME_PROJECT:-}" = lp ]; then
+        python -W ignore carhybrid/genome.py project "$GENOME" "$OUT/genome_in.json" "$OUT/project.json" 2>&1 | tail -2
+      else
+        cp "$GENOME" "$OUT/genome_in.json"
+      fi
+      python -W ignore carhybrid/make_car.py . --genome "$OUT/genome_in.json" "$CAR" > "$OUT/make_car.log" 2>&1
+      python -W ignore carhybrid/genome.py fitback "$OUT/genome_in.json" "$CAR/evo" "$OUT/genome.json" || cp "$OUT/genome_in.json" "$OUT/genome.json"
       cp "$CAR/rec.json" "$OUT/" 2>/dev/null || true
       python -W ignore carhybrid/genome.py descr "$CAR/evo" "$OUT/descr.json" "$OUT/genome.json" || true
     fi

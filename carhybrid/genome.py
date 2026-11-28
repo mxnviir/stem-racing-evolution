@@ -268,10 +268,21 @@ def seed(kind, gen, rng, genes=None, evo=None, gid=None):
     import layout_genes as LG
     genes = np.asarray(LG.x_default() if genes is None else genes, float)
     d = decode(genes, evo)
-    fn = GENERATORS[gen](rng, d)
+    # the motif seeds: a plain body in the genome's own representation, then the motif as the mutation operator
+    # inserts it (relative to the body's own underside: an implicit carve at a fixed height missed bodies that do not
+    # reach the ground: the first tunnel seed came out with a 0.03 mm channel)
+    base_gen = {"tunnel": "streamline", "catamaran": "pods"}.get(gen, gen)
+    fn = GENERATORS[base_gen](rng, d)
     body = to_surfaces(fn, d) if kind == "surfaces" else to_levelset(fn, d)
-    return {"id": gid, "kind": kind, "genes": [round(float(v), 6) for v in genes], "wing": {},
-            "body": body.as_dict(), "op": f"seed:{gen}", "parents": []}
+    g = {"id": gid, "kind": kind, "genes": [round(float(v), 6) for v in genes], "wing": {},
+         "body": body.as_dict(), "op": f"seed:{gen}", "parents": []}
+    if gen in ("tunnel", "catamaran"):
+        mp = motif_params(rng, kind)
+        mp["motif"] = gen
+        if gen == "catamaran":
+            mp.update(w=rng.uniform(6, 16), h=rng.uniform(8, 20))
+        _motif_move(g, mp, evo)
+    return g
 
 
 # ------------------------------------------------------------------ variation
@@ -341,9 +352,20 @@ def _motif_move(c, mp, evo=None):
         L = lsb.LevelSetBody.from_dict(b)
         n = L.shape
         X, Y, Z = np.meshgrid(*[L.origin[a] + L.h * np.arange(n[a]) for a in range(3)], indexing="ij")
-        body = lambda X_, Y_, Z_: L.c()                      # carve on the node values (the coefficients)
-        d = {"freeform": {"x_tip_mm": L.x_tip_mm, "x_rear_mm": L.x_rear_mm}}
-        C = motif_field(body, d, mp)(X, Y, Z)
+        C = L.c()
+        if mp["motif"] in ("tunnel", "catamaran"):
+            # a channel open below, cut up from the body's own underside at each station (the lowest inside node of
+            # that x slice), not from a fixed height: a body that does not reach the ground still gets its channel
+            inside = C < 0
+            zb = np.where(inside.any((1, 2)), np.where(inside, Z, np.inf).min((1, 2)), np.inf)[:, None, None]
+            t = (X - L.x_tip_mm) / (L.x_rear_mm - L.x_tip_mm)
+            inx = _smooth_box(t, mp["x0"], mp["x1"], mp["e"] / (L.x_rear_mm - L.x_tip_mm))
+            air = np.minimum(mp["w"] - np.abs(Y), zb + mp["h"] - Z)           # > 0 inside the channel
+            C = np.where(inx > 0.5, np.maximum(C, air), C)
+        else:
+            body = lambda X_, Y_, Z_: C                          # carve on the node values (the coefficients)
+            d = {"freeform": {"x_tip_mm": L.x_tip_mm, "x_rear_mm": L.x_rear_mm}}
+            C = motif_field(body, d, mp)(X, Y, Z)
         c["body"] = L.with_coef(C).as_dict()
 
 
@@ -519,6 +541,50 @@ def _project_levelset(body, masks, iters=60):
     return L.with_coef(c.reshape(L.shape)).as_dict(), info
 
 
+# ------------------------------------------------------------------ the built car back into the genome (Lamarckian)
+def fitback(g, car_dir):
+    """The genome rewritten as the car that was BUILT (car_dir = make_car's <out>/evo: body_half.stl and the nose):
+    what the rule masks and the milling added or cut is now part of the genome, and nothing legal it carried is lost.
+    surfaces: freeform.fit's rays (the highest and lowest solid per column, the widest per row) on the genome's grid;
+    levelset: the built solid's signed distance at the lattice nodes, interpolated by the B-spline. DECISIONS G6."""
+    import trimesh
+    builder()
+    import freeform as fr
+    car_dir = Path(car_dir)
+    meshes = []
+    for f in ("body_half.stl", "parts/nose.stl"):
+        if (car_dir / f).exists():
+            m = trimesh.load(car_dir / f, force="mesh")
+            if m.bounds[1][0] < 1.0:
+                m.apply_scale(1e3)
+            meshes.append(m)
+    if not meshes:
+        raise FileNotFoundError(f"no built body in {car_dir}")
+    g = copy.deepcopy(g)
+    b = g["body"]
+    if g["kind"] == "surfaces":
+        ff = fr.fit(meshes, b["x_tip_mm"], b["x_rear_mm"], b["nu"], b["nv"], b["nw"])
+        g["body"] = dict(ff.as_dict(), bspline=True)
+    else:
+        import levelset_body as lsb
+        L = lsb.LevelSetBody.from_dict(b)
+        m = trimesh.util.concatenate(meshes)
+        n = L.shape
+        X, Y, Z = np.meshgrid(*[L.origin[a] + L.h * np.arange(n[a]) for a in range(3)], indexing="ij")
+        P = np.c_[X.ravel(), np.abs(Y.ravel()), Z.ravel()]
+        lo, hi = m.bounds[0] - 3 * L.h, m.bounds[1] + 3 * L.h
+        near = np.all((P >= lo) & (P <= hi), axis=1)
+        f = np.full(len(P), 3.0 * L.h)                       # far from the car: air, capped
+        sd = np.concatenate([trimesh.proximity.signed_distance(m, P[near][i:i + 4000])
+                             for i in range(0, int(near.sum()), 4000)]) if near.any() else np.zeros(0)
+        f[near] = np.clip(-sd, -3.0 * L.h, 3.0 * L.h)       # trimesh: + inside; the field: - inside
+        from scipy import ndimage
+        C = ndimage.spline_filter(f.reshape(n), order=3, mode="nearest")
+        g["body"] = L.with_coef(C).as_dict()
+    g["fitted_from_build"] = True
+    return g
+
+
 # ------------------------------------------------------------------ files
 def save(g, path):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -532,8 +598,9 @@ def load(path):
 
 
 def channel_mm(g, evo=None):
-    """The underbody channel (X4): between the axles, how far the body's bottom on the centre line (|y| <= 3) stands
-    above the lowest bottom beside it, averaged along x (mm; 0 for a flat or convex underbody)."""
+    """The underbody channel (X4): between the axles, how far the body's bottom near the centre line (|y| 4-7 mm, beside
+    the block's own 6 mm slot) stands above the lowest bottom further out (|y| >= 8), averaged along x (mm; 0 for a
+    flat or convex underbody)."""
     builder(evo)
     import freeform as fr
     d = decode(g["genes"], evo)
@@ -545,7 +612,8 @@ def channel_mm(g, evo=None):
     ins = fr.field(ff, X, Y, Z, ff.x_tip_mm, ff.x_rear_mm) < 0
     bot = np.where(ins.any(2), np.where(ins, Z, np.inf).min(2), np.nan)
     with np.errstate(invalid="ignore"):
-        ch = np.nanmean(bot[:, :4], 1) - np.nanmin(bot, 1)
+        # beside the block's own 6 x 6 mm slot (Appendix ii, |y| <= 3): a channel is wider than the slot
+        ch = np.nanmean(bot[:, 4:8], 1) - np.nanmin(bot[:, 8:], 1)
     ch = ch[np.isfinite(ch)]
     return float(np.mean(np.maximum(ch, 0))) if len(ch) else 0.0
 
@@ -566,13 +634,18 @@ def frontal_area_mm2(stl_path, h=0.25):
 
 
 def main(argv):
-    """In a workflow job:  project <genome in> <genome out> [<project.json>]  |  descr <car folder> <descr.json>"""
+    """In a workflow job:  project <genome in> <genome out> [<project.json>]  |  fitback <genome> <car evo folder> <out>
+    |  descr <car folder> <descr.json> [<genome>]"""
     if argv[0] == "project":
         g, info = project(load(argv[1]))
         save(g, argv[2])
         if len(argv) > 3:
             Path(argv[3]).write_text(json.dumps(info, indent=1))
         print(json.dumps(info))
+        return 0
+    if argv[0] == "fitback":
+        save(fitback(load(argv[1]), argv[2]), argv[3])
+        print(f"fitback: {argv[3]}")
         return 0
     if argv[0] == "descr":
         car = Path(argv[1])

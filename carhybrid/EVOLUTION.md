@@ -129,8 +129,9 @@ The archive is per representation.
 | `car/body/levelset_body.py`, freeform dispatch | built; B-spline basis exact against scipy (1e-16) |
 | `Freeform.bspline` (local B-spline basis for evolved bodies) | built: without it each rule row reached the whole grid (30 % of the matrix non-zero, coefficients zig-zagging ±60 mm) |
 | `carhybrid/genome.py`: 5 generators, both conversions, mutation, crossover, projection, CLI | built |
-| projection, surfaces | one HiGHS LP (`constraints.project_l1`): violation first, then the L1 movement, plus a curvature penalty on the correction; 2 mm masks; 7–11 s per seed |
-| projection, level set | damped least squares on the violated points, enclosed voids filled; 4–85 s |
+| build, then write the built car back (`genome.fitback`; DECISIONS G6) | **the default** since projection was measured to erase legal features (a catamaran channel 9–25 mm → 0.2–5 mm); ~1 s surfaces, ~17 s level set |
+| projection, surfaces (optional, `"project": "lp"`) | one HiGHS LP (`constraints.project_l1`): violation first, then the L1 movement, plus a curvature penalty on the correction; 2 mm masks; 7–11 s per seed |
+| projection, level set (optional) | damped least squares on the violated points, enclosed voids filled; 4–85 s |
 | seeds → projection → build legal? | level set, streamline seed: **legal**, one closed piece, adapted to CFD. Surfaces, streamline seed (built before the halo-joint fix): illegal (rear wing found no landing; halo face). Measured at scale by `org_noise` (24 jobs, GitHub) |
 | Interaction mechanisms (DECISIONS 6b): motif vocabulary (tunnel, catamaran, side channel, duct), motif seeds and mutation, channel-depth niches, context re-tuning | built; synthetic test 0 % / 0 % / 100 % (staged / joint / joint with them); real motif cars being built |
 | `make_car.py --genome`, workflow case type `evo` (project, build, frontal area, mass screen, score or gradient) | built |
