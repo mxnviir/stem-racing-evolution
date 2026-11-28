@@ -252,34 +252,5 @@ jobs:
           python $DRV advance $R ${{ github.run_id }} | tee /tmp/advance.out
           RC=${PIPESTATUS[0]}
           set -e
-          # 0 = next stage written (dispatch it here); 4 = the next stage is a production-mesh grad stage (AWS);
-          # 3 = the loop stopped; anything else (2 = refused / error) fails this job
-          # 5 = evolve.py: this was one half of a generation; the other half (AWS) is still running: commit, no dispatch
-          if [ $RC -eq 3 ] || [ $RC -eq 5 ]; then echo "$DRV: no batch to dispatch now (exit $RC)"; STOPPED=1; elif [ $RC -ne 0 ] && [ $RC -ne 4 ]; then echo "$DRV advance FAILED (exit $RC)"; exit 1; fi
-          if [ -n "${STOPPED:-}" ]; then
-            git add carhybrid; git commit -m "carhybrid loop: stopped after ${{ needs.init.outputs.batch }} (run ${{ github.run_id }})" || true
-            for i in 1 2 3 4 5; do git pull --rebase origin ${{ github.ref_name }} && git push origin HEAD:${{ github.ref_name }} && break; sleep $((i*10)); done
-            exit 0
-          fi
-          NEXT=$(sed -n 's/^NEXT_BATCH=//p' /tmp/advance.out | tail -1)
-          [ -n "$NEXT" ] || NEXT=$(python3 -c "import json; print(json.load(open('carhybrid/request.json'))['launch'])")   # bo.py writes launch
-          python3 -c "import json, os, sys; r = json.load(open('carhybrid/request.json')); sys.exit(0 if sys.argv[1] in r['batches'] or os.path.exists(f'carhybrid/loop/batches/{sys.argv[1]}.json') or os.path.exists(f'carhybrid/evolve/batches/{sys.argv[1]}.json') else 1)" "$NEXT" \
-            || { echo "$DRV wrote next batch $NEXT but no such batch"; exit 1; }
-          git add carhybrid
-          git commit -m "carhybrid loop: advance after ${{ needs.init.outputs.batch }} (run ${{ github.run_id }}), next $NEXT" || true
-          for i in 1 2 3 4 5; do git pull --rebase origin ${{ github.ref_name }} && git push origin HEAD:${{ github.ref_name }} && PUSHED=1 && break; sleep $((i*10)); done
-          [ "${PUSHED:-}" = 1 ] || { echo "push failed: not dispatching $NEXT"; exit 1; }
-          if [ $RC -eq 4 ]; then
-            # a production-mesh grad stage: carhybrid_aws.yml launches it on EC2 when the AWS role is configured
-            # (repository variables CARHYBRID_AWS_*, carhybrid/aws/README.md section 5); otherwise it waits for a manual launch
-            gh workflow run carhybrid_aws.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} -f batch="$NEXT" -f action=launch \
-              && echo "AWS launch requested for $NEXT" || echo "::warning::$NEXT needs AWS: bash carhybrid/aws/launch.sh $NEXT"
-            exit 0
-          fi
-          gh workflow run carhybrid.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} -f batch="$NEXT"
-          echo "dispatched batch $NEXT"
-          # evolve.py with the aws backend: the generation's gradient half goes to EC2
-          for A in $(sed -n 's/^NEXT_AWS_BATCH=//p' /tmp/advance.out); do
-            gh workflow run carhybrid_aws.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} -f action=launch -f batch="$A" \
-              && echo "AWS launch requested for $A" || echo "::warning::$A needs AWS: bash carhybrid/aws/launch.sh $A"
-          done
+          # commit, push, and dispatch every batch the driver wrote (GitHub and AWS); bilevel arms (bl_*) handled there
+          REF=${{ github.ref_name }} bash carhybrid/dispatch.sh $DRV $RC /tmp/advance.out "${{ needs.init.outputs.batch }} (run ${{ github.run_id }})"

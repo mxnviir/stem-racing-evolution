@@ -131,20 +131,9 @@ jobs:
               pip install -q $PY_DEPS
               case "$BATCH" in evo_*) DRV=carhybrid/evolve.py;; *) DRV=carhybrid/loop.py;; esac
               set +e; python $DRV advance "carhybrid/results/$BATCH" "aws-$RID" | tee /tmp/advance.out; RC=${PIPESTATUS[0]}; set -e
-              [ $RC -eq 0 ] || [ $RC -eq 3 ] || [ $RC -eq 4 ] || [ $RC -eq 5 ] || { echo "$DRV advance failed ($RC)"; exit 1; }
-              git add carhybrid && git commit -qm "carhybrid loop: advance after $BATCH (AWS run $RID)" || true
+              REF=${{ github.ref_name }} bash carhybrid/dispatch.sh $DRV $RC /tmp/advance.out "$BATCH (AWS run $RID)"
+              ;;
+            *)
+              for i in 1 2 3 4 5; do git pull -q --rebase origin ${{ github.ref_name }} && git push -q origin HEAD:${{ github.ref_name }} && break; sleep $((i*10)); done
               ;;
           esac
-          for i in 1 2 3 4 5; do git pull -q --rebase origin ${{ github.ref_name }} && git push -q origin HEAD:${{ github.ref_name }} && PUSHED=1 && break; sleep $((i*10)); done
-          [ "${PUSHED:-}" = 1 ] || { echo "push failed"; exit 1; }
-          NEXT=$(sed -n 's/^NEXT_BATCH=//p' /tmp/advance.out 2>/dev/null | tail -1)
-          if [ -n "$NEXT" ] && [ "${RC:-3}" = 0 ]; then
-            gh workflow run carhybrid.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} -f batch="$NEXT"; echo "dispatched $NEXT"
-          elif [ -n "$NEXT" ] && [ "${RC:-3}" = 4 ]; then
-            gh workflow run carhybrid_aws.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} -f action=launch -f batch="$NEXT"; echo "AWS launch $NEXT"
-          fi
-          if [ "${RC:-3}" = 0 ]; then                      # evolve.py: the next generation's gradient half
-            for A in $(sed -n 's/^NEXT_AWS_BATCH=//p' /tmp/advance.out 2>/dev/null); do
-              gh workflow run carhybrid_aws.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} -f action=launch -f batch="$A"; echo "AWS launch $A"
-            done
-          fi
