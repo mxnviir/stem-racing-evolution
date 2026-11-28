@@ -23,6 +23,7 @@ jobs:
     outputs:
       variants: ${{ steps.v.outputs.variants }}
       single: ${{ steps.v.outputs.single }}
+      swap: ${{ steps.v.outputs.swap }}
     steps:
       - name: room
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true; df -h / | tail -1
@@ -32,8 +33,10 @@ jobs:
         run: |
           python3 - <<'PY2' >> "$GITHUB_OUTPUT"
           import json
-          v = json.load(open(".github/adjoint_e2e_request.json")).get("variants", ["A"])
+          r = json.load(open(".github/adjoint_e2e_request.json"))
+          v = r.get("variants", ["A"])
           print("variants=" + json.dumps(v)); print("single=" + (v[0] if len(v) == 1 else ""))
+          print("swap=" + str(int(r.get("swap_gb", 16))))
           PY2
       - name: build and push the AWS container
         run: |
@@ -56,10 +59,10 @@ jobs:
     outputs:
       fd: ${{ steps.fd.outputs.fd }}
     steps:
-      - name: room (free disk, 16 GB swap)
+      - name: room (free disk, swap)
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
-          sudo fallocate -l 16G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/lib/node_modules || true
+          sudo fallocate -l ${{ needs.image.outputs.swap }}G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
           free -g; df -h / | tail -1
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4

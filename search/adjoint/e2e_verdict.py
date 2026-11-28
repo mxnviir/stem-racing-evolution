@@ -26,7 +26,10 @@ def main(root, outp):
         p = root / "fd" / c["id"] / "result.json"
         r = json.loads(p.read_text()) if p.exists() else {}
         D = (r.get("steady") or {}).get("D_half_mN") if (r.get("steady") or {}).get("steady") else None
-        by.setdefault(c["gene"], {"delta": c["delta"], "pred": c["pred_half_mN_per_unit"]})[c["sign"]] = D
+        P = (r.get("production") or {}).get("D_half_mN")
+        e = by.setdefault(c["gene"], {"delta": c["delta"], "pred": c["pred_half_mN_per_unit"]})
+        e[c["sign"]] = D
+        e[("prod", c["sign"])] = P
     rows = []
     for k, v in by.items():
         if v.get(1) is None or v.get(-1) is None:
@@ -34,9 +37,15 @@ def main(root, outp):
             continue
         s = (v[1] - v[-1]) / (2 * v["delta"])
         se = NOISE_MN * math.sqrt(2) / (2 * v["delta"])
-        rows.append({"gene": k, "delta": v["delta"], "D_plus": v[1], "D_minus": v[-1], "measured": s, "se": se,
-                     "pred": v["pred"], "ratio": v["pred"] / s if s else None, "evidence": abs(s) >= 2 * se,
-                     "same_sign": (s > 0) == (v["pred"] > 0)})
+        row = {"gene": k, "delta": v["delta"], "D_plus": v[1], "D_minus": v[-1], "measured": s, "se": se,
+               "pred": v["pred"], "ratio": v["pred"] / s if s else None, "evidence": abs(s) >= 2 * se,
+               "same_sign": (s > 0) == (v["pred"] > 0)}
+        pp, pm = v.get(("prod", 1)), v.get(("prod", -1))
+        if pp is not None and pm is not None:          # reported (amendment 2): the same cars' PRODUCTION drag
+            sp = (pp - pm) / (2 * v["delta"])
+            row.update(prod_plus=pp, prod_minus=pm, prod_measured=sp, prod_ratio=v["pred"] / sp if sp else None,
+                       prod_same_sign=(sp > 0) == (v["pred"] > 0))
+        rows.append(row)
     ev = [r for r in rows if r.get("evidence")]
     if len(rows) < 3 or any(r.get("measured") is None for r in rows):
         e2 = {"verdict": "INCOMPLETE", "pass": False}

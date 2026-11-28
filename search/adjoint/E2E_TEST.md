@@ -60,3 +60,27 @@ same way (E1, and E2 with fresh-mesh checks on the fine mesh if wanted).
 with the six forward checks) is then re-run with the first converging variant in this order: `pc` (it keeps the
 owner's linearUpwind-first choice), then `upwind`, then `upwind_pc`. Taking the adjoint on an upwind base for the AWS
 jobs changes the owner's choice, so it goes to the owner first. Marks unchanged.
+
+## Amendment 2 (2026-11-28 20:40, after the probes; owner's decision: "Both in parallel")
+**Probe results (run 46173187207, same car):**
+
+| Variant | Steady base | Drag adjoint | Lift adjoint |
+|---|---|---|---|
+| `upwind` (registered PC) | upwind | not converged: 3.2e-2 → 1.0e-5 in 2000 iterations, still falling | not converged: 6.0e-6 |
+| **`upwind_pc`** (fill 1, level 2) | upwind | **converged in 157 iterations** (3.0e-8) | **converged in 155 iterations** |
+| `pc` (fill 1, level 2) | linearUpwind | runner lost at about 90 min, before DAFoam ended; most likely out of memory on 16 GB + 16 GB swap | — |
+
+- **`upwind_pc` passes E1:** DAFoam's primal matches OpenFOAM to 0.002 %, and all 45 gradients come out. The masked
+  link agrees with the shared core's `grad.py` at cosine 0.991. 1,618 of 3,103 points are active.
+- **The upwind base is a different flow:** its steady drag is 272.8 mN against the production run's 231.3 mN on the
+  same mesh, 17 % higher.
+
+**What runs next (owner):**
+1. The full test (E1, E2 with the six forward checks) on `upwind_pc`, under the registered marks: E2 compares the
+   predicted slope with the steady model's measured slope.
+   - Reported, not marked: each forward car's PRODUCTION drag. These give the same slopes on production drag, which
+     is what the score uses: does the upwind adjoint predict production changes?
+2. In parallel, `pc` again with 40 GB of swap, to see whether linearUpwind plus the strong preconditioner converges.
+
+**Then:** the AWS jobs use linearUpwind if `pc` converges there, otherwise upwind (`upwind_pc` settings). This is
+recorded as decided by the owner. On AWS memory is not the limit; the 2.1 M-cell case is set to fill 1, level 2.
