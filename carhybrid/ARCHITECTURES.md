@@ -38,6 +38,23 @@ Section 5 is the protocol that picks one with data once AWS is up.
 | AWS instance start and setup | ~25 min | ~0.6 $ | per launch, see I1 |
 | Coarse gradient (GitHub) | 1–3 h | free | as scores; DAFoam must fit in 16 GB: plumb1 is testing it |
 
+### What every architecture inherits for interactions (DECISIONS 6b, the "catamaran" concern)
+
+Every architecture runs on one genome (layout, body and wing together), never on a frozen body. It inherits:
+- the motif vocabulary: tunnel, catamaran, side channel, duct; as seeds and as a mutation operator;
+- structural niches on the underbody channel depth;
+- context re-tuning of a niche's new elite (layout and wing re-tried around the new body);
+- surrogates that do not decide outside their data.
+
+On a synthetic problem with the concern's structure, only the joint search with these mechanisms found the combined
+optimum: staged 0 %, joint 0 %, joint with them 100 % (`tests/test_interaction.py`). Without motifs or without niches
+it fails.
+
+### Where the cloud part runs
+
+AWS, Google Cloud or Oracle Cloud, chosen by the repository variable `CARHYBRID_CLOUD` (carhybrid/cloud/README.md).
+The gates and batches below are the same on all three. "AWS" in this page means whichever is chosen.
+
 ## 1. The questions only AWS can answer (gates, run first, in this order)
 
 | Gate | Batch | Question | Passes when | If it fails |
