@@ -5,7 +5,7 @@ run-name: "Seeded hybrid: ${{ github.event_name == 'workflow_dispatch' && 'next 
 # steady state, a coarse DAFoam gradient) or a generation (every lineage's children as chained morphs of its base mesh,
 # plus a fresh DAFoam gradient at each moved parent and an ESI map at each parent re-run). The collect job ingests the
 # results, decides each lineage's next parent (seedhybrid/driver.py), commits, and dispatches the next stage
-# (config "auto", no seedhybrid/STOP file). The CFD code is mxnviir/stem-racing-adjoint at a pinned commit, patched only
+# (config "auto", no seedhybrid/STOP file). The CFD code is vendor/adjoint (copied from mxnviir/stem-racing-adjoint 9ab9092), patched only
 # by seedhybrid/patch_adj.py (opt-in: moves confined to the legal sidepod region).
 on:
   push:
@@ -16,7 +16,7 @@ on:
 permissions: { contents: write, actions: write }
 
 env:
-  ADJ_SHA: 9ab9092debd0e0297b290d886bf45a765045448c
+  ADJ_SHA: 9ab9092debd0e0297b290d886bf45a765045448c   # provenance only: vendor/adjoint was copied from this commit
   PY_DEPS: scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 pandas trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp
   GH_TOKEN: ${{ github.token }}
   OMPI_MCA_rmaps_base_oversubscribe: "1"
@@ -55,8 +55,8 @@ jobs:
         lin: ${{ fromJSON(needs.init.outputs.lineages) }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { repository: mxnviir/stem-racing-adjoint, ref: "${{ env.ADJ_SHA }}", path: adj }
+      - name: the adjoint code, vendored in this branch (vendor/adjoint/VENDORED.md; patched in the copy, never committed)
+        run: cp -r vendor/adjoint adj
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - name: deps
@@ -93,8 +93,8 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
           sudo fallocate -l 10G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { repository: mxnviir/stem-racing-adjoint, ref: "${{ env.ADJ_SHA }}", path: adj }
+      - name: the adjoint code, vendored in this branch (vendor/adjoint/VENDORED.md; patched in the copy, never committed)
+        run: cp -r vendor/adjoint adj
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - uses: actions/cache@v4
@@ -228,8 +228,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ github.ref_name }}", fetch-depth: 0 }
-      - uses: actions/checkout@v4
-        with: { repository: mxnviir/stem-racing-adjoint, ref: "${{ env.ADJ_SHA }}", path: adj }
+      - name: the adjoint code, vendored in this branch (vendor/adjoint/VENDORED.md; patched in the copy, never committed)
+        run: cp -r vendor/adjoint adj
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - name: deps

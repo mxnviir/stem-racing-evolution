@@ -21,7 +21,7 @@ permissions: { contents: write }
 
 env:
   EVO_SHA: e9c896b9774622eb53552db5b1e2d36d4108b5a1
-  ADJ_SHA: 9ab9092debd0e0297b290d886bf45a765045448c
+  ADJ_SHA: 9ab9092debd0e0297b290d886bf45a765045448c   # provenance only: vendor/adjoint was copied from this commit
   PY_DEPS: scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma
   OMPI_MCA_rmaps_base_oversubscribe: "1"
   OMPI_MCA_hwloc_base_use_hwthreads_as_cpus: "1"
@@ -86,8 +86,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with: { repository: mxnviir/stem-racing-evolution, ref: "${{ env.EVO_SHA }}", path: evo }
-      - uses: actions/checkout@v4
-        with: { repository: mxnviir/stem-racing-adjoint, ref: "${{ env.ADJ_SHA }}", path: adj }
+      - name: the adjoint code, vendored in this branch (vendor/adjoint/VENDORED.md; patched in the copy, never committed)
+        run: cp -r vendor/adjoint adj
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - uses: actions/cache@v4

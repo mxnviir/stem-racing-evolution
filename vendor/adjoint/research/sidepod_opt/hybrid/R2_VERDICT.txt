@@ -1,0 +1,22 @@
+H2 (hybrid/HYBRID_TEST.md): change vs step_zero, half car, mN; SE whole-signal; linear-model and DAFoam predictions
+  zero        190.7299 +/- 0.1309  change +0.0000
+  es          188.8940 +/- 0.1161  change -1.8359  linear model -1.340  DAFoam -0.528
+  guided      189.3268 +/- 0.0640  change -1.4031  linear model -1.739  DAFoam -1.890
+  guided_daf  189.2807 +/- 0.0786  change -1.4492  linear model -1.576  DAFoam -1.943
+  guided_esi  188.9591 +/- 0.0967  change -1.7708  linear model -1.499  DAFoam -0.715
+  daf         189.6643 +/- 0.1076  change -1.0656  DAFoam -2.171
+  rnd1        189.6874 +/- 0.1187  change -1.0425
+  guided_05E  185.4900 +/- 0.0010  change -5.2399  DAFoam -7.560
+  guided_10E  184.0816 +/- 0.0002  change -6.6483  DAFoam -15.121
+  es_10E      MISSING / failed
+  daf_10E2    183.8029 +/- 0.0015  change -6.9270  DAFoam -17.366
+  daf_05E     185.8868 +/- 0.0017  change -4.8431  DAFoam -8.683
+  daf_10E     MISSING / failed
+  rnd1_05E    188.0275 +/- 0.0026  change -2.7024  DAFoam -1.114
+  esi_05E     187.1586 +/- 0.0006  change -3.5713  DAFoam -2.669
+  rnd1_qE     189.5485 +/- 0.1214  change -1.1815  DAFoam -0.278
+  rnd1_qD     189.4332 +/- 0.1217  change -1.2967  DAFoam -0.278
+G1 guided < es: NOT met (difference +0.4328 mN, 3 SE 0.3978)
+G2 guided < daf: NOT met (difference -0.3375 mN, 3 SE 0.3755)
+VERDICT H2: FAIL
+Mark E (explicit morph reads the same as the old one, rnd1 0.125): met (difference -0.1389, 3 SE 0.5093)

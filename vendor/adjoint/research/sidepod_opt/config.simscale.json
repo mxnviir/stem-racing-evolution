@@ -1,0 +1,70 @@
+{
+ "_comment": "Evolution on SimScale. Fill the four FILL_ME values (see SIMSCALE.md), then cron `python campaign.py tick <dir>`. Budgets are cars per method run; lower them to fit your SimScale quota. SimScale's drag is only compared with SimScale's own reference car (made once per stage); the winners are re-timed in our OpenFOAM pipeline on GitHub Actions.",
+ "h_mm": 1.0,
+ "car": {
+  "cargo": false,
+  "ceiling_mm": 27.175,
+  "halo_zmin": 27.175,
+  "mill_dirs": "z"
+ },
+ "stages": [
+  {
+   "name": "evolve",
+   "type": "search",
+   "fidelity": "simscale",
+   "evaluator": {
+    "kind": "simscale",
+    "project_id": "FILL_ME",
+    "template_sim_id": "FILL_ME",
+    "mesh_template_id": "FILL_ME",
+    "half": true,
+    "speed_mps": 20.0,
+    "max_cost": "FILL_ME (SimScale's per-run estimate, e.g. core hours)",
+    "bodies": [
+     "car",
+     "wheelF",
+     "wheelR"
+    ]
+   },
+   "starts": [
+    "original"
+   ],
+   "seeds": [
+    1
+   ],
+   "batch": 8,
+   "methods": {
+    "sail": {
+     "n_init": 12,
+     "budget": 80,
+     "batch": 8
+    },
+    "cma": {
+     "popsize": 12,
+     "sigma": 1.2,
+     "budget": 240,
+     "batch": 12
+    }
+   }
+  },
+  {
+   "name": "recheck",
+   "type": "pick",
+   "from": [
+    "evolve"
+   ],
+   "how": "best",
+   "n": 4,
+   "fidelity": "medium",
+   "evaluator": {
+    "kind": "actions",
+    "repos": [
+     "OWNER/REPO"
+    ],
+    "res": "medium",
+    "per_job": 1
+   }
+  }
+ ],
+ "_rules": "Design rules (CarSpec switches): no virtual cargo; nothing in the sidepod region above 27.175 mm (the team STEP's sidepod top; also used for the T4.4.2 halo cap, which the STEP itself reaches); milled from top and bottom only (3.175 mm ball); 3 mm minimum walls; no loose pieces; sidepod region only."
+}

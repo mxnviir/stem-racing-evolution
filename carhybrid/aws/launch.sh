@@ -20,7 +20,7 @@
 #   MAX_HOURS   hard stop: the instance powers off (and terminates) after this many hours (default: the batch's
 #               "aws_max_hours" note, else 8 h per case, at most 48)
 #   DISK_GB     root volume (default 500 GB gp3)
-#   ADJ_REPO    local clone of mxnviir/stem-racing-adjoint (default ../stem-racing-adjoint)
+#   (the adjoint code is vendored in this branch: vendor/adjoint, shipped from HEAD as repo/adj)
 #   STOP_ON_FAIL=0  run every case even after one fails a gate (default 1: a failed case or gate F1/F3 stops the batch)
 #   DRY_RUN=1   package and print what would be sent, call no AWS API
 # What is shipped: this repository at HEAD (uncommitted changes are NOT included: commit first), the pinned builder
@@ -37,9 +37,8 @@ fi
 REGION=${REGION:-us-east-1}; BUCKET=${BUCKET:-dry-run-bucket}; PROFILE_NAME=${PROFILE_NAME:-carhybrid-dafoam}
 export AWS_DEFAULT_REGION=$REGION
 WF=.github/workflows/carhybrid.yml
-EVO_SHA=$(sed -n 's/^ *EVO_SHA: *//p' $WF | head -1); ADJ_SHA=$(sed -n 's/^ *ADJ_SHA: *//p' $WF | head -1)
+EVO_SHA=$(sed -n 's/^ *EVO_SHA: *//p' $WF | head -1); ADJ_SHA=$(sed -n 's/^ *ADJ_SHA: *\([^ ]*\).*/\1/p' $WF | head -1)
 PY_DEPS=$(sed -n 's/^ *PY_DEPS: *//p' $WF | head -1)
-ADJ_REPO=${ADJ_REPO:-$ROOT/../stem-racing-adjoint}
 RUN_ID=${RESUME:-${BATCH}_$(date -u +%Y%m%dT%H%M%SZ)}
 PREFIX=s3://$BUCKET/runs/$RUN_ID
 say() { echo "[launch] $*"; }
@@ -78,15 +77,11 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
 fi
 git cat-file -e "$EVO_SHA^{commit}" 2>/dev/null || git fetch -q origin "$EVO_SHA" || git fetch -q origin claude/loving-keller-q72mvv
 git cat-file -e "$EVO_SHA^{commit}" || { echo "builder commit $EVO_SHA not found (git fetch origin claude/loving-keller-q72mvv)"; exit 1; }
-[ -d "$ADJ_REPO/.git" ] || { echo "no adjoint clone at $ADJ_REPO (set ADJ_REPO)"; exit 1; }
-git -C "$ADJ_REPO" cat-file -e "$ADJ_SHA^{commit}" 2>/dev/null || git -C "$ADJ_REPO" fetch -q origin "$ADJ_SHA" \
-  || git -C "$ADJ_REPO" fetch -q origin
-git -C "$ADJ_REPO" cat-file -e "$ADJ_SHA^{commit}" || { echo "adjoint commit $ADJ_SHA not in $ADJ_REPO"; exit 1; }
 mkdir -p "$WORKD/repo/evo" "$WORKD/repo/adj"
 # results folders are not needed on the instance (it writes its own out/); everything else as the workflow checks out
 git archive HEAD | tar -x -C "$WORKD/repo" --exclude="carhybrid/results" --exclude="audit/results"
 git archive "$EVO_SHA" | tar -x -C "$WORKD/repo/evo"
-git -C "$ADJ_REPO" archive "$ADJ_SHA" | tar -x -C "$WORKD/repo/adj"
+git archive HEAD vendor/adjoint | tar -x -C "$WORKD/repo/adj" --strip-components=2     # the vendored adjoint code
 tar -czf "$WORKD/code.tgz" -C "$WORKD" repo
 say "code: repo $(git rev-parse --short HEAD), builder ${EVO_SHA:0:7}, adjoint ${ADJ_SHA:0:7}; $(du -h "$WORKD/code.tgz" | cut -f1)"
 fi

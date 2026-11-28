@@ -21,8 +21,8 @@ fetch.sh           <-- per case       runs/<run_id>/out/<case>/  <--   results t
 ## 1. Once: AWS setup
 
 Requirements on your computer: AWS CLI v2 configured with an account that can create S3 buckets, IAM roles and EC2
-instances; git; python3; a clone of this repository on branch `claude/wizardly-brahmagupta-1edalc` and a clone of
-`mxnviir/stem-racing-adjoint` next to it (`../stem-racing-adjoint`, or set `ADJ_REPO`).
+instances; git; python3; a clone of this repository on branch `claude/wizardly-brahmagupta-1edalc`. Nothing else: the
+adjoint code is vendored in it (`vendor/adjoint`, see its `VENDORED.md`).
 
 ```bash
 REGION=us-east-1 BUCKET=<a globally unique bucket name> bash carhybrid/aws/aws_setup.sh
