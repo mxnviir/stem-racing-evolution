@@ -1,10 +1,12 @@
 """P3: the stage-1 layout search (Bayesian: Gaussian process + expected improvement over the 12 layout numbers) on
 OpenFOAM (carhybrid/DESIGN.md P3; carhybrid/BO.md).
 
-The search itself is the evolution builder's own (search/layout/simscale_layout.Campaign.ask: Sobol while there is
-little data, then a GP with one length scale per number fitted to the race times, every legal layout on the 1 mm grid
-x a few draws of the other numbers scored on the model by expected improvement, the batch picked one by one with the
-kriging believer, kept away from layouts that could not be built). Only the data come from a different place: each
+The search (rewritten 2026-11-28 after the owner's audit; carhybrid/bo_model.py): Sobol for the first `initial` cars
+asked, then a DECOMPOSED model - GPs on whole-car drag and lift (with a noise term), on the car's own mass without
+lead (exact), on the probability of a usable car, and on the race model's layout residual - pushed through the race
+model's partials with the exact lead/mass kink; MAP hyper-parameters under a length-scale prior; Monte-Carlo expected
+improvement on the latent predictions against the best posterior mean of a timed car; candidates over every legal
+layout plus neighbourhoods of the best five, a local hill-climb, the kriging believer for the batch. Only the data come from a different place: each
 car is built by carhybrid/make_car.py (the patched builder, the stage-1 car's organic free-form body, u = 0) and
 timed by the audit protocol (fresh wall-resolved production mesh, 1000 iterations, frame k) on the GitHub workflow;
 its race time is the evolution race model at the car's own mass and layout, with that frame's drag and lift
@@ -72,28 +74,6 @@ def evo_modules(evo):
     return LG, SL
 
 
-def campaign(evo, st, data_rows):
-    """simscale_layout.Campaign with its data from data_rows (this module's designs) instead of SimScale's."""
-    LG, SL = evo_modules(evo)
-
-    class OFCampaign(SL.Campaign):
-        def __init__(self):                               # no folder: config and state are this module's
-            self.root = ROOT
-            self.cfg = {"batch": st["batch"], "surrogate": {"n_initial": st["initial"], "draws_per_layout": 3,
-                                                            "seed": st["seed"]}}
-            self.st = {"sobol_used": st["sobol_used"], "g": st["n_batches"], "n": st["n_cars"]}
-            self.offsets = {}
-
-        def data(self):
-            t = [(r["genes"], r["T"]) for r in data_rows if r.get("T") is not None]
-            bad = [r["genes"] for r in data_rows if r.get("legal") is False and r.get("genes") is not None]
-            X = np.array([g for g, _ in t], float).reshape(-1, LG.DIM)
-            y = np.array([T for _, T in t], float)
-            return X, y, np.array(bad, float).reshape(-1, LG.DIM)
-
-    return OFCampaign(), LG, SL
-
-
 # ------------------------------------------------------------------ batches
 def search_cases(st, genes_list):
     cases, ids = [], []
@@ -119,11 +99,91 @@ def write_batch(st, name, cases, meta):
                                          "n": len(cases)})
 
 
+MIN_FIT = 8               # timed cars before the model is trusted (else Sobol continues, and says why)
+
+
+def car_mass_fields(rec):
+    m = (rec or {}).get("mass") or {}
+    return {"car_g": m.get("car_g"), "lead_g": m.get("lead_g"), "lead_cap_g": m.get("lead_cap_g"),
+            "com_x_car_mm": m.get("com_x_car_mm"), "com_z_mm": m.get("com_z_mm")}
+
+
+def model_rows(evo):
+    """designs.jsonl rows in the model's terms: D20_N / L20_N (whole car, N) from drag_mN / lift_mN; car_g (the car
+    without lead or cartridge) from the row, else from the car's committed rec.json, else from the race mass when it
+    was above the floor (a race mass AT the floor only says car_g <= 48.2: such a row stays out of the mass model)."""
+    import bo_model as BM
+    out = []
+    for r in rows():
+        r = dict(r)
+        if r.get("drag_mN") is not None:
+            r["D20_N"], r["L20_N"] = 2 * r["drag_mN"] / 1e3, 2 * (r.get("lift_mN") or 0.0) / 1e3
+        if r.get("car_g") is None and r.get("batch") and r.get("legal"):   # older rows: the exact mass from rec.json
+            recp = HERE / "results" / r["batch"] / f"bo_{r['id']}_k{r['k']}" / "rec.json"
+            if recp.exists():
+                r.update({k: v for k, v in car_mass_fields(json.loads(recp.read_text())).items() if v is not None})
+        if r.get("car_g") is None and r.get("mass_g") is not None and r["mass_g"] > BM.FLOOR_G + BM.CART_G + 1e-6:
+            r["car_g"] = r["mass_g"] - BM.CART_G             # above the floor the race mass gives it exactly
+        out.append(r)
+    return out
+
+
+def race_partials(evo, mrows):
+    """The race model's partials at the best timed car (its own rec.json, as committed by the workflow)."""
+    sys.path.insert(0, str(HERE))
+    import grad as G
+    _, SL, _ = G.evo_import(evo)
+    timed = sorted((r for r in mrows if r.get("T") is not None and r.get("D20_N") is not None), key=lambda r: r["T"])
+    for r in timed:
+        recp = HERE / "results" / r["batch"] / f"bo_{r['id']}_k{r['k']}" / "rec.json"
+        if recp.exists():
+            rec = json.loads(recp.read_text())
+            break
+    else:
+        raise RuntimeError("no rec.json of a timed car under carhybrid/results: the race model's partials need one")
+    RT = G.race_fn(SL, rec)
+    D, L, h = r["D20_N"], r["L20_N"], 1e-3
+    return {"ref": r["id"], "T_ref": RT(D, L), "D_ref": D, "L_ref": L, "m_ref": rec["mass"]["race_mass_g"],
+            "aD": (RT(D + h, L) - RT(D - h, L)) / (2 * h), "aL": (RT(D, L + h) - RT(D, L - h)) / (2 * h),
+            "am": (RT(D, L, 0.05) - RT(D, L, -0.05)) / 0.1}
+
+
+def base_candidates(LG, rng, per=3):
+    """Every legal (W, rear, halo_rear) on the 1 mm grid x `per` random draws of the other numbers."""
+    iW, iR, iH = (LG.NAMES.index(k) for k in ("W", "rear", "halo_rear"))
+    L = np.array(LG.legal_layouts(1.0))
+    X = rng.random((len(L) * per, LG.DIM))
+    Lr = np.repeat(L, per, axis=0)
+    X[:, iW] = (Lr[:, 0] - LG.LO[iW]) / (LG.HI[iW] - LG.LO[iW])
+    X[:, iR] = (Lr[:, 1] - LG.LO[iR]) / np.maximum(np.minimum(LG.HI[iR], LG.BLOCK_MM - 16.0 - Lr[:, 0]) - LG.LO[iR], 1e-9)
+    lo = np.maximum(Lr[:, 1] + 50.0, 102.0); hi = Lr[:, 0] + Lr[:, 1]
+    X[:, iH] = np.clip((Lr[:, 2] - lo - 0.5) / np.maximum(hi - lo - 0.5, 1e-9), 0, 1)
+    return X
+
+
 def ask_next(st, evo, n):
-    C, LG, SL = campaign(evo, st, rows())
-    picks, info = C.ask(n)
-    st["sobol_used"] = C.st["sobol_used"]
-    return picks, info
+    """Sobol for the first `initial` cars ASKED (a car that fails to build does not buy another Sobol batch: the
+    model uses failures too); then the decomposed model (carhybrid/bo_model.py)."""
+    from scipy.stats import qmc
+    LG, SL = evo_modules(evo)
+    mrows = model_rows(evo)
+    timed = [r for r in mrows if r.get("T") is not None and r.get("D20_N") is not None]
+    if st["sobol_used"] < st["initial"] or len(timed) < MIN_FIT:
+        k = n if st["sobol_used"] >= st["initial"] else min(n, st["initial"] - st["sobol_used"])
+        S = qmc.Sobol(LG.DIM, seed=st["seed"]).random(128)[st["sobol_used"]:st["sobol_used"] + k]
+        st["sobol_used"] += k
+        import bo_model as BM
+        S = BM.snap(S, LG.NAMES, SL.SWITCHES)
+        why = "the Sobol start" if st["sobol_used"] <= st["initial"] else f"only {len(timed)} timed cars (< {MIN_FIT})"
+        return list(S), {"mode": "sobol", "why": why}
+    import bo_model as BM
+    part = race_partials(evo, mrows)
+    M = BM.Model(mrows, part, seed=st["seed"] + st["n_batches"])
+    rng = np.random.default_rng(st["seed"] + 1000 * st["n_batches"])
+    picks, info = BM.propose(M, base_candidates(LG, rng), LG.NAMES, SL.SWITCHES, n, seed=st["seed"] + st["n_batches"])
+    return picks, {"mode": "model", "partials": part, "picks": info, "n_fit": len(timed),
+                   "noise_D_mN": round(M.gD.noise_sd() * 1e3, 3), "model_best_T": round(M.best(), 5),
+                   "length_scales_D": {k: round(float(v), 2) for k, v in zip(LG.NAMES, M.gD.ls)}}
 
 
 # ------------------------------------------------------------------ commands
@@ -166,7 +226,7 @@ def ingest_search(st, results, run_id, evo):
         else:
             T, se, info = frame_T(results, name, evo)
             row.update(legal=True, decoded={k: rec.get("decoded", {}).get(k) for k in ("W", "rear", "halo_rear", "x_front")},
-                       mass_g=(rec.get("mass") or {}).get("race_mass_g"))
+                       mass_g=(rec.get("mass") or {}).get("race_mass_g"), **car_mass_fields(rec))
             if T is None:
                 row.update(T=None, why=info.get("why"))
             else:
@@ -204,12 +264,26 @@ def ingest_confirm(st, results, run_id, evo):
     return out
 
 
-def confirm_cases(st):
-    best = {}
-    for r in rows():
-        if r.get("T") is not None and (r["id"] not in best or r["T"] < best[r["id"]]["T"]):
-            best[r["id"]] = r
-    top = sorted(best.values(), key=lambda r: r["T"])[:CONFIRM_TOP]
+def confirm_cases(st, evo="evo"):
+    """The CONFIRM_TOP best cars by the model's posterior mean race time at their genes (de-noised: a single lucky
+    frame does not pick a finalist); without a model, by the mean of each car's frames."""
+    mrows = model_rows(evo)
+    byid = {}
+    for r in mrows:
+        if r.get("T") is not None:
+            byid.setdefault(r["id"], []).append(r)
+    cars = [dict(v[0], T=float(np.mean([q["T"] for q in v]))) for v in byid.values()]
+    try:
+        import bo_model as BM
+        M = BM.Model(mrows, race_partials(evo, mrows))
+        mt = M.mean_T(np.array([c["genes"] for c in cars], float))
+        for c, m in zip(cars, mt):
+            c["T_model"] = float(m)
+        key = "T_model"
+    except Exception as e:                                   # noqa: BLE001  too little data for a model
+        print(f"bo: confirm ranks by the frames' mean ({e!r})", file=sys.stderr)
+        key = "T"
+    top = sorted(cars, key=lambda r: r[key])[:CONFIRM_TOP]
     lays = [{"id": r["id"], "layout": json.dumps(r["genes"]), "genes": r["genes"], "T_search": r["T"]} for r in top]
     lays += [{"id": rid, "layout": lay, "genes": None, "T_search": None} for rid, lay in CONFIRM_REFS]
     cases = [{"name": f"bo_confirm_{L['id']}_k{k}", "type": "score", "layout": L["layout"], "k": k}
@@ -244,7 +318,7 @@ def advance(results, run_id, evo="evo"):
         return EXIT_DONE
     spent = st["n_cars"]
     if spent >= st["budget"]:
-        cases, lays = confirm_cases(st)
+        cases, lays = confirm_cases(st, evo)
         write_batch(st, "bo_confirm", cases, {"kind": "confirm", "layouts": lays})
         st["status"] = "confirm"
         save(ROOT / "state.json", st)
@@ -256,7 +330,7 @@ def advance(results, run_id, evo="evo"):
     name = f"bo_{st['n_batches']}"
     cases, ids = search_cases(st, picks)
     meta = {"kind": "search", "mode": info.get("mode"), "cars": ids}
-    for k in ("length_scales", "noise_ms", "model_best_T", "n_fit", "predicted", "candidates"):
+    for k in ("why", "partials", "picks", "n_fit", "noise_D_mN", "model_best_T", "length_scales_D"):
         if k in info:
             meta[k] = info[k]
     write_batch(st, name, cases, meta)

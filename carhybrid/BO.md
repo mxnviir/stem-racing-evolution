@@ -1,13 +1,25 @@
 # P3: the stage-1 layout search on OpenFOAM (carhybrid/bo.py)
 
-What it is: the evolution builder's own Bayesian layout search (`search/layout/simscale_layout.Campaign.ask`), run
-on this pipeline's OpenFOAM scores instead of SimScale's:
-- Sobol until 16 cars are timed;
-- then a Gaussian process (Matern 2.5, one length scale per number, a noise term) on the race times;
-- every legal layout on the 1 mm grid x 3 draws of the other numbers (plus 4,000 round the best car) is scored by
-  expected improvement, and the batch of 8 is picked one by one with the kriging believer;
-- candidates within 0.12 (unit cube) of a car that could not be built are dropped.
-`bo.py` only supplies the data (`OFCampaign.data`), so the search is the same code the SimScale campaign ran.
+What it is (rewritten 2026-11-28 after the owner's audit; the earlier text described the evolution builder's own
+`simscale_layout.Campaign.ask`, which `bo.py` no longer calls): `bo.py` drives the batches, `bo_model.py` is the model.
+
+## The audit and what changed
+
+| # | Finding (owner, 2026-11-28) | Verdict | Fix |
+|---|---|---|---|
+| 1 | EI used the predictive sd WITH the WhiteKernel noise, and `best = min(y)` (the luckiest frame) | real | EI on latent (noise-free) predictions; best = the lowest posterior mean among timed cars |
+| 2 | free 14-parameter ARD MLE on 16-24 noisy points | real | MAP under a log-normal length-scale prior (mean sqrt 2 + log(d)/2, sd sqrt 3: Hvarfner et al. 2024), restarts |
+| 3 | 204 k random candidates, a 0.08 ball of 4,000 round the best where switches cannot flip, no acquisition optimisation | real | every legal layout x 3 draws + neighbourhoods (r 0.05 and 0.2) of the best five by posterior mean, switches flipped with p 0.25, coordinate hill-climb of the acquisition from the best 8 |
+| 4 | hard 0.12 exclusion ball round unbuildable cars; CFD failures (legal, no T) ignored | real | a model of P(usable car) on every car asked (illegal, crashed, or not scored = 0) multiplies EI |
+| 5 | Sobol counted by TIMED cars: bo_1's crashed B008 made bo_2 a second Sobol batch (sobol_used 24 of 48) | real, seen live | Sobol for the first `initial` cars ASKED; more Sobol only if fewer than 8 are timed (and it says so) |
+| 6 | the lead/mass kink (6 of bo_1's 15 timed cars overweight, up to +44 ms) poisons a GP on T | real, seen live | T is not modelled: GPs on D20, L20, the car's own mass without lead (exact, from rec.json), and the race model's layout residual; the race mass max(car, 48.2 g) + cartridge applied exactly; the race model's partials at the best timed car |
+| 7 | this branch's `search/layout` has 10 evolve genes, the pinned builder 12 | real, a symptom | this branch's `car/` and `search/` are a stale copy; the builder is being vendored (one copy) |
+| 8 | the confirm stage ranked cars by `min` | real | finalists by the model's posterior mean (de-noised), else by each car's mean over frames |
+| - | (found in testing) the batch collapsed onto one point: with ~10 mN fitted noise the believer hardly lowers the variance at a pick | real | no two picks of a batch closer than 0.15 in the unit cube |
+
+Tests: `tests/test_bo_model.py` (synthetic search with the kink: model/truth correlation > 0.98, picks within 1 ms of the
+true optimum, spread out). On bo_1's 15 timed cars: all 15 masses exact from rec.json, the model's best 0.7693 s (the
+best single frame 0.7680 s), picks spread (pairwise distance >= 0.7).
 
 Each car: `make_car.py` (the patched builder: evo_patches incl. legality_fixes, the stage-1 car's organic free-form
 body, u = 0) -> the audit protocol on ONE frame (k = car number mod 4: the GP's noise term absorbs the frame scatter,
