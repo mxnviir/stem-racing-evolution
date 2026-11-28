@@ -123,7 +123,7 @@ def test_adjoint_run(env, capsys):
     A = arm(env)
     (c,) = batch(env, A)
     assert c == {"name": "loop_adjoint_0_grad_1_g", "type": "fine_adjoint", "layout": "team", "u": "zero", "k": 0,
-                 "bg_div": 4.5, "grid": GRID, "runner": "hosted"}
+                 "bg_div": 4.2, "grid": GRID, "runner": "hosted"}
     assert A["radius_mm"] == 0.5 and A["n"] == N
     # ---- grad 0 -> line 0: direction -g at 1 mm RMS, candidates a r d, frames 0 and 1, base included
     assert advance(env, write_grad(env, A, g0)) == 0

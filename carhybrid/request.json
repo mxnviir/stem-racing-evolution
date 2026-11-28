@@ -1890,6 +1890,40 @@
     "wing": "{\"rw_camber\": 0.0341, \"rw_camber_pos\": 0.5783, \"rw_rise\": 8.5417, \"rw_rise_p\": 1.1682, \"rw_sweep\": 6.0129, \"rw_sweep_p\": 1.1451, \"rw_tip_chord_ratio\": 0.7433, \"rw_tip_t_ratio\": 0.5153, \"rwsup_out\": 10.8015, \"rwsup_fwd\": -42.1465, \"rwsup_leave\": 0.7968, \"rwsup_arrive\": 0.3059, \"rwsup_chord\": 11.5544, \"rwsup_thick\": 5.7122, \"rwsup_flare\": 1.5979, \"rwsup_round\": 4.2334, \"rwsup_mid_x\": -0.3184, \"rwsup_mid_y\": 0.5077, \"rwsup_mid_z\": -0.516, \"rwsup_swell\": 1.2605, \"rwsup_root\": 1.0}",
     "wing_grad": "rw_rise,rw_chord,rwsup_out"
    }
+  ],
+  "plumb2": [
+   {
+    "name": "plumb2_team_fa_bg4.2_k0",
+    "type": "fine_adjoint",
+    "layout": "team",
+    "u": "zero",
+    "k": 0,
+    "bg_div": 4.2,
+    "runner": "hosted"
+   },
+   {
+    "name": "plumb2_L01_fa_bg4.2_k0_wing",
+    "type": "fine_adjoint",
+    "layout": "[0.414838, 0.811166, 0.341042, 0.065423, 0.131084, 0.502134, 0.241641, 0.409635, 0.520349, 0.467348, 0.459595, 0.700619]",
+    "u": "zero",
+    "k": 0,
+    "bg_div": 4.2,
+    "runner": "hosted",
+    "wing": "{\"rw_camber\": 0.0341, \"rw_camber_pos\": 0.5783, \"rw_rise\": 8.5417, \"rw_rise_p\": 1.1682, \"rw_sweep\": 6.0129, \"rw_sweep_p\": 1.1451, \"rw_tip_chord_ratio\": 0.7433, \"rw_tip_t_ratio\": 0.5153, \"rwsup_out\": 10.8015, \"rwsup_fwd\": -42.1465, \"rwsup_leave\": 0.7968, \"rwsup_arrive\": 0.3059, \"rwsup_chord\": 11.5544, \"rwsup_thick\": 5.7122, \"rwsup_flare\": 1.5979, \"rwsup_round\": 4.2334, \"rwsup_mid_x\": -0.3184, \"rwsup_mid_y\": 0.5077, \"rwsup_mid_z\": -0.516, \"rwsup_swell\": 1.2605, \"rwsup_root\": 1.0}",
+    "wing_grad": "rw_rise,rw_chord,rwsup_out"
+   },
+   {
+    "name": "plumb2_LS_streamline_g",
+    "type": "evo",
+    "mode": "grad",
+    "kind": "levelset",
+    "genome": "carhybrid/evolve/plumb/LS_streamline.json",
+    "k": 0,
+    "bg_div": 4.2,
+    "id": "LS_streamline",
+    "runner": "hosted",
+    "grid": ""
+   }
   ]
  },
  "_sweep1_note": "readiness sweep, build only (no CFD): 24 scrambled-Sobol layouts over the 12 stage-1 genes (seed 20261128) and 8 stage-2 perturbations of the team layout (45 free-form numbers ~ N(0, 0.5), clipped +-2, as CMA's sigma 0.5)",
@@ -1914,5 +1948,6 @@
  "_wing1_note": "evo_patches/rear_wing_shape.py on GitHub: 12 legal sweep5 layouts with random rear-wing shapes (bend, sweep, taper, thickness, camber of either sign; AoA 0) and random strut numbers, and 4 under-wing pylons at 0.95/0.85/0.7/0.5 of the half span (strict T9.5.1: the engine must refuse the ones that leave < 50 mm unbroken, the referee must agree). Build only.",
  "_rejudge1_note": "2026-11-28: sweep5's 32 and bo_1's 16 layouts rebuilt (build only) with the current builder: T9.5.1 strict (L7), the team sidepod cap dropped (sidepod_rules S1), rear_wing_shape W1-W7. Re-judges the earlier cars under the strict span and tests today's changes over 48 layouts.",
  "_vend1_note": "2026-11-28: the first runs on the vendored adjoint code (vendor/adjoint): the audit score, the coarse DAFoam gradient with grad.py's held surface, and a hosted fine_adjoint plumbing case with wing_grad.py on wing1's L01 (129 k cells, 3 wing numbers). A missing vendored file fails loudly.",
- "_plumb1_note": "2026-11-28 (adjoint repair session): re-run of the hosted fine_adjoint plumbing test (team car; L01 with 3 wing numbers), bg_div 4.5 (~129 k cells), after patch_daf D4 (DAFoam mesh-quality limits); f0_hosted stopped at 'Mesh quality error!' and vend1 was cancelled before it ran. Dispatched by hand on claude/focused-turing-sk9uhe."
+ "_plumb1_note": "2026-11-28 (adjoint repair session): re-run of the hosted fine_adjoint plumbing test (team car; L01 with 3 wing numbers), bg_div 4.5 (~129 k cells), after patch_daf D4 (DAFoam mesh-quality limits); f0_hosted stopped at 'Mesh quality error!' and vend1 was cancelled before it ran. Dispatched by hand on claude/focused-turing-sk9uhe.",
+ "_plumb2_note": "2026-11-28: plumb1 lost both runners ~85 min into DAFoam (bg_div 4.5 ~129 k cells outgrew 16 GB). plumb2: bg_div 4.2 (~110 k cells), the DAFoam container capped at 13 GB RAM + 8 GB swap (patch_daf R1), and a level-set genome's gradient (the projected streamline seed, legal locally) through genome_grad.py."
 }

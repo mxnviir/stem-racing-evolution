@@ -41,7 +41,7 @@ MASS_BINS = (44.0, 46.0, 48.2, 50.0, 52.5)          # g, the car without lead or
 AREA_BINS = (1400.0, 1700.0, 2000.0, 2300.0)        # mm^2, whole-car frontal area
 CHANNEL_BINS = (1.5, 4.0)                           # mm, underbody channel depth (structural niches: DECISIONS X4)
 GENERATORS = ("streamline", "blobs", "pods", "cppn", "team", "tunnel", "catamaran")
-BG_DIV_GRAD = 4.5                                   # github backend: the coarse adjoint a 16 GB runner fits
+BG_DIV_GRAD = 4.2                                   # github backend: the coarse adjoint a 16 GB runner fits
 BG_DIV_PROD = 12.889                                # aws backend: the production mesh
 EXIT_NEXT, EXIT_REFUSED, EXIT_DONE, EXIT_WAIT = 0, 2, 3, 5
 

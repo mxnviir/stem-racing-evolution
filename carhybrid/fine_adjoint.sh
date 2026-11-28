@@ -116,7 +116,10 @@ fi
 phase dafoam
 if [ -z "${STOP:-}" ]; then
   say "DAFoam: $NP ranks, functions ${DAF_FUNCS:-D,L}, primal only ${DAF_PRIMAL_ONLY:-0}"
-  env DAF_NP="$NP" DAF_FUNCS="${DAF_FUNCS:-D,L}" DAF_ADJ="${DAF_ADJ:-Krylov}" DAF_PC_FILL="${DAF_PC_FILL:-0}" \
+  # on a GitHub-hosted runner (16 GB) the container gets 13 GB of RAM and 8 GB of swap at most: an adjoint too big for
+  # the machine dies inside it, and this job still reports its gates and memory (plumb1 lost both runners otherwise)
+  if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] && [ -z "${DAF_MEM:-}" ]; then export DAF_MEM=13g DAF_MEMSWAP=21g; fi
+  env DAF_NP="$NP" DAF_FUNCS="${DAF_FUNCS:-D,L}" DAF_MEM="${DAF_MEM:-}" DAF_MEMSWAP="${DAF_MEMSWAP:-}" DAF_ADJ="${DAF_ADJ:-Krylov}" DAF_PC_FILL="${DAF_PC_FILL:-0}" \
       DAF_PC_LEVEL="${DAF_PC_LEVEL:-1}" DAF_GMRES_ITERS="${DAF_GMRES_ITERS:-6000}" DAF_GMRES_RESTART="${DAF_GMRES_RESTART:-200}" \
       DAF_GMRES_TOL="${DAF_GMRES_TOL:-1e-6}" DAF_PRIMAL_ONLY="${DAF_PRIMAL_ONLY:-}" \
       DAF_MAX_SKEW="${DAF_MAX_SKEW:-1000}" DAF_MAX_NONORTH="${DAF_MAX_NONORTH:-89}" DAF_MAX_ASPECT="${DAF_MAX_ASPECT:-1e6}" \

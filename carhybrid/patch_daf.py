@@ -24,7 +24,10 @@ research/sidepod_opt/dafoam/runScript.py
 research/sidepod_opt/dafoam/run_docker.sh
 - D4: DAFoam's mesh-quality limits (checkMeshThreshold) from env DAF_MAX_ASPECT / DAF_MAX_NONORTH / DAF_MAX_SKEW /
   DAF_MAX_BADFACES, defaults the original 1000 / 70 / 6 / 0.
-- R1: ranks from env DAF_NP when the np argument is absent; /dev/shm size from env DAF_SHM (default 16g: 2g is
+- R1: DAF_MEM / DAF_MEMSWAP cap the container's memory (docker --memory / --memory-swap): on a 16 GB hosted runner an
+  adjoint that outgrows the machine is then killed inside its container instead of taking the runner (and every
+  artifact) with it (plumb1, 2026-11-28: both runners lost 85 min into DAFoam);
+  ranks from env DAF_NP when the np argument is absent; /dev/shm size from env DAF_SHM (default 16g: 2g is
   tight for OpenMPI's shared-memory transport at 64 ranks); DAF_FUNCS, DAF_KEEP_UNCONVERGED and the D4 limits passed
   into the container.
 """
@@ -221,7 +224,7 @@ _MD.DAFoamSolver.solve_linear = _solve_linear
         id="R1b_shm_funcs",
         file=RD,
         old='''docker run --rm -u dafoamuser --shm-size=2g \\''',
-        new='''docker run --rm -u dafoamuser --shm-size=${DAF_SHM:-16g} -e DAF_FUNCS -e DAF_KEEP_UNCONVERGED -e DAF_MAX_ASPECT -e DAF_MAX_NONORTH -e DAF_MAX_SKEW -e DAF_MAX_BADFACES \\''',
+        new='''docker run --rm -u dafoamuser --shm-size=${DAF_SHM:-16g} ${DAF_MEM:+--memory=$DAF_MEM --memory-swap=${DAF_MEMSWAP:-$DAF_MEM}} -e DAF_FUNCS -e DAF_KEEP_UNCONVERGED -e DAF_MAX_ASPECT -e DAF_MAX_NONORTH -e DAF_MAX_SKEW -e DAF_MAX_BADFACES \\''',
     ),
 ]
 
