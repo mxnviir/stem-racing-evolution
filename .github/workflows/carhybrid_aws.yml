@@ -70,6 +70,7 @@ jobs:
         env: { TYPE: "${{ vars.CARHYBRID_AWS_TYPE }}" }
         run: |
           [ -n "$TYPE" ] || unset TYPE
+          case "${{ github.event.inputs.batch }}" in evo_*) export STOP_ON_FAIL=0;; esac   # one failed gradient costs one elite its step
           bash carhybrid/aws/launch.sh "${{ github.event.inputs.batch }}" | tee /tmp/launch.out
           RID=$(sed -n 's/^RUN_ID=//p' /tmp/launch.out | tail -1)
           [ -n "$RID" ] || { echo "launch.sh printed no RUN_ID"; exit 1; }
@@ -124,12 +125,13 @@ jobs:
           git rm -q --cached "carhybrid/aws/pending/$RID.json" 2>/dev/null; rm -f "carhybrid/aws/pending/$RID.json"
           git add carhybrid/results carhybrid/aws && git commit -qm "carhybrid $BATCH: results (AWS run $RID)" || true
           case "$BATCH" in
-            loop*)
+            loop*|evo_*)
               (for i in 1 2 3; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
               sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 > /dev/null
               pip install -q $PY_DEPS
-              set +e; python carhybrid/loop.py advance "carhybrid/results/$BATCH" "aws-$RID" | tee /tmp/advance.out; RC=${PIPESTATUS[0]}; set -e
-              [ $RC -eq 0 ] || [ $RC -eq 3 ] || [ $RC -eq 4 ] || { echo "loop.py advance failed ($RC)"; exit 1; }
+              case "$BATCH" in evo_*) DRV=carhybrid/evolve.py;; *) DRV=carhybrid/loop.py;; esac
+              set +e; python $DRV advance "carhybrid/results/$BATCH" "aws-$RID" | tee /tmp/advance.out; RC=${PIPESTATUS[0]}; set -e
+              [ $RC -eq 0 ] || [ $RC -eq 3 ] || [ $RC -eq 4 ] || [ $RC -eq 5 ] || { echo "$DRV advance failed ($RC)"; exit 1; }
               git add carhybrid && git commit -qm "carhybrid loop: advance after $BATCH (AWS run $RID)" || true
               ;;
           esac
@@ -140,4 +142,9 @@ jobs:
             gh workflow run carhybrid.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} -f batch="$NEXT"; echo "dispatched $NEXT"
           elif [ -n "$NEXT" ] && [ "${RC:-3}" = 4 ]; then
             gh workflow run carhybrid_aws.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} -f action=launch -f batch="$NEXT"; echo "AWS launch $NEXT"
+          fi
+          if [ "${RC:-3}" = 0 ]; then                      # evolve.py: the next generation's gradient half
+            for A in $(sed -n 's/^NEXT_AWS_BATCH=//p' /tmp/advance.out 2>/dev/null); do
+              gh workflow run carhybrid_aws.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} -f action=launch -f batch="$A"; echo "AWS launch $A"
+            done
           fi

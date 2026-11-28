@@ -219,7 +219,9 @@ def loft_manifold_m(x_rear_mm, x_can_mm, z_can_mm, r_can_mm, n_x=24, n_ring=160,
     YY, ZZ = np.meshgrid(ys, zs, indexing="ij")
     rings = []
     for x in xs:
-        f = loft_solid(np.full(YY.shape, min(x, x_can_mm)), np.abs(YY), ZZ, x_rear_mm, x_can_mm, z_can_mm, r_can_mm)
+        # the section at x, clamped to the solid's own end (the last ring sits 0.5 mm past it: with the joint's cap
+        # that section was empty, find_contours found nothing, and the exact joint was silently dropped)
+        f = loft_solid(np.full(YY.shape, min(x, x_end)), np.abs(YY), ZZ, x_rear_mm, x_can_mm, z_can_mm, r_can_mm)
         cs = measure.find_contours(f, 0.0)
         if not cs:
             return None

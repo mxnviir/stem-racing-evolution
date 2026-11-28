@@ -55,15 +55,15 @@ import json, sys
 batch, run_id, out, evo, adj, head, deps, stop = sys.argv[1:9]
 R = json.load(open("carhybrid/request.json"))
 import os
-lb = f"carhybrid/loop/batches/{batch}.json"           # carhybrid/loop.py writes its stages there
-if batch not in R["batches"] and os.path.exists(lb):
-    R["batches"][batch] = json.load(open(lb))
+for lb in (f"carhybrid/loop/batches/{batch}.json", f"carhybrid/evolve/batches/{batch}.json"):   # loop.py / evolve.py
+    if batch not in R["batches"] and os.path.exists(lb):
+        R["batches"][batch] = json.load(open(lb))
 if batch not in R["batches"]:
     sys.exit(f"batch {batch!r} is not in carhybrid/request.json (have: {', '.join(R['batches'])})")
 cases = R["batches"][batch]
-bad = [c.get("name") for c in cases if c.get("type") != "fine_adjoint"]
+bad = [c.get("name") for c in cases if not (c.get("type") == "fine_adjoint" or (c.get("type") == "evo" and c.get("mode") == "grad"))]
 if bad:
-    sys.exit(f"launch.sh runs fine_adjoint cases only; not fine_adjoint: {bad}")
+    sys.exit(f"launch.sh runs fine_adjoint (and evo gradient) cases only; not those: {bad}")
 names = [c["name"] for c in cases]
 if len(set(names)) != len(names):
     sys.exit("duplicate case names")

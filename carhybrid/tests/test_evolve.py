@@ -31,9 +31,15 @@ def fake_results(tmp, S, drag_of):
         (D / "descr.json").write_text(json.dumps({"frontal_mm2": 1500 + 100 * (hash(cs["id"]) % 6)}))
         if cs["mode"] == "score":
             (D / "result.json").write_text(json.dumps({"drag_mN": drag_of(cs["id"], cs["k"]), "drag_block_se_mN": 0.3, "lift_mN": 90.0}))
-        else:
-            (D / "grad.json").write_text(json.dumps({"dT_du_s": [0.0] * 720, "metric_file": "grad_metric.npz"}))
+        elif S["designs"][cs["id"]]["kind"] == "surfaces":
+            (D / "grad.json").write_text(json.dumps({"dT_du_s": list(np.random.default_rng(1).normal(0, 1e-4, 720)),
+                                                     "metric_file": "grad_metric.npz"}))
             np.savez(D / "grad_metric.npz", M=np.eye(720), area_mm2=25000.0)
+        else:
+            act = list(range(100, 400))
+            (D / "grad.json").write_text(json.dumps({"active": act, "dT_dc_s": list(np.random.default_rng(2).normal(0, 1e-4, len(act))),
+                                                     "metric_file": "grad_metric.npz"}))
+            np.savez(D / "grad_metric.npz", M=np.eye(len(act)), area_mm2=25000.0)
     return R
 
 
@@ -56,3 +62,30 @@ def test_campaign(env):
     assert code == EV.EXIT_DONE and S["gen"] == 3
     assert S["noise"]["dof"] > 0                                   # repeats pooled
     assert any(d.get("op", "").startswith(("mutate", "cross")) for d in S["designs"].values())
+
+
+def test_aws_backend_waits_for_both_halves(env):
+    """--grad-backend aws: a generation's gradient goes to its own _aws batch; advance waits (exit 5) for the other half."""
+    assert EV.init("a", seeds=3, gens=6, jobs=8, grad_backend="aws") == 0
+    S = json.loads((EV.EVO / "a" / "state.json").read_text())
+    rng = np.random.default_rng(1)
+    drag = lambda gid, k: 233.0 + (int(gid[1:]) % 7) + rng.normal(0, 0.5)
+    seen_two_parts = False
+    for g in range(8):
+        parts = list((S["pending"].get("parts") or {S["pending"]["batch"]: None}))
+        if len(parts) == 2:
+            seen_two_parts = True
+            assert parts[1].endswith("_aws")
+            aws_cases = json.loads((EV.EVO / "batches" / f"{parts[1]}.json").read_text())
+            assert all(c["mode"] == "grad" and c["bg_div"] == EV.BG_DIV_PROD for c in aws_cases)
+        for i, b in enumerate(parts):
+            full = dict(S["pending"]); sub = [c for c in full["cases"] if (c["mode"] == "grad") == b.endswith("_aws") or len(parts) == 1]
+            S2 = dict(S); S2["pending"] = dict(full, batch=b, cases=sub)
+            R = fake_results(env, S2, drag)
+            code = EV.advance(str(R), f"{g}{i}")
+            if i < len(parts) - 1:
+                assert code == EV.EXIT_WAIT
+            S = json.loads((EV.EVO / "a" / "state.json").read_text())
+        if code == EV.EXIT_DONE:
+            break
+    assert seen_two_parts

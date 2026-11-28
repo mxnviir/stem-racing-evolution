@@ -2,7 +2,10 @@
 
     python carhybrid/evolve.py init <campaign> [--kinds surfaces,levelset] [--seeds 8] [--gens 12] [--jobs 20]
                                     [--seed 20261128] [--gens-adjoint-from 1]
-    python carhybrid/evolve.py advance <results dir> <run id>      (exit 0 next batch written, 3 campaign done)
+                                    [--grad-backend github|aws]
+    python carhybrid/evolve.py advance <results dir> <run id>      (exit 0 next generation written: NEXT_BATCH= and,
+                                    with the aws backend, NEXT_AWS_BATCH=; 5 waiting for the generation's other half;
+                                    3 campaign done)
     python carhybrid/evolve.py status <campaign>
     python carhybrid/evolve.py screen <rec.json> <case json> <out result.json>   (in the job: the mass screen)
 
@@ -35,8 +38,9 @@ NOISE_PRIOR_S, NOISE_PRIOR_DOF = 0.78e-3, 6
 MASS_BINS = (44.0, 46.0, 48.2, 50.0, 52.5)          # g, the car without lead or cartridge (48.2: the lead floor)
 AREA_BINS = (1400.0, 1700.0, 2000.0, 2300.0)        # mm^2, whole-car frontal area
 GENERATORS = ("streamline", "blobs", "pods", "cppn", "team")
-BG_DIV_GRAD = 4.5
-EXIT_NEXT, EXIT_REFUSED, EXIT_DONE = 0, 2, 3
+BG_DIV_GRAD = 4.5                                   # github backend: the coarse adjoint a 16 GB runner fits
+BG_DIV_PROD = 12.889                                # aws backend: the production mesh
+EXIT_NEXT, EXIT_REFUSED, EXIT_DONE, EXIT_WAIT = 0, 2, 3, 5
 
 
 def load(p, default=None):
@@ -131,8 +135,10 @@ def score_case(S, batch, gid, k, screen=True):
 
 def grad_case(S, batch, gid):
     r = S["designs"][gid]
+    aws = S.get("grad_backend") == "aws"
     return {"name": f"{batch}_{gid}_g", "type": "evo", "mode": "grad", "kind": r["kind"], "genome": r["genome"],
-            "k": int(S["gen"] % 4), "bg_div": BG_DIV_GRAD, "id": gid,
+            "k": int(S["gen"] % 4), "bg_div": BG_DIV_PROD if aws else BG_DIV_GRAD, "id": gid,
+            "runner": "aws" if aws else "hosted",
             "grid": "24,9,12,9" if r["kind"] == "surfaces" else ""}
 
 
@@ -230,17 +236,28 @@ def next_batch(S):
             gid = add_design(S, child, S["gen"], kind)
             mine.append(score_case(S, batch, gid, int(rng.integers(4))))
         cases += mine[:max(J, 1)]
-    save(EVO / "batches" / f"{batch}.json", cases)
-    S["pending"] = {"batch": batch, "cases": [{k: c.get(k) for k in ("name", "id", "mode", "k")} for c in cases]}
+    # the aws backend: gradients go to their own batch (an EC2 instance), the rest to GitHub; the generation is
+    # complete when both are back (advance waits: EXIT_WAIT)
+    parts = {batch: [c for c in cases if not (c["mode"] == "grad" and c.get("runner") == "aws")]}
+    aws = [c for c in cases if c["mode"] == "grad" and c.get("runner") == "aws"]
+    if aws:
+        parts[f"{batch}_aws"] = aws
+    for b, cs in parts.items():
+        save(EVO / "batches" / f"{b}.json", cs)
+    S["pending"] = {"batch": batch, "parts": {b: None for b in parts},
+                    "cases": [{k: c.get(k) for k in ("name", "id", "mode", "k")} for c in cases]}
     return batch, cases
 
 
 # ------------------------------------------------------------------ ingest
-def ingest(S, R, evo):
+def ingest(S, Rs, evo):
+    """Rs: the results folders of the generation's parts (GitHub, and AWS with the aws backend)."""
     import loop as LP
     P = S["pending"]
+    Rs = [Rs] if isinstance(Rs, (str, Path)) else list(Rs)
     for cs in P["cases"]:
         name, gid = cs["name"], cs["id"]
+        R = next((r for r in Rs if (Path(r) / name).is_dir()), Rs[0])
         D = Path(R) / name
         r = S["designs"].get(gid)
         if r is None:
@@ -321,13 +338,14 @@ def update_shares(S):
 
 
 # ------------------------------------------------------------------ commands
-def init(campaign, kinds=("surfaces", "levelset"), seeds=8, gens=12, jobs=20, seed=20261128, adjoint_from=1):
+def init(campaign, kinds=("surfaces", "levelset"), seeds=8, gens=12, jobs=20, seed=20261128, adjoint_from=1,
+         grad_backend="github"):
     p = camp_dir(campaign) / "state.json"
     if p.exists():
         print(f"campaign {campaign} exists", file=sys.stderr)
         return EXIT_REFUSED
     S = {"campaign": campaign, "kinds": list(kinds), "seeds": seeds, "gens": gens, "jobs": jobs, "seed": seed,
-         "adjoint_from": adjoint_from, "gen": 0, "designs": {}, "share": {k: 1.0 / len(kinds) for k in kinds},
+         "adjoint_from": adjoint_from, "grad_backend": grad_backend, "gen": 0, "designs": {}, "share": {k: 1.0 / len(kinds) for k in kinds},
          "noise": {"prior_s": NOISE_PRIOR_S, "prior_dof": NOISE_PRIOR_DOF, "ss": 0.0, "dof": 0}, "runs": []}
     rng = np.random.default_rng(seed)
     batch = f"evo_{campaign}_g0"
@@ -339,7 +357,8 @@ def init(campaign, kinds=("surfaces", "levelset"), seeds=8, gens=12, jobs=20, se
             gid = add_design(S, g, 0, kind)
             cases.append(score_case(S, batch, gid, j % 4, screen=False))
     save(EVO / "batches" / f"{batch}.json", cases)
-    S["pending"] = {"batch": batch, "cases": [{k: c.get(k) for k in ("name", "id", "mode", "k")} for c in cases]}
+    S["pending"] = {"batch": batch, "parts": {batch: None},
+                    "cases": [{k: c.get(k) for k in ("name", "id", "mode", "k")} for c in cases]}
     save(p, S)
     print(f"{campaign}: {len(cases)} seeds -> {batch}")
     print(f"NEXT_BATCH={batch}")
@@ -350,9 +369,16 @@ def find_campaign(results):
     b = Path(results).name
     for p in EVO.glob("*/state.json"):
         S = load(p)
-        if (S.get("pending") or {}).get("batch") == b:
+        P = S.get("pending") or {}
+        if P.get("batch") == b or b in (P.get("parts") or {}):
             return S
     return None
+
+
+def print_next(S):
+    P = S["pending"]
+    for b in P.get("parts") or {P["batch"]: None}:
+        print(f"NEXT_AWS_BATCH={b}" if b.endswith("_aws") else f"NEXT_BATCH={b}")
 
 
 def advance(results, run_id, evo=None):
@@ -361,8 +387,15 @@ def advance(results, run_id, evo=None):
     if S is None:
         print(f"no campaign waits on {results}", file=sys.stderr)
         return EXIT_REFUSED
-    S["runs"].append({"batch": S["pending"]["batch"], "run": str(run_id)})
-    ingest(S, results, evo)
+    P = S["pending"]
+    S["runs"].append({"batch": Path(results).name, "run": str(run_id)})
+    parts = P.setdefault("parts", {P["batch"]: None})
+    parts[Path(results).name] = str(results)
+    if any(v is None for v in parts.values()):              # the other half (GitHub or AWS) is still running
+        save(camp_dir(S["campaign"]) / "state.json", S)
+        print(f"{S['campaign']}: {Path(results).name} in; waiting for " + ", ".join(b for b, v in parts.items() if v is None))
+        return EXIT_WAIT
+    ingest(S, list(parts.values()), evo)
     update_shares(S)
     if S["gen"] >= S["gens"]:
         S["pending"], S["status"] = None, "done"
@@ -372,7 +405,7 @@ def advance(results, run_id, evo=None):
     batch, cases = next_batch(S)
     save(camp_dir(S["campaign"]) / "state.json", S)
     print(f"{S['campaign']}: generation {S['gen']} -> {batch} ({len(cases)} cases)")
-    print(f"NEXT_BATCH={batch}")
+    print_next(S)
     return EXIT_NEXT
 
 
@@ -409,7 +442,7 @@ def main(argv):
     if cmd == "init":
         return init(argv[1], tuple(opt("--kinds", "surfaces,levelset").split(",")), int(opt("--seeds", 8)),
                     int(opt("--gens", 12)), int(opt("--jobs", 20)), int(opt("--seed", 20261128)),
-                    int(opt("--gens-adjoint-from", 1)))
+                    int(opt("--gens-adjoint-from", 1)), opt("--grad-backend", "github"))
     if cmd == "advance":
         return advance(argv[1], argv[2], opt("--evo"))
     if cmd == "status":

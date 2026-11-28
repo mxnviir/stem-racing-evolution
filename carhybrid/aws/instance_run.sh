@@ -87,6 +87,7 @@ for i, c in enumerate(m["cases"]):
     env = {"NAME": c["name"], "LAYOUT": lay, "U": u or "zero", "K": g("k") or "0",
            "BG_DIV": g("bg_div") or str(m["bg_div"]), "GRID": g("grid"), "NP": g("np"), "SCORE_NP": g("score_np"),
            "WING": g("wing"), "WING_GRAD": g("wing_grad"),
+           "GENOME": g("genome") if c.get("type") == "evo" else "", "GENOME_KIND": g("kind") if c.get("type") == "evo" else "",
            "GATE_DOMAIN_JSON": dom, "DAF_PRIMAL_ONLY": "1" if c.get("primal_only") else "",
            "DAF_FUNCS": g("funcs") or "D,L", "DAF_PRIMAL_ITERS": g("daf_primal_iters") or "300",
            "DAF_GMRES_TOL": g("gmres_tol") or "1e-6", "DAF_GMRES_ITERS": g("gmres_iters") or "6000",
@@ -109,7 +110,15 @@ for E in "$W"/cases/*.env; do
   if $AWS s3 ls "$PREFIX/out/$NAME/fine_adjoint.json" > /dev/null 2>&1; then say "case $NAME: already in S3, skipped"; continue; fi
   ( . "$E"; NP=${NP:-$PHYS}; SCORE_NP=${SCORE_NP:-$PHYS}
     export NP SCORE_NP CAR=$W/car_$NAME RUNNER_TEMP=$W/tmp ADJ=adj EVO=. OUT=out/$NAME
-    rm -rf "$CAR"; bash carhybrid/fine_adjoint.sh ) > "$W/current_job.log" 2>&1
+    rm -rf "$CAR"
+    if [ -n "${GENOME:-}" ]; then                 # an evolution genome (carhybrid/EVOLUTION.md): projected, then built
+      mkdir -p "$OUT"
+      python -W ignore carhybrid/genome.py project "$GENOME" "$OUT/genome.json" "$OUT/project.json" 2>&1 | tail -2
+      python -W ignore carhybrid/make_car.py . --genome "$OUT/genome.json" "$CAR" > "$OUT/make_car.log" 2>&1
+      cp "$CAR/rec.json" "$OUT/" 2>/dev/null || true
+      python -W ignore carhybrid/genome.py descr "$CAR/evo" "$OUT/descr.json" || true
+    fi
+    bash carhybrid/fine_adjoint.sh ) > "$W/current_job.log" 2>&1
   RC=$?
   mkdir -p "out/$NAME"; cp "$W/current_job.log" "out/$NAME/job.log"; rm -f "$W/current_job.log"
   # the results as the workflow's collect step keeps them (json, logs, npz up to 90 MB, renders), then to S3

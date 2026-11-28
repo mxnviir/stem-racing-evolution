@@ -254,7 +254,8 @@ jobs:
           set -e
           # 0 = next stage written (dispatch it here); 4 = the next stage is a production-mesh grad stage (AWS);
           # 3 = the loop stopped; anything else (2 = refused / error) fails this job
-          if [ $RC -eq 3 ]; then echo "$DRV: stopped, no further batch"; STOPPED=1; elif [ $RC -ne 0 ] && [ $RC -ne 4 ]; then echo "$DRV advance FAILED (exit $RC)"; exit 1; fi
+          # 5 = evolve.py: this was one half of a generation; the other half (AWS) is still running: commit, no dispatch
+          if [ $RC -eq 3 ] || [ $RC -eq 5 ]; then echo "$DRV: no batch to dispatch now (exit $RC)"; STOPPED=1; elif [ $RC -ne 0 ] && [ $RC -ne 4 ]; then echo "$DRV advance FAILED (exit $RC)"; exit 1; fi
           if [ -n "${STOPPED:-}" ]; then
             git add carhybrid; git commit -m "carhybrid loop: stopped after ${{ needs.init.outputs.batch }} (run ${{ github.run_id }})" || true
             for i in 1 2 3 4 5; do git pull --rebase origin ${{ github.ref_name }} && git push origin HEAD:${{ github.ref_name }} && break; sleep $((i*10)); done
@@ -277,3 +278,8 @@ jobs:
           fi
           gh workflow run carhybrid.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} -f batch="$NEXT"
           echo "dispatched batch $NEXT"
+          # evolve.py with the aws backend: the generation's gradient half goes to EC2
+          for A in $(sed -n 's/^NEXT_AWS_BATCH=//p' /tmp/advance.out); do
+            gh workflow run carhybrid_aws.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} -f action=launch -f batch="$A" \
+              && echo "AWS launch requested for $A" || echo "::warning::$A needs AWS: bash carhybrid/aws/launch.sh $A"
+          done
