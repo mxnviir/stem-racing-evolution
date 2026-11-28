@@ -8,6 +8,9 @@ GitHub workflow's collect step (or by hand after an AWS batch). Method and the r
     python carhybrid/loop.py reissue <arm>
     python carhybrid/loop.py status
 
+<layout>: as make_car.py ("team", genes json, a named layout), or "genome:<path>": an evolved car (carhybrid/genome.py,
+surfaces kind) refined in place; its numbers are its own control grid (init it with grid 24,9,12,9).
+
 Files: carhybrid/loop/<arm>.json (one state file per arm: two arms never edit the same file) and
 carhybrid/loop/batches/<batch>.json (the cases of each stage; the workflow and aws/launch.sh read batches there as
 well as in request.json). advance prints NEXT_BATCH=<name> and exits 0 (dispatch it on GitHub), 4 (the next batch is
@@ -135,7 +138,9 @@ def wing_start(evo, layout, names):
     import repo_paths; repo_paths.add()
     import layout_genes as LG
     P = {q["name"]: q for q in json.loads((evo / "search" / "layout" / "layout_params.json").read_text())["params"]}
-    rw = LG.decode(MC.genes_of(evo, layout))["rwing"]
+    d = LG.decode(MC.genes_of(evo, layout))
+    gen = MC.genome_of(layout)
+    rw = MC.rear_wing_of(d, gen["wing"]) if gen and gen.get("wing") else d["rwing"]
     ranges, s0 = {}, []
     for nm in names:
         lo, hi = float(P[nm]["lo"]), float(P[nm]["hi"])
@@ -317,6 +322,9 @@ def body_metric_now(A, evo):
     import make_car as MC
     import layout_genes as LG
     d = LG.decode(MC.genes_of(Path(evo).resolve(), A["layout"]))
+    gen = MC.genome_of(A["layout"])
+    if gen is not None:
+        d["freeform"] = gen["body"]
     seed = fr.Freeform.from_dict(d["freeform"])
     grid = G.parse_grid(A["grid"], SS)
     ref_a = d["x_front"] - 16.0

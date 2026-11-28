@@ -25,8 +25,19 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 
 
+def genome_of(layout):
+    """layout "genome:<path>": an evolved car (carhybrid/genome.py) refined by the loop: its genes, body and wing."""
+    if isinstance(layout, str) and layout.startswith("genome:"):
+        p = Path(layout.split(":", 1)[1])
+        return json.loads((p if p.is_absolute() else (HERE.parent / p)).read_text())
+    return None
+
+
 def genes_of(evo, layout):
     import layout_genes as LG
+    g = genome_of(layout)
+    if g is not None:
+        return np.asarray(g["genes"], float)
     if layout == "team":
         return LG.x_default()
     if layout.strip().startswith("["):
@@ -77,7 +88,12 @@ def main(evo, layout, u_s, out, grid=None, wing=None):
     import layout_car as LC, layout_genes as LG, freeform as fr, shape_space as SS
     x = genes_of(evo, layout)
     d = LG.decode(x)
-    freeform, g = None, None
+    gen = genome_of(layout)
+    if gen is not None:                              # an evolved car: its own body is the seed, its wing the base
+        d["freeform"] = gen["body"]
+        if gen.get("wing"):
+            wing = json.dumps({**gen["wing"], **(json.loads(wing) if wing else {})})
+    freeform, g = (gen["body"] if gen is not None else None), None
     if u_s != "zero":
         u = np.asarray(json.loads(u_s), float)
         seed = fr.Freeform.from_dict(d["freeform"])
@@ -93,6 +109,8 @@ def main(evo, layout, u_s, out, grid=None, wing=None):
     rec["u"] = None if u_s == "zero" else json.loads(u_s)
     rec["grid"] = None if g is None else [v for v in g]
     rec["layout_name"] = layout if not layout.strip().startswith("[") else "genes"
+    if gen is not None:
+        rec["genome_id"], rec["genome_kind"] = gen.get("id"), gen.get("kind")
     if rec.get("legal"):
         try:
             rec.update(LC.export_cfd(car, rec["decoded"]))
