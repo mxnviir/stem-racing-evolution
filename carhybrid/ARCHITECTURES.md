@@ -234,8 +234,9 @@ variables are set (aws/README.md §5).
 | `aws_smoke` | team car, fine_adjoint at 129 k cells, 16 ranks | yes (request.json) |
 | `aws_scaling` | the team car's 1.24 M-cell state on 128 / 64 / 32 ranks | yes |
 | `f0` | the team car at bg_div 8.12 / 10.23 / 12.889 | yes |
-| `org_adj` (G3) | 3 projected, legal seeds per representation: fine_adjoint at 12.889 (AWS); then on GitHub ±h along δ and 2 random directions, frames 0–3 (P1's marks) | **written once I4 passes** (the seeds must build legal first) |
-| `org_noise` (G4) | the same 6 seeds on frames 0–3 (GitHub) | with `org_adj` |
+| `org_adj` (G3) | 3 organic seeds per representation (streamline, blobs, cppn): production fine_adjoint at 12.889 (AWS), each projected and built in its job | **ready**: `carhybrid/evolve/batches/org_adj.json` (`org_gates.py prepare`) |
+| `org_noise` (G4) | the same 6 seeds on frames 0–3 (GitHub, 24 jobs) | **ready**: `org_noise.json` |
+| `org_p1` (G3 marks) | per seed with a usable gradient: base, ±h along δ (h = 0.5 mm RMS), 2 random directions, frames 0–1, built exactly as given (no projection) | `org_gates.py steps <org_adj results>`; judged by `org_gates.py judge` (gates.json) |
 | `R` | `evolve.py init R --kinds surfaces,levelset --seeds 8 --gens 6` | ready after I2 |
 | bake-off | A, B, C, D campaigns from one seed file | after R and I1–I3 |
 

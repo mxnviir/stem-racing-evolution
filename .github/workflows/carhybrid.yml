@@ -117,7 +117,11 @@ jobs:
           if [ "${{ matrix.case.type }}" = "evo" ]; then
             # carhybrid/EVOLUTION.md: the genome projected onto the rules (kept as genome.json: what is built is what is
             # inherited), then built
-            python -W ignore carhybrid/genome.py project "${{ matrix.case.genome }}" out/${{ matrix.case.name }}/genome.json out/${{ matrix.case.name }}/project.json 2>&1 | grep -v "HiGHS\|THIRD_PARTY" | tail -3
+            if [ "${{ matrix.case.no_project }}" = "true" ]; then   # a measured step (org_gates.py): built exactly as given
+              cp "${{ matrix.case.genome }}" out/${{ matrix.case.name }}/genome.json
+            else
+              python -W ignore carhybrid/genome.py project "${{ matrix.case.genome }}" out/${{ matrix.case.name }}/genome.json out/${{ matrix.case.name }}/project.json 2>&1 | grep -v "HiGHS\|THIRD_PARTY" | tail -3
+            fi
             python -W ignore carhybrid/make_car.py . --genome out/${{ matrix.case.name }}/genome.json /tmp/car > out/${{ matrix.case.name }}/make_car.log 2>&1
           else
             python -W ignore carhybrid/make_car.py . "$LAYOUT" "$U" /tmp/car ${{ matrix.case.grid && format('--grid {0}', matrix.case.grid) || '' }} ${WING:+--wing "$WING"} > out/${{ matrix.case.name }}/make_car.log 2>&1
