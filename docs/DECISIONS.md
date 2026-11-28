@@ -115,6 +115,32 @@ Legend:
 | E8 | CHOSEN: adjoint children at a = 0.5 and 1 × the elite's radius; radius ×1.5 when a child wins, ×0.75 when it loses | Softer than the loop's ×2 / ×0.5: one paired comparison per generation, not a bracketing line |
 | E9 | OPEN: per generation, per representation: 5 children, 2 adjoint children, 2 extra frames, 1 gradient | A first guess at the exploration / exploitation / confirmation split; architecture D changes it. Tuned in the bake-off |
 
+## 6b. Interactions: a choice judged in the wrong context (owner, 2026-11-28: the "catamaran" concern)
+
+**The problem.** A search that values one part of the car while another part is frozen learns a value that is only
+true for that frozen part. The owner's example:
+- every car the layout search saw had a plain underbody, so it learns that the front wing is best near the centre
+  line;
+- with a catamaran tunnel under the body, the wing may be better outboard, out of the tunnel's way.
+
+The general form: two features each look bad alone and good together. A tunnel is a coordinated change of many
+numbers, so a few random bumps never make one. And the first car with a tunnel has a layout and wing tuned for no
+tunnel, so it loses its first comparison and is discarded.
+
+Solving it by hand (adding tunnels, moving the wing) would only fix the one case a human saw. The solution has to
+make the search itself able to find, keep and re-judge such combinations:
+
+| # | Choice | Reason |
+|---|---|---|
+| X1 | CHOSEN: **one genome, no stages**. Layout numbers, body and wing evolve together; every value is measured on a whole car whose other parts evolve alongside. The layout search is no longer a separate stage on a frozen body (B8 → (a), with (c) only as a body-aware operator: X6) | Staging is the cause: a stage-1 answer is only valid for the stage-1 body |
+| X2 | CHOSEN: the representations must be able to draw the features | surfaces: underbody channels and tunnels open below, twin pods with a channel between them (a catamaran), side channels. levelset: also closed ducts and through-holes. Checked by building motif cars (§X7) |
+| X3 | CHOSEN: **a vocabulary of structural motifs**, both as seeds and as one mutation operator (`genome.motif`): an underbody tunnel, twin hulls (catamaran), a side channel, and (level set) a through-duct. Each has random position, length, width, depth and blend; the operator inserts one into a car | A coherent channel needs many coordinated moves, each neutral or harmful alone: random bumps practically never assemble one. The motif makes it one move. It is a vocabulary, not a design: where, how big and whether it survives is decided by measurement. More motifs can be added; none is required |
+| X4 | CHOSEN: **structural niches**. The archive's descriptors include the underbody channel depth (mm, from the genome's own field: the centre-line bottom above the lowest bottom beside it, averaged between the axles) next to mass and frontal area | A new tunnel first competes only with other tunnelled cars, so it survives its first, untuned comparison. This is the role speciation plays in NEAT |
+| X5 | CHOSEN: **context re-tuning**. When a niche gets a new elite, its next generation includes 2 children that change only the layout and wing numbers (body fixed, strength 1.5); the elite's adjoint children change only the body (B, D) | Each part is re-judged in the context of the new other parts. In the example: the first tunnelled elite immediately gets front-wing positions tried around it |
+| X6 | CHOSEN: **models never decide outside their data**. Any surrogate of performance from layout numbers (D's screen, a BO operator) takes body descriptors as inputs and is used only among the neighbours of measured cars. Structural moves (motifs, crossover, layout re-tunes) are never screened by a model; they go to CFD | A model trained on plain underbodies has no information about tunnels; its prediction there is extrapolation, exactly the "lie" in the example |
+| X7 | TEST: (a) `tests/test_interaction.py`: a synthetic two-feature problem built to have the example's structure. A staged search finds the plain-body optimum; the joint search with motifs, niches and re-tuning finds the combined optimum, measured over many seeds. (b) motif cars built by the real builder: legal or not, and why | (a) shows the mechanism does what it claims, cheaply. (b) shows the features exist in real, legal cars. The real proof is the bake-off, where these operators run on CFD |
+| X8 | OPEN: motif probability (0.15 per child) and the channel bins (0, 1.5, 4 mm) | First guesses; the archive's coverage and the operator's improvement rate in bake-off R decide |
+
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
 
 - ~~The halo joint~~: fixed (V5).
