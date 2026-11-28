@@ -1,6 +1,6 @@
 #!/bin/bash
 # After a driver's advance (loop.py, bo.py, evolve.py; bilevel.py through its arms): commit, push, and dispatch every
-# batch it wrote. Used by both collectors (.github/workflows/carhybrid.yml's collect step, carhybrid_aws.yml's waiter).
+# batch it wrote. Used by both collectors (.github/workflows/carhybrid.yml's collect step, carhybrid_cloud.yml's waiter).
 #
 #   bash carhybrid/dispatch.sh <driver> <exit code of its advance> <advance output file> <label for the commit>
 #
@@ -43,8 +43,8 @@ for B in $GH_NEXT; do
   gh workflow run carhybrid.yml --repo "$REPO" --ref "$REF" -f batch="$B" && echo "dispatched $B"
 done
 for B in $AWS_NEXT; do
-  # carhybrid_aws.yml launches it on EC2 when the repository variables CARHYBRID_AWS_* are set (aws/README.md §5)
-  gh workflow run carhybrid_aws.yml --repo "$REPO" --ref "$REF" -f action=launch -f batch="$B" \
+  # carhybrid_cloud.yml launches it on EC2 when the repository variables CARHYBRID_AWS_* are set (aws/README.md §5)
+  gh workflow run carhybrid_cloud.yml --repo "$REPO" --ref "$REF" -f action=launch -f batch="$B" \
     && echo "AWS launch requested for $B" || echo "::warning::$B needs AWS: bash carhybrid/aws/launch.sh $B"
 done
 exit 0

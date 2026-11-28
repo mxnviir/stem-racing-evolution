@@ -71,7 +71,7 @@ if [ "$SG_ID" = None ]; then
 fi
 
 # ---------------------------------------------------------------- GitHub Actions role (GITHUB_REPO=owner/name)
-# The loop's production-mesh grad stages are launched and collected by .github/workflows/carhybrid_aws.yml. GitHub
+# The loop's production-mesh grad stages are launched and collected by .github/workflows/carhybrid_cloud.yml. GitHub
 # signs in with its own short-lived OIDC token: no AWS key is stored in GitHub. The role may only launch, describe and
 # terminate instances tagged carhybrid-run, pass the instance role above, read the Ubuntu AMI id, and use the bucket.
 if [ -n "${GITHUB_REPO:-}" ]; then

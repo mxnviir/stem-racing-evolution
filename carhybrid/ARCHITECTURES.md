@@ -226,7 +226,7 @@ The four run at once, interleaved on the same runners. About 3 days and about 30
 
 ## 6. The test batches, ready to launch
 
-Each runs with `carhybrid/aws/launch.sh <batch>`, or automatically through `carhybrid_aws.yml` once the repository
+Each runs with `carhybrid/aws/launch.sh <batch>`, or automatically through `carhybrid_cloud.yml` once the repository
 variables are set (aws/README.md §5).
 
 | Batch | Cases | Built |

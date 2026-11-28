@@ -135,7 +135,7 @@ say "batch $BATCH -> run $RUN_ID: $NCASES cases; tries ${ATTEMPTS[*]}; ${DISK_GB
 if [ "${DRY_RUN:-0}" = 1 ]; then
   say "DRY_RUN: manifest"; cat "$WORKD/manifest.json"; say "DRY_RUN: user data"; cat "$WORKD/user_data.sh"
   if [ -f "$WORKD/code.tgz" ]; then say "DRY_RUN: archive contents (top)"; tar -tzf "$WORKD/code.tgz" | awk -F/ 'NF<=3' | head -30; fi
-  [ -n "${KEEP_DRY:-}" ] && cp "$WORKD"/* "$KEEP_DRY/"
+  [ -n "${KEEP_DRY:-}" ] && cp "$WORKD"/*.json "$WORKD"/*.sh "$KEEP_DRY/" && { [ ! -f "$WORKD/code.tgz" ] || cp "$WORKD/code.tgz" "$KEEP_DRY/"; }
   exit 0
 fi
 
@@ -186,7 +186,7 @@ echo "{\"run_id\": \"$RUN_ID\", \"instance_id\": \"$IID\", \"type\": \"$TYPE\", 
   | aws s3 cp --only-show-errors - "$PREFIX/instance.json"
 mkdir -p "$(dirname "$CONF")/runs"; echo "$IID" > "$(dirname "$CONF")/runs/$RUN_ID"
 say "instance $IID started: $TYPE ($MKT)"
-echo "RUN_ID=$RUN_ID"                                    # read by .github/workflows/carhybrid_aws.yml
+echo "RUN_ID=$RUN_ID"                                    # read by .github/workflows/carhybrid_cloud.yml
 echo
 echo "  status:   bash carhybrid/aws/status.sh $RUN_ID"
 echo "  results:  bash carhybrid/aws/fetch.sh $RUN_ID        (into carhybrid/results/$BATCH/)"

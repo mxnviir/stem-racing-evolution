@@ -79,7 +79,7 @@ rule and why, and lists what the rewrite fixed.
   | Exit | Meaning |
   |---|---|
   | 0 | dispatch the batch on GitHub |
-  | 4 | the batch is a production-mesh grad stage: `carhybrid_aws.yml` launches it on EC2 when the AWS role is configured (`aws/README.md`), otherwise `aws/launch.sh <batch>` by hand |
+  | 4 | the batch is a production-mesh grad stage: `carhybrid_cloud.yml` launches it on EC2 when the AWS role is configured (`aws/README.md`), otherwise `aws/launch.sh <batch>` by hand |
   | 3 | the arm stopped |
   | 2 | refused; nothing saved |
 

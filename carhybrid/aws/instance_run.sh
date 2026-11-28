@@ -13,8 +13,12 @@
 set -uo pipefail
 W=${W:-/opt/ch}; R=$W/repo; M=$W/manifest.json
 VENV_DIR=${VENV:-$W/venv}                                  # the worker's later runs reuse this one
-PREFIX=s3://${BUCKET:?}/runs/${RUN_ID:?}
+# CLOUD aws | gcp | oci (carhybrid/cloud/README.md); STORE the bucket's URI (s3://, gs://, oci://)
+CLOUD=${CLOUD:-aws}
+STORE=${STORE:-s3://${BUCKET:?}}
+PREFIX=$STORE/runs/${RUN_ID:?}
 AWS=${AWS_CMD:-aws}
+. "$(dirname "$(readlink -f "$0")")/../cloud/store.sh"
 export PATH=$PATH:/snap/bin
 say() { echo "[instance $(date -u +%FT%TZ)] $*"; }
 status() {   # status.json: phase, current case, finished cases with their exit codes and gates
@@ -27,33 +31,49 @@ s.update({"phase": phase, "current": case or None, "updated": time.strftime("%Y-
 json.dump(s, open(p, "w"), indent=1)
 PY
 }
-push_status() { $AWS s3 cp --only-show-errors "$W/instance.log" "$PREFIX/instance.log" 2>/dev/null
-                $AWS s3 cp --only-show-errors "$W/status.json" "$PREFIX/status.json" 2>/dev/null
-                [ -f "$W/current_job.log" ] && $AWS s3 cp --only-show-errors "$W/current_job.log" "$PREFIX/current_job.log" 2>/dev/null; true; }
+push_status() { store_cp "$W/instance.log" "$PREFIX/instance.log" 2>/dev/null
+                store_cp "$W/status.json" "$PREFIX/status.json" 2>/dev/null
+                [ -f "$W/current_job.log" ] && store_cp "$W/current_job.log" "$PREFIX/current_job.log" 2>/dev/null; true; }
+instance_id() {   # this machine's id on its cloud (heartbeat, self-termination)
+  local tok
+  case "$CLOUD" in
+    gcp) curl -s -m 5 -H "Metadata-Flavor: Google" http://metadata.google.internal/computeMetadata/v1/instance/name ;;
+    oci) curl -s -m 5 -H "Authorization: Bearer Oracle" http://169.254.169.254/opc/v2/instance/id ;;
+    *) tok=$(curl -s -m 5 -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300" 2>/dev/null)
+       curl -s -m 5 -H "X-aws-ec2-metadata-token: $tok" http://169.254.169.254/latest/meta-data/instance-id ;;
+  esac 2>/dev/null
+}
+self_terminate() {   # AWS: shutdown terminates (launch.sh's shutdown behaviour); GCP / OCI: the machine deletes itself
+  case "$CLOUD" in
+    gcp) local zone; zone=$(curl -s -m 5 -H "Metadata-Flavor: Google" http://metadata.google.internal/computeMetadata/v1/instance/zone | awk -F/ '{print $NF}')
+         gcloud compute instances delete "$(instance_id)" --zone "$zone" --quiet ;;
+    oci) oci compute instance terminate --instance-id "$(instance_id)" --force --auth instance_principal ;;
+  esac
+  sync; shutdown -h now
+}
 # ---------------------------------------------------------------- worker mode (WORKER=1, the default from launch.sh)
 # After its own batch the instance stays up and takes the next queued run (launch.sh puts a marker in
 # s3://$BUCKET/queue/ instead of starting an instance while a worker's heartbeat is fresh), reusing this machine's
 # setup (OpenFOAM, Python, the DAFoam image: ~25 min saved per run). Idle for WORKER_IDLE_MIN minutes -> power off.
 heartbeat() {
-  local tok iid
-  tok=$(curl -s -m 5 -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300" 2>/dev/null)
-  iid=$(curl -s -m 5 -H "X-aws-ec2-metadata-token: $tok" http://169.254.169.254/latest/meta-data/instance-id 2>/dev/null)
-  [[ "$iid" =~ ^i-[0-9a-f]+$ ]] || iid=unknown
+  local iid
+  iid=$(instance_id)
+  [[ "$iid" =~ ^(i-[0-9a-f]+|ocid1\..*|[a-z][-a-z0-9]{0,62})$ ]] || iid=unknown
   printf '{"instance_id": "%s", "state": "%s", "run": "%s", "updated_epoch": %s}\n' "${iid:-unknown}" "$1" "${2:-}" "$(date +%s)" \
-    | $AWS s3 cp --only-show-errors - "s3://$BUCKET/worker.json" 2>/dev/null || true
+    | store_cp - "$STORE/worker.json" 2>/dev/null || true
 }
 worker_loop() {
   local idle=0 Q W2
   while :; do
     heartbeat idle
-    Q=$($AWS s3 ls "s3://$BUCKET/queue/" 2>/dev/null | awk '{print $4}' | sort | head -1)
-    if [ -n "$Q" ] && $AWS s3 rm --only-show-errors "s3://$BUCKET/queue/$Q"; then
+    Q=$(store_ls "$STORE/queue/" | sort | head -1)
+    if [ -n "$Q" ] && store_rm "$STORE/queue/$Q"; then
       say "worker: run $Q"
       W2=/opt/ch/runs/$Q; rm -rf "$W2"; mkdir -p "$W2"
-      if $AWS s3 cp --only-show-errors "s3://$BUCKET/runs/$Q/code.tgz" "$W2/" && \
-         $AWS s3 cp --only-show-errors "s3://$BUCKET/runs/$Q/manifest.json" "$W2/" && tar -xzf "$W2/code.tgz" -C "$W2"; then
+      if store_cp "$STORE/runs/$Q/code.tgz" "$W2/code.tgz" && \
+         store_cp "$STORE/runs/$Q/manifest.json" "$W2/manifest.json" && tar -xzf "$W2/code.tgz" -C "$W2"; then
         heartbeat busy "$Q"
-        ( export W=$W2 RUN_ID=$Q SKIP_SETUP=1 NO_POWEROFF=1 WORKER=0 VENV=$VENV_DIR
+        ( export W=$W2 RUN_ID=$Q SKIP_SETUP=1 NO_POWEROFF=1 WORKER=0 VENV=$VENV_DIR CLOUD STORE
           bash "$W2/repo/carhybrid/aws/instance_run.sh" ) > "$W2/instance.log" 2>&1
         say "worker: run $Q ended"
       else
@@ -69,12 +89,12 @@ worker_loop() {
 }
 finish() {
   status "${1:-done}"; say "end: ${1:-done}"; push_status
-  echo "${1:-done}" | $AWS s3 cp --only-show-errors - "$PREFIX/DONE"
+  echo "${1:-done}" | store_cp - "$PREFIX/DONE"
   case "${1:-done}" in failed:*) ;; *) [ "${WORKER:-0}" = 1 ] && worker_loop;; esac   # a broken machine takes no more work
-  [ "${NO_POWEROFF:-0}" = 1 ] || { sync; shutdown -h now; }
+  [ "${NO_POWEROFF:-0}" = 1 ] || self_terminate
   exit 0
 }
-$AWS s3 cp --only-show-errors "$PREFIX/status.json" "$W/status.json" > /dev/null 2>&1 || true   # a resumed run keeps its record
+store_cp "$PREFIX/status.json" "$W/status.json" > /dev/null 2>&1 || true   # a resumed run keeps its record
 status setup
 ( while :; do sleep 60; push_status; done ) & PUSHER=$!
 trap 'kill $PUSHER 2>/dev/null' EXIT
@@ -147,7 +167,7 @@ for E in "$W"/cases/*.env; do
   ( . "$E"; echo "$NAME" ) > "$W/current_name"; NAME=$(cat "$W/current_name")
   status running "$NAME"; say "case $NAME: start"; push_status
   # resume (launch.sh RESUME=<run_id>): a case already finished in this run's S3 folder is not run again
-  if $AWS s3 ls "$PREFIX/out/$NAME/fine_adjoint.json" > /dev/null 2>&1; then say "case $NAME: already in S3, skipped"; continue; fi
+  if store_exists "$PREFIX/out/$NAME/fine_adjoint.json"; then say "case $NAME: already in storage, skipped"; continue; fi
   ( . "$E"; NP=${NP:-$PHYS}; SCORE_NP=${SCORE_NP:-$PHYS}
     export NP SCORE_NP CAR=$W/car_$NAME RUNNER_TEMP=$W/tmp ADJ=adj EVO=. OUT=out/$NAME
     rm -rf "$CAR"
@@ -162,8 +182,7 @@ for E in "$W"/cases/*.env; do
   RC=$?
   mkdir -p "out/$NAME"; cp "$W/current_job.log" "out/$NAME/job.log"; rm -f "$W/current_job.log"
   # the results as the workflow's collect step keeps them (json, logs, npz up to 90 MB, renders), then to S3
-  $AWS s3 sync --only-show-errors "out/$NAME" "$PREFIX/out/$NAME" --exclude "*" --include "*.json" --include "*.log" \
-      --include "*.out" --include "*.md" --include "*.png" --include "*.npz"
+  store_sync_results "out/$NAME" "$PREFIX/out/$NAME"
   GATES=$(python3 - "out/$NAME/fine_adjoint.json" <<'PY'
 import json, sys
 try: f = json.load(open(sys.argv[1]))

@@ -161,7 +161,7 @@ hosted runners.
      (default 3).
 
    None of them is a secret.
-3. That is all. When `loop.py advance` exits 4, the collect step of `carhybrid.yml` dispatches `carhybrid_aws.yml`
+3. That is all. When `loop.py advance` exits 4, the collect step of `carhybrid.yml` dispatches `carhybrid_cloud.yml`
    (`action=launch`). That workflow then:
    - runs `launch.sh` and records the run in `carhybrid/aws/pending/`;
    - polls S3 every 5 minutes;
@@ -180,7 +180,7 @@ hosted runners.
 - The instance role needs `s3:DeleteObject` on the bucket to claim a queued run: `aws_setup.sh` grants it. Re-run it
   once if your setup predates this.
 
-Without the variables, `carhybrid_aws.yml` prints a warning and the stage waits for you:
+Without the variables, `carhybrid_cloud.yml` prints a warning and the stage waits for you:
 `bash carhybrid/aws/launch.sh <batch>`, then `fetch.sh`, then `loop.py advance` as in section 3.
 
 ## 6. Which instance (prices checked 2026-11-28)

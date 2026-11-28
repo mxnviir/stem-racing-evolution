@@ -5,7 +5,7 @@ trusted before G3 passes.
     python carhybrid/org_gates.py prepare [--per-kind 3] [--seed 20261128]
         writes 3 organic seeds per representation (streamline, blobs, cppn) to carhybrid/evolve/org/genomes/ and two
         batches into carhybrid/evolve/batches/: org_adj (AWS: production fine_adjoint of each seed, frame 0) and
-        org_noise (GitHub: each seed scored on frames 0-3). Launch: aws/launch.sh org_adj (or carhybrid_aws.yml) and
+        org_noise (GitHub: each seed scored on frames 0-3). Launch: aws/launch.sh org_adj (or carhybrid_cloud.yml) and
         the carhybrid workflow with batch org_noise.
     python carhybrid/org_gates.py steps <org_adj results dir> [--h-mm 0.5]
         for every seed whose gradient passed its gates: cars at -h and +h along the metric direction and at h along

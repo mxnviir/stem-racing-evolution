@@ -28,7 +28,7 @@ Legend:
 | O6 | Wings: NACA 0015 and 0° AoA are the only limits beyond the regulations | `rear_wing_engine.T_C` |
 | O7 | Track and chamber height stay fixed | unchanged |
 | O8 | The halo–canister loft may be optimised; no internal voids; it must fit the rest of the car | `halo_seat.LOFT_JOIN_MM`, `genome._project_levelset` |
-| O9 | Compute on GitHub Actions now; everything ready for AWS | `carhybrid_aws.yml`, aws/README §5 |
+| O9 | Compute on GitHub Actions now; everything ready for AWS | `carhybrid_cloud.yml`, aws/README §5 |
 | O10 | The owner's audit of bo.py and loop.py: implement what is legitimate | BO.md table, LOOP.md |
 
 ## 2. The adjoint loop (`carhybrid/loop.py`, LOOP.md)
@@ -142,6 +142,15 @@ make the search itself able to find, keep and re-judge such combinations:
 | X7 result (a) | `tests/test_interaction.py`, 20 seeds, 400 evaluations each: the tunnelled car with the outboard wing found by the staged search 0 %, by the joint search without the mechanisms 0 %, by the joint search with them 100 %. Ablation: without motifs 0 %, without niches 0 %, motifs alone 0 %, without re-tuning 100 % | Motifs and niches are each necessary; re-tuning was not needed here (mutating a niche's elite already moves the wing). Kept (X5) because on real cars a layout change is rarer than here; the bake-off logs its improvement rate per operator (`op`). Caveat: the toy's motif matches its tunnel exactly, which flatters it; the real motifs only approximate the structures that matter |
 | X8 | OPEN: motif probability (0.15 per child) and the channel bins (0, 1.5, 4 mm) | First guesses; the archive's coverage and the operator's improvement rate in bake-off R decide |
 
+## 6c. Compute clouds
+
+| # | Choice | Reason |
+|---|---|---|
+| C1 | CHOSEN: one machine-side runner and one storage interface for AWS, Google Cloud and Oracle; only the start of a machine and the sign-in differ per cloud (carhybrid/cloud/README.md) | One runner means a fix or a new case type reaches all three; results land in the same layout whichever cloud ran them |
+| C2 | CHOSEN: the cloud for the automation is a repository variable (`CARHYBRID_CLOUD`), one at a time | A run is waited for and resumed on the cloud that started it; mixing clouds per stage adds failure modes for no gain |
+| C3 | CHOSEN: per cloud, the machine may only use its bucket and end itself; no inbound network | The same least-privilege shape as the AWS setup that was reviewed |
+| C4 | OPEN: which cloud | Price, spot availability of ≥ 450 GB machines and the owner's accounts decide; the gates G1–G2 (`aws_smoke`, `aws_scaling`, `f0`) run unchanged on any of them |
+
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
 
 - ~~The halo joint~~: fixed (V5).
@@ -153,6 +162,9 @@ make the search itself able to find, keep and re-judge such combinations:
   - two arms shared one state file; L17.
   - `constraints.surface_maps` built its "exact linear" Jacobian through a clamp.
   - BO: the five issues in BO.md's table.
+- **Front wheel-support stress** (`P4.load_front_bearing_sag` / `P4.load_front_arm_stress`) fails on two different cars
+  (L01 with vend1's wing; the level-set version of the team body). The support engine sizes the support for the
+  body it lands on. If evolved bodies hit it often, the engine's sizing search needs widening (a builder change).
 - **Surfaces seeds and legality.** The first projected streamline seed (built before the joint fix) was illegal: its
   rear wing's supports found no landing (`rw_supported`, `attached_rwing`). How often evolved bodies leave the wing
   nowhere to land is to be measured; if often, the wing engine needs a landing search over the body as it is.

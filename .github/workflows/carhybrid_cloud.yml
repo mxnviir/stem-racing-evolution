@@ -1,0 +1,171 @@
+name: carhybrid-cloud
+run-name: "carhybrid cloud (${{ vars.CARHYBRID_CLOUD || 'aws' }}): ${{ github.event.inputs.action }} ${{ github.event.inputs.batch }}${{ github.event.inputs.run_id }}"
+
+# Production-mesh DAFoam batches on a cloud machine, without your computer (carhybrid/cloud/README.md):
+#   action=launch batch=<b>   the cloud's launch.sh (spot / preemptible; a running worker takes it from the queue), then
+#                             becomes the waiter for that run
+#   action=wait run_id=<r>    polls the bucket until the run is DONE; relaunches it (RESUME) when the machine is gone
+#                             without DONE (a spot interruption); then fetches the results, commits them, runs the
+#                             driver's advance and dispatches what it wrote (carhybrid/dispatch.sh). A waiter that
+#                             reaches 5 h 30 min dispatches a fresh waiter (a job may run at most 6 h).
+# Which cloud: the repository variable CARHYBRID_CLOUD = aws (default) | gcp | oci. Sign-in, per cloud:
+#   aws  GitHub's OIDC token + the role aws_setup.sh made (vars CARHYBRID_AWS_ROLE / _REGION / _BUCKET / _SG / _SUBNET)
+#   gcp  Workload Identity Federation (vars CARHYBRID_GCP_WIF / _LAUNCHER / _PROJECT / _BUCKET / _SA / _ZONES)
+#   oci  an API key (secrets OCI_CLI_USER / _TENANCY / _FINGERPRINT / _KEY_CONTENT / _REGION; vars CARHYBRID_OCI_*)
+# None of the variables is a secret; no AWS or GCP key is stored in GitHub.
+on:
+  push:                     # only so that GitHub registers this workflow on the branch; the job runs on dispatch only
+    paths: [".github/workflows/carhybrid_cloud.yml"]
+  workflow_dispatch:
+    inputs:
+      action: { description: "launch | wait", required: true, default: launch }
+      batch: { description: "batch (action=launch)", required: false }
+      run_id: { description: "run id (action=wait)", required: false }
+      resumes: { description: "relaunches already made for this run", required: false, default: "0" }
+
+permissions: { contents: write, actions: write, id-token: write }
+
+env:
+  CLOUD: ${{ vars.CARHYBRID_CLOUD || 'aws' }}
+  PY_DEPS: scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma highspy
+
+jobs:
+  cloud:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: cloud configured?
+        id: cfg
+        run: |
+          case "$CLOUD" in
+            aws) OK=$([ -n "${{ vars.CARHYBRID_AWS_ROLE }}" ] && [ -n "${{ vars.CARHYBRID_AWS_BUCKET }}" ] && echo 1 || echo 0) ;;
+            gcp) OK=$([ -n "${{ vars.CARHYBRID_GCP_WIF }}" ] && [ -n "${{ vars.CARHYBRID_GCP_BUCKET }}" ] && echo 1 || echo 0) ;;
+            oci) OK=$([ -n "${{ vars.CARHYBRID_OCI_BUCKET }}" ] && [ -n "${{ secrets.OCI_CLI_USER }}" ] && echo 1 || echo 0) ;;
+            *) OK=0 ;;
+          esac
+          [ "$OK" = 1 ] || echo "::warning::$CLOUD is not configured (carhybrid/cloud/README.md): launch ${{ github.event.inputs.batch }} by hand"
+          echo "ok=$OK" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ok == '1'
+        with: { ref: "${{ github.ref_name }}", fetch-depth: 0 }
+      # ---- sign-in
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.cfg.outputs.ok == '1' && env.CLOUD == 'aws'
+        with: { role-to-assume: "${{ vars.CARHYBRID_AWS_ROLE }}", aws-region: "${{ vars.CARHYBRID_AWS_REGION }}", role-duration-seconds: 3600 }
+      - uses: google-github-actions/auth@v2
+        if: steps.cfg.outputs.ok == '1' && env.CLOUD == 'gcp'
+        with: { workload_identity_provider: "${{ vars.CARHYBRID_GCP_WIF }}", service_account: "${{ vars.CARHYBRID_GCP_LAUNCHER }}" }
+      - uses: google-github-actions/setup-gcloud@v2
+        if: steps.cfg.outputs.ok == '1' && env.CLOUD == 'gcp'
+      - name: OCI CLI
+        if: steps.cfg.outputs.ok == '1' && env.CLOUD == 'oci'
+        env:
+          K: ${{ secrets.OCI_CLI_KEY_CONTENT }}
+        run: |
+          pip install -q oci-cli
+          mkdir -p ~/.oci && printf '%s\n' "$K" > ~/.oci/key.pem && chmod 600 ~/.oci/key.pem
+          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=%s\n' "${{ secrets.OCI_CLI_USER }}" \
+            "${{ secrets.OCI_CLI_FINGERPRINT }}" "${{ secrets.OCI_CLI_TENANCY }}" "${{ secrets.OCI_CLI_REGION }}" ~/.oci/key.pem > ~/.oci/config
+          chmod 600 ~/.oci/config
+      - name: config for the cloud scripts
+        if: steps.cfg.outputs.ok == '1'
+        run: |
+          mkdir -p ~/.config/carhybrid
+          case "$CLOUD" in
+            aws) printf 'REGION=%s\nBUCKET=%s\nPROFILE_NAME=carhybrid-dafoam\nSG_ID=%s\nSUBNET_ID=%s\nKEY_NAME=\n' "${{ vars.CARHYBRID_AWS_REGION }}" \
+                   "${{ vars.CARHYBRID_AWS_BUCKET }}" "${{ vars.CARHYBRID_AWS_SG }}" "${{ vars.CARHYBRID_AWS_SUBNET }}" > ~/.config/carhybrid/aws.env ;;
+            gcp) printf 'PROJECT=%s\nBUCKET=%s\nSA_EMAIL=%s\nNETWORK=carhybrid\nZONES=%s\n' "${{ vars.CARHYBRID_GCP_PROJECT }}" \
+                   "${{ vars.CARHYBRID_GCP_BUCKET }}" "${{ vars.CARHYBRID_GCP_SA }}" "${{ vars.CARHYBRID_GCP_ZONES || 'us-central1-a,us-central1-b,us-central1-c,us-central1-f' }}" > ~/.config/carhybrid/gcp.env ;;
+            oci) printf 'COMPARTMENT_ID=%s\nSUBNET_ID=%s\nADS=%s\nBUCKET=%s\nOCI_NS=%s\n' "${{ vars.CARHYBRID_OCI_COMPARTMENT }}" \
+                   "${{ vars.CARHYBRID_OCI_SUBNET }}" "${{ vars.CARHYBRID_OCI_ADS }}" "${{ vars.CARHYBRID_OCI_BUCKET }}" "${{ vars.CARHYBRID_OCI_NS }}" > ~/.config/carhybrid/oci.env ;;
+          esac
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: launch
+        id: launch
+        if: steps.cfg.outputs.ok == '1' && github.event.inputs.action == 'launch'
+        env: { TYPE: "${{ vars.CARHYBRID_MACHINE_TYPES }}" }
+        run: |
+          [ -n "$TYPE" ] || unset TYPE
+          case "${{ github.event.inputs.batch }}" in evo_*) export STOP_ON_FAIL=0;; esac   # one failed gradient costs one elite its step
+          case "$CLOUD" in aws) L=carhybrid/aws/launch.sh;; *) L=carhybrid/cloud/$CLOUD/launch.sh;; esac
+          bash $L "${{ github.event.inputs.batch }}" | tee /tmp/launch.out
+          RID=$(sed -n 's/^RUN_ID=//p' /tmp/launch.out | tail -1)
+          [ -n "$RID" ] || { echo "the launcher printed no RUN_ID"; exit 1; }
+          echo "run_id=$RID" >> "$GITHUB_OUTPUT"
+          mkdir -p carhybrid/aws/pending
+          python3 -c "import json,sys; json.dump({'run_id': sys.argv[1], 'batch': sys.argv[2], 'cloud': sys.argv[3]}, open(f'carhybrid/aws/pending/{sys.argv[1]}.json', 'w'))" "$RID" "${{ github.event.inputs.batch }}" "$CLOUD"
+          git add carhybrid/aws/pending && git commit -qm "carhybrid $CLOUD: launched ${{ github.event.inputs.batch }} (run $RID)" || true
+          for i in 1 2 3 4 5; do git pull -q --rebase origin ${{ github.ref_name }} && git push -q origin HEAD:${{ github.ref_name }} && break; sleep $((i*10)); done
+
+      - name: wait for the run, relaunch after an interruption
+        id: wait
+        if: steps.cfg.outputs.ok == '1'
+        env: { RID: "${{ steps.launch.outputs.run_id || github.event.inputs.run_id }}", MAXR: "${{ vars.CARHYBRID_MAX_RESUMES || 3 }}" }
+        run: |
+          . ~/.config/carhybrid/$CLOUD.env
+          case "$CLOUD" in aws) STORE=s3://$BUCKET;; gcp) STORE=gs://$BUCKET;; oci) STORE=oci://$BUCKET; export OCI_NS;; esac
+          . carhybrid/cloud/store.sh
+          P=$STORE/runs/$RID
+          state() {   # the run's machine: running / gone / unknown
+            local info iid z s
+            info=$(store_cp "$P/instance.json" - 2>/dev/null)
+            iid=$(python3 -c "import json,sys; print(json.loads(sys.argv[1])['instance_id'])" "$info" 2>/dev/null)
+            [ -n "$iid" ] || { echo unknown; return; }
+            case "$CLOUD" in
+              aws) s=$(aws ec2 describe-instances --instance-ids "$iid" --query 'Reservations[0].Instances[0].State.Name' --output text 2>/dev/null) ;;
+              gcp) z=$(python3 -c "import json,sys; print(json.loads(sys.argv[1]).get('zone',''))" "$info")
+                   s=$(gcloud compute instances describe "$iid" --zone "$z" --project "$PROJECT" --format='value(status)' 2>/dev/null || echo gone) ;;
+              oci) s=$(oci compute instance get --instance-id "$iid" --query 'data."lifecycle-state"' --raw-output 2>/dev/null || echo gone) ;;
+            esac
+            case "$s" in terminated|shutting-down|TERMINATED|TERMINATING|STOPPING|STOPPED|gone|"") echo gone;; *) echo running;; esac
+          }
+          RES=${{ github.event.inputs.resumes || 0 }}; T0=$(date +%s)
+          while :; do
+            if store_exists "$P/DONE"; then echo "state=done" >> "$GITHUB_OUTPUT"; break; fi
+            ST=$(state); echo "$(date -u +%T) run $RID: $ST"
+            if [ "$ST" = gone ]; then
+              sleep 60; store_exists "$P/DONE" && { echo "state=done" >> "$GITHUB_OUTPUT"; break; }
+              if [ "$RES" -ge "$MAXR" ]; then echo "::error::run $RID ended without DONE $RES times: giving up"; echo "state=lost" >> "$GITHUB_OUTPUT"; break; fi
+              RES=$((RES + 1)); echo "machine gone without DONE (an interruption?): RESUME $RES"
+              BATCH=$(store_cp "$P/manifest.json" - | python3 -c "import json,sys; print(json.load(sys.stdin)['batch'])")
+              case "$CLOUD" in aws) L=carhybrid/aws/launch.sh;; *) L=carhybrid/cloud/$CLOUD/launch.sh;; esac
+              RESUME=$RID bash $L "$BATCH" || echo "relaunch failed; trying again next round"
+            fi
+            if [ $(( $(date +%s) - T0 )) -gt 19800 ]; then echo "state=again" >> "$GITHUB_OUTPUT"; echo "resumes=$RES" >> "$GITHUB_OUTPUT"; break; fi
+            sleep 300
+          done
+
+      - name: a fresh waiter (this job's 6 h limit)
+        if: steps.wait.outputs.state == 'again'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh workflow run carhybrid_cloud.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} \
+            -f action=wait -f run_id="${{ steps.launch.outputs.run_id || github.event.inputs.run_id }}" -f resumes="${{ steps.wait.outputs.resumes }}"
+
+      - uses: actions/setup-python@v5
+        if: steps.wait.outputs.state == 'done'
+        with: { python-version: "3.11" }
+      - name: fetch, commit, advance, dispatch
+        if: steps.wait.outputs.state == 'done'
+        env: { GH_TOKEN: "${{ github.token }}", RID: "${{ steps.launch.outputs.run_id || github.event.inputs.run_id }}" }
+        run: |
+          git pull -q --rebase origin ${{ github.ref_name }}
+          case "$CLOUD" in aws) bash carhybrid/aws/fetch.sh "$RID" | tail -20;; *) bash carhybrid/cloud/fetch.sh "$CLOUD" "$RID" | tail -20;; esac
+          BATCH=$(python3 -c "import json; print(json.load(open('carhybrid/aws/pending/$RID.json'))['batch'])" 2>/dev/null || ls -t carhybrid/results | head -1)
+          git rm -q --cached "carhybrid/aws/pending/$RID.json" 2>/dev/null; rm -f "carhybrid/aws/pending/$RID.json"
+          git add carhybrid/results carhybrid/aws && git commit -qm "carhybrid $BATCH: results ($CLOUD run $RID)" || true
+          case "$BATCH" in
+            loop*|evo_*)
+              (for i in 1 2 3; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
+              sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 > /dev/null
+              pip install -q $PY_DEPS
+              case "$BATCH" in evo_*) DRV=carhybrid/evolve.py;; *) DRV=carhybrid/loop.py;; esac
+              set +e; python $DRV advance "carhybrid/results/$BATCH" "$CLOUD-$RID" | tee /tmp/advance.out; RC=${PIPESTATUS[0]}; set -e
+              REF=${{ github.ref_name }} bash carhybrid/dispatch.sh $DRV $RC /tmp/advance.out "$BATCH ($CLOUD run $RID)"
+              ;;
+            *)
+              for i in 1 2 3 4 5; do git pull -q --rebase origin ${{ github.ref_name }} && git push -q origin HEAD:${{ github.ref_name }} && break; sleep $((i*10)); done
+              ;;
+          esac
