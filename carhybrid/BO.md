@@ -3,6 +3,48 @@
 What it is (rewritten 2026-11-28 after the owner's audit; the earlier text described the evolution builder's own
 `simscale_layout.Campaign.ask`, which `bo.py` no longer calls): `bo.py` drives the batches, `bo_model.py` is the model.
 
+## How it works, structurally (checked against the code, 2026-11-28)
+
+1. **What it chooses.** The 12 layout numbers, each in [0, 1]:
+
+   | Group | Numbers |
+   |---|---|
+   | Car | W (wheelbase), rear (tail), halo_rear |
+   | Front wing | fw_z, fw_pieces (a switch), fw_te_gap, fw_tip_y, fw_root_y |
+   | Rear wing | rw_chord, rw_half_span, rw_x_le, rw_lift |
+
+   Nothing else. Each car it asks for is built with:
+   - the team car's seed body, stretched to that layout, with u = 0;
+   - the 22 shape numbers (rear-wing shape, struts, supports) at their defaults;
+   - the 134 fixed numbers fixed.
+2. **What one data point is.** One build plus ONE CFD run of that exact car, on frame k = car number mod 4. It gives
+   whole-car drag and lift, and the build gives its exact mass. It is **not** the best car with that layout: the body
+   is not optimised for the layout. Every car asked for is a data point, including bad and failed ones (failures train
+   the usable-car model).
+3. **How it learns.** Regression on all the data:
+   - Gaussian processes for drag, lift and mass without lead (genes → each);
+   - the probability that a layout builds and scores;
+   - the race model's leftover layout effect.
+
+   Each GP gives a prediction and its uncertainty anywhere in the 12-number space. Race time is not modelled
+   directly: it is computed from the predictions through the race model, with the lead/mass kink applied exactly.
+4. **How it picks the next cars.**
+   - The first 16 are a Sobol set: space-filling, no model.
+   - Then, per batch of 8:
+     - every legal (W, rear, halo_rear) on the 1 mm grid (66,934 of them) × 3 random draws of the other 9 numbers,
+       plus neighbourhoods of the 5 best cars, is scored by **expected improvement**: how much each candidate is
+       expected to beat the best car so far, counting its uncertainty;
+     - the best 8 are refined by a local search;
+     - they are kept at least 0.15 apart.
+
+   Expected improvement trades exploiting (low predicted time) against exploring (high uncertainty) automatically.
+   After 48 cars the best 3 and two references are re-scored on 4 frames.
+5. **What that means.**
+   - It finds the best LAYOUT FOR A FIXED (stretched team) BODY. A layout that only wins with a body made for it is
+     invisible to it.
+   - With the body now free (evolution) and the builder changed since bo_1 and bo_2 (NACA lock, free loft), its
+     place in the method is an open decision: DECISIONS B8.
+
 ## The audit and what changed
 
 | # | Finding (owner, 2026-11-28) | Verdict | Fix |
