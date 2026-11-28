@@ -11,7 +11,7 @@ run-name: "Whole-car hybrid: ${{ github.event.inputs.batch || 'request file' }}"
 # runs the same script. Batches named loop*: collect runs carhybrid/loop.py advance and dispatches the batch it writes.
 on:
   push:
-    branches: [claude/wizardly-brahmagupta-1edalc]
+    branches: [claude/wizardly-brahmagupta-1edalc, claude/focused-turing-sk9uhe]
     paths: ["carhybrid/request.json"]
   workflow_dispatch:
     inputs:
@@ -47,6 +47,11 @@ jobs:
           import json, os, subprocess
           r = json.load(open("carhybrid/request.json"))
           b = os.environ.get("I_BATCH") or r["launch"]
+          # carhybrid/loop.py writes each stage's cases to carhybrid/loop/batches/<batch>.json (one file per batch, so
+          # two arms never edit the same file); request.json holds every other batch
+          lb = f"carhybrid/loop/batches/{b}.json"
+          if b not in r["batches"] and os.path.exists(lb):
+              r["batches"][b] = json.load(open(lb))
           # a push launches only when it changed "launch": any other edit of request.json (adding a batch) must not
           # re-run the current launch batch (commit 9b41a11 re-launched all of P1 that way)
           skip = False
@@ -135,7 +140,7 @@ jobs:
         run: |
           source /usr/lib/openfoam/openfoam2412/etc/bashrc || true
           export GATE_DOMAIN_JSON='${{ needs.init.outputs.domain }}'
-          python3 -c "import json; print(json.dumps({'name': '${{ matrix.case.name }}', 'design': 'folder:/tmp/car/cfd', 'k': ${{ matrix.case.k || 0 }}, 'bg_div': ${{ needs.init.outputs.bgdiv }}}))" > /tmp/case.json
+          python3 -c "import json; print(json.dumps({'name': '${{ matrix.case.name }}', 'design': 'folder:/tmp/car/cfd', 'k': ${{ matrix.case.k || 0 }}, 'bg_div': ${{ matrix.case.bg_div || needs.init.outputs.bgdiv }}}))" > /tmp/case.json
           python -W ignore audit/run_case.py adj /tmp/case.json out/${{ matrix.case.name }} | tail -1
           echo "=== result"; cat out/${{ matrix.case.name }}/result.json | head -c 1500
           echo "=== prodcheck tail"; tail -c 3000 out/${{ matrix.case.name }}/prodcheck.log || true
@@ -237,23 +242,31 @@ jobs:
           R=carhybrid/results/${{ needs.init.outputs.batch }}
           set +e
           case "${{ needs.init.outputs.batch }}" in bo_*) DRV=carhybrid/bo.py;; *) DRV=carhybrid/loop.py;; esac
-          python $DRV advance $R ${{ github.run_id }} --evo evo
-          RC=$?
+          python $DRV advance $R ${{ github.run_id }} --evo evo | tee /tmp/advance.out
+          RC=${PIPESTATUS[0]}
           set -e
-          # 0 = next stage written (dispatch request.json's launch); 3 = the loop stopped (nothing to dispatch);
-          # anything else (2 = refused / error) fails this job
-          if [ $RC -eq 3 ]; then echo "$DRV: stopped, no further batch"; STOPPED=1; elif [ $RC -ne 0 ]; then echo "$DRV advance FAILED (exit $RC)"; exit 1; fi
+          # 0 = next stage written (dispatch it here); 4 = the next stage is a production-mesh grad stage (AWS);
+          # 3 = the loop stopped; anything else (2 = refused / error) fails this job
+          if [ $RC -eq 3 ]; then echo "$DRV: stopped, no further batch"; STOPPED=1; elif [ $RC -ne 0 ] && [ $RC -ne 4 ]; then echo "$DRV advance FAILED (exit $RC)"; exit 1; fi
           if [ -n "${STOPPED:-}" ]; then
             git add carhybrid; git commit -m "carhybrid loop: stopped after ${{ needs.init.outputs.batch }} (run ${{ github.run_id }})" || true
             for i in 1 2 3 4 5; do git pull --rebase origin ${{ github.ref_name }} && git push origin HEAD:${{ github.ref_name }} && break; sleep $((i*10)); done
             exit 0
           fi
-          NEXT=$(python3 -c "import json; print(json.load(open('carhybrid/request.json'))['launch'])")
-          python3 -c "import json, sys; r = json.load(open('carhybrid/request.json')); sys.exit(0 if sys.argv[1] in r['batches'] else 1)" "$NEXT" \
-            || { echo "loop.py wrote launch=$NEXT but no such batch"; exit 1; }
+          NEXT=$(sed -n 's/^NEXT_BATCH=//p' /tmp/advance.out | tail -1)
+          [ -n "$NEXT" ] || NEXT=$(python3 -c "import json; print(json.load(open('carhybrid/request.json'))['launch'])")   # bo.py writes launch
+          python3 -c "import json, os, sys; r = json.load(open('carhybrid/request.json')); sys.exit(0 if sys.argv[1] in r['batches'] or os.path.exists(f'carhybrid/loop/batches/{sys.argv[1]}.json') else 1)" "$NEXT" \
+            || { echo "$DRV wrote next batch $NEXT but no such batch"; exit 1; }
           git add carhybrid
           git commit -m "carhybrid loop: advance after ${{ needs.init.outputs.batch }} (run ${{ github.run_id }}), next $NEXT" || true
           for i in 1 2 3 4 5; do git pull --rebase origin ${{ github.ref_name }} && git push origin HEAD:${{ github.ref_name }} && PUSHED=1 && break; sleep $((i*10)); done
           [ "${PUSHED:-}" = 1 ] || { echo "push failed: not dispatching $NEXT"; exit 1; }
+          if [ $RC -eq 4 ]; then
+            # a production-mesh grad stage: carhybrid_aws.yml launches it on EC2 when the AWS role is configured
+            # (repository variables CARHYBRID_AWS_*, carhybrid/aws/README.md section 5); otherwise it waits for a manual launch
+            gh workflow run carhybrid_aws.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} -f batch="$NEXT" -f action=launch \
+              && echo "AWS launch requested for $NEXT" || echo "::warning::$NEXT needs AWS: bash carhybrid/aws/launch.sh $NEXT"
+            exit 0
+          fi
           gh workflow run carhybrid.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} -f batch="$NEXT"
           echo "dispatched batch $NEXT"

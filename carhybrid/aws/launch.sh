@@ -55,6 +55,10 @@ python3 - "$BATCH" "$RUN_ID" "$WORKD/manifest.json" "$EVO_SHA" "$ADJ_SHA" "$(git
 import json, sys
 batch, run_id, out, evo, adj, head, deps, stop = sys.argv[1:9]
 R = json.load(open("carhybrid/request.json"))
+import os
+lb = f"carhybrid/loop/batches/{batch}.json"           # carhybrid/loop.py writes its stages there
+if batch not in R["batches"] and os.path.exists(lb):
+    R["batches"][batch] = json.load(open(lb))
 if batch not in R["batches"]:
     sys.exit(f"batch {batch!r} is not in carhybrid/request.json (have: {', '.join(R['batches'])})")
 cases = R["batches"][batch]
@@ -161,6 +165,7 @@ echo "{\"run_id\": \"$RUN_ID\", \"instance_id\": \"$IID\", \"type\": \"$TYPE\", 
   | aws s3 cp --only-show-errors - "$PREFIX/instance.json"
 mkdir -p "$(dirname "$CONF")/runs"; echo "$IID" > "$(dirname "$CONF")/runs/$RUN_ID"
 say "instance $IID started: $TYPE ($MKT)"
+echo "RUN_ID=$RUN_ID"                                    # read by .github/workflows/carhybrid_aws.yml
 echo
 echo "  status:   bash carhybrid/aws/status.sh $RUN_ID"
 echo "  results:  bash carhybrid/aws/fetch.sh $RUN_ID        (into carhybrid/results/$BATCH/)"

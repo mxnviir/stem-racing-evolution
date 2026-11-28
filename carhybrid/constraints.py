@@ -147,8 +147,15 @@ def surface_maps(seed, grid, amp, xs, ys, zs, frame):
     Xc, Yc = np.meshgrid(xs, ys, indexing="ij")
     Xs, Zs = np.meshgrid(xs, zs, indexing="ij")
 
+    # the side grid WITHOUT from_unit's clamp at 0 (side_grid_map): with it, a unit step of a number that moves a seed
+    # side point that is 0 (ahead of the nose tip, above the body) inwards is clipped and J is no longer the exact
+    # linear map this module assumes (the clamp is a constraint of its own: side grid >= 0, side_grid_map's rows)
+    S0, JS = side_grid_map(seed, (gu, gv, gw, gb), amp)
+    S_shape = seed.grids()[2].shape
+
     def at(u):
-        T, B, S = fr.from_unit(seed, u, amp, gu, gv, gw, gb).grids()
+        T, B, _ = fr.from_unit(seed, u, amp, gu, gv, gw, gb).grids()
+        S = (S0 + JS @ np.asarray(u, float)).reshape(S_shape)
         uu = (Xc - x_tip) / (x_rear - x_tip); vv = np.abs(Yc) / fr.Y_MAX_MM
         side = fr._interp(S, (Xs - x_tip) / (x_rear - x_tip), Zs / fr.Z_MAX_MM)
         return fr._interp(T, uu, vv).ravel(), fr._interp(B, uu, vv).ravel(), side.ravel()

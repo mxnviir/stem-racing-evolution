@@ -60,7 +60,7 @@ Galleries: `results/sweep3/GALLERY.png`, `results/sweep5/GALLERY.png`.
 | P0: team car, coarse DAFoam gradient | done | `P0.md` |
 | P1: does the gradient predict on the production mesh? | **both marks met**: race-time step −11.3 ms; drag step beats its opposite by 29.6 ± 2.8 mN whole car and both random steps; non-linear (slope 1.4) | `P1.md` |
 | Fine-mesh adjoint (DAFoam on the 2.1 M scoring mesh; lift; gates F0–F3) | built; plumbing-tested on GitHub at 129 k cells; **not yet run at 2.1 M** | `FINE_ADJOINT.md` |
-| AWS deployment (AWS CLI, spot, resume, results via S3) | built and tested locally (dry run, fake aws); **not yet launched**: needs your AWS setup | `aws/README.md` (instance choice and prices, section 5) |
+| AWS deployment (AWS CLI, spot, resume, results via S3) | built and tested locally (dry run, fake aws); **not yet launched**: needs your AWS setup | `aws/README.md` (instance choice and prices, section 6) |
 | Gradient map (`grad.py`: drag, lift, mass → race time; 45 or 720 numbers; frame averaging) | working; agrees with the other agent's map (cosine 1.0000). **Known defect, not yet fixed:** counts mask-held surface as moving (their exact test: top numbers 1.30–1.46×) | `grad.py` docstring |
 | Trust-region loop (`loop.py`, P2F) | built and tested (19 unit tests); not run | `FINE_ADJOINT.md` (loop, decisions) |
 | P3: Bayesian layout search on OpenFOAM (`bo.py`) | **running**: batch bo_1 (16 Sobol cars) on GitHub; the collect step proposes and dispatches each next batch automatically | `BO.md` |

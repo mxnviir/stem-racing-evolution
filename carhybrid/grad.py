@@ -4,7 +4,7 @@ decision 4; carhybrid/FINE_ADJOINT.md).
     python carhybrid/grad.py <evolution checkout> <car record json> <dafoam_sens.npz>[,<frame 2 npz>,...]
          <u json or "zero"> <out json>
          [--body <car folder with body_half.stl>] [--d20 <N>] [--l20 <N>] [--grid gu,gv,gw,gb] [--smooth <mm>]
-         [--method lin|fd] [--no-hold]
+         [--method lin|fd] [--no-hold] [--no-metric]
 
 car record: layout_car.build's record (genes, decoded layout incl. "freeform" = the stage-2 seed, mass).
 u: the free-form numbers on the grid --grid (default simscale_shape.COARSE = 5,2,3,4: 45 numbers = top 5x2 + bottom
@@ -23,6 +23,10 @@ Held surface (default on; --no-hold switches it off for comparison): DAFoam poin
 of a rule mask (carhybrid/constraints.masks_of: hard air and solid, build_rule_masks, fixed cuts; the region's faces)
 are made by the rule, not by the field, and carry no speed. Fixes the defect the other agent's test_link found (a
 top number's predicted change 1.30-1.46 x the rebuilt body; a third of it on the spine, chamber wall, halo pocket).
+Metric (default on; --no-metric skips it): M_jk = sum over the field's own surface (marching cubes, METRIC_MM cells,
+both halves) of V_j V_k dA, held surface excluded, saved as <out>_metric.npz (M, area_mm2). A step du moves the
+surface by sqrt(du' M du / area) mm RMS. carhybrid/loop.py takes its direction as -M^-1 g (the steepest descent per mm
+of surface motion, independent of how the numbers are scaled) and measures its trust radius in those mm.
 --method fd: the original finite difference of the whole field per number (one field call per number; kept as the
 reference the tests compare lin against).
 Drag: dD/du_j = 2 * sum_i (G_i . n_i) V_ij (half car -> whole car), over DAFoam's surface points on the body or
@@ -65,6 +69,7 @@ DS_MM = 0.01                       # surface-height step for dphi/ds (method lin
 RHO_FOAM_G_MM3 = 0.163e-3
 RHO_NOSE_G_MM3 = 1.04e-3           # printed ABS nose
 SURF = ("top", "bottom", "side")
+METRIC_MM = 1.5                    # marching-cubes cell of the surface the metric integrates over
 
 
 def evo_import(evo):
@@ -225,6 +230,68 @@ class FieldMap:
         return out
 
 
+    def speeds_block(self, Q, gn, js=None):
+        """V (len(Q) x len(js)): the normal speed (mm per unit u_j) of the surface at the points Q for each number j
+        (method lin's chain rule, the same terms speeds_dot sums). Held points (self.held) must already be removed."""
+        fr, ff = self.fr, self.ff
+        js = range(self.n) if js is None else js
+        C = []
+        for name in SURF:
+            g = np.asarray(getattr(ff, name), float)
+            fp = dataclasses.replace(ff, **{name: tuple(g + DS_MM)})
+            fm = dataclasses.replace(ff, **{name: tuple(g - DS_MM)})
+            C.append(-((self.phi(fp, Q) - self.phi(fm, Q)) / (2 * DS_MM)) / gn)
+        a = (Q[:, 0] - ff.x_tip_mm) / (ff.x_rear_mm - ff.x_tip_mm)
+        b = (np.abs(Q[:, 1]) / fr.Y_MAX_MM, np.abs(Q[:, 1]) / fr.Y_MAX_MM, Q[:, 2] / fr.Z_MAX_MM)
+        R = self.responses()
+        V = np.zeros((len(Q), len(js)))
+        for c, j in enumerate(js):
+            s, Rj = R[j]
+            L = C[s] != 0
+            if np.any(Rj) and np.any(L):
+                V[L, c] = C[s][L] * fr._interp(Rj, a[L], b[s][L])
+        return V
+
+    def surface(self, spacing_mm=METRIC_MM):
+        """Triangles of this field's own zero level (y >= 0 half), from marching cubes: (centres, areas, |grad phi|,
+        held mask). The surface the numbers move, before the builder's masks (held points are flagged, not dropped)."""
+        from skimage import measure
+        ff = self.ff
+        h = float(spacing_mm)
+        xs = np.arange(ff.x_tip_mm - 2 * h, ff.x_rear_mm + 2 * h, h)
+        ys = np.arange(0.0, self.fr.Y_MAX_MM + 2 * h, h)
+        zs = np.arange(-2 * h, self.fr.Z_MAX_MM + 2 * h, h)
+        X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
+        P = np.c_[X.ravel(), Y.ravel(), Z.ravel()]
+        f = np.concatenate([self.phi(ff, P[i:i + 400000]) for i in range(0, len(P), 400000)]).reshape(X.shape)
+        verts, faces, _, _ = measure.marching_cubes(f, 0.0, spacing=(h, h, h))
+        verts += np.array([xs[0], ys[0], zs[0]])
+        tri = verts[faces]
+        c = tri.mean(1)
+        A = 0.5 * np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+        keep = (A > 0) & (c[:, 1] > 0.5 * h)
+        c, A = c[keep], A[keep]
+        grad = np.stack([(self.phi(ff, c + H_MM * e) - self.phi(ff, c - H_MM * e)) / (2 * H_MM) for e in np.eye(3)], 1)
+        gn = np.linalg.norm(grad, axis=1)
+        held = self.held(c) if self.held is not None else np.zeros(len(c), bool)
+        ok = gn > 1e-6
+        return c[ok], A[ok], gn[ok], held[ok]
+
+    def metric(self, spacing_mm=METRIC_MM, chunk=6000):
+        """(M, area): M_jk = 2 * sum_i V_ij V_ik A_i over this field's surface (both halves, mm^2 of area x mm^2 of
+        displacement per unit^2), area = 2 * sum_i A_i (mm^2, held surface included). A step du moves the surface by
+        sqrt(du' M du / area) mm RMS: the loop's trust radius is measured in that (carhybrid/loop.py)."""
+        c, A, gn, held = self.surface(spacing_mm)
+        area = 2.0 * float(A.sum())
+        live = ~held
+        c, A, gn = c[live], A[live], gn[live]
+        M = np.zeros((self.n, self.n))
+        for i in range(0, len(c), chunk):
+            V = self.speeds_block(c[i:i + chunk], gn[i:i + chunk])
+            M += V.T @ (V * A[i:i + chunk, None])
+        return 2.0 * M, area, {"triangles": int(len(live)), "held_triangles": int((~live).sum()), "spacing_mm": spacing_mm}
+
+
 def control_positions(fr, seed, grid):
     """(n, 2) mm positions of the numbers' control points ((x, y) top/bottom, (x, z) side) and their surface index."""
     pos, surf = [], []
@@ -269,7 +336,7 @@ def load_u(u_s, n):
 
 
 def main(evo, rec_p, sens_p, u_s, out_p, body_dir=None, d20=None, l20=None, grid=None, smooth=None, method="lin",
-         quiet=False, hold=True):
+         quiet=False, hold=True, metric=True):
     t_start = time.time()
     fr, SL, SS = evo_import(evo)
     rec = json.loads(Path(rec_p).read_text())
@@ -380,6 +447,15 @@ def main(evo, rec_p, sens_p, u_s, out_p, body_dir=None, d20=None, l20=None, grid
            "largest_share": float(np.max(np.abs(dT)) / gN) if gN > 0 else None,
            "direction": (-dT / gN).tolist() if gN > 0 else None,
            "predicted_dT_ms_per_unit_step": -gN * 1e3}
+    if metric:
+        # the surface-displacement metric of the numbers (carhybrid/loop.py measures steps in it): saved beside out_p
+        tm = time.time()
+        M, area, info = F.metric()
+        mp = Path(out_p).with_name(Path(out_p).stem + "_metric.npz")
+        np.savez_compressed(mp, M=M.astype(np.float32), area_mm2=area)
+        dg = np.sqrt(np.clip(np.diag(M), 0, None) / area)
+        out.update(metric_file=mp.name, surface_area_mm2=area, metric_info=info, metric_s=round(time.time() - tm, 1),
+                   rms_mm_per_unit=dg.tolist(), n_numbers_moving_no_surface=int(np.sum(dg < 1e-6)))
     out["run_s"] = round(time.time() - t_start, 2)
     Path(out_p).write_text(json.dumps(out, indent=1))
     if not quiet:
@@ -395,4 +471,5 @@ if __name__ == "__main__":
         sys.exit(0)
     opt = lambda k: a[a.index(k) + 1] if k in a else None
     main(*a[:5], body_dir=opt("--body"), d20=opt("--d20"), l20=opt("--l20"), grid=opt("--grid"),
-         smooth=opt("--smooth"), method=opt("--method") or "lin", hold="--no-hold" not in a)
+         smooth=opt("--smooth"), method=opt("--method") or "lin", hold="--no-hold" not in a,
+         metric="--no-metric" not in a)

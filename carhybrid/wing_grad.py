@@ -20,9 +20,12 @@ sd = the signed distance to the rebuilt parts (positive inside; union = max over
   dD/ds_j = 2 sum_i (G_i . n_i) V_ij (whole car, x 1e-3 for mm -> m), dL/ds_j the same from dL_dXs,
   dm/ds_j = d(parts volume x 2 x ABS density)/ds_j,
   dT/ds_j = dT/dD dD/ds_j + dT/dL dL/ds_j + dT/dm dm/ds_j (the race model's partials at this car, as grad.py).
-A number whose +- builds change the wing's topology (a support moved to another root, the wing moved forward for its
-supports, supported / unsupported) is a branch change: no derivative (null, listed in "branch_change"); the
-trust-region loop's measured steps still move it, and it is reported.
+A number whose + or - build changes the wing's topology (a support moved to another root, the wing moved forward for
+its supports, supported / unsupported) gets a one-sided derivative from the side that stays on the branch
+("one_sided"); with both sides off the branch it is at a topology boundary and gets none (null, listed in
+"branch_change"): the adjoint loop then holds it, and evolution's discrete moves are what change it.
+Metric: as grad.py's, M_jk = 2 sum V_j V_k dA over an area-weighted sample of the parts' own surface ("metric_mm2",
+"surface_area_mm2"), so the loop measures wing and body steps in the same mm of surface motion.
 """
 from __future__ import annotations
 
@@ -38,6 +41,7 @@ DEFAULT_NAMES = ("rw_chord", "rw_t", "rw_half_span", "rw_x_le", "rw_lift", "rw_c
                  "rw_rise_p", "rw_sweep", "rw_sweep_p", "rw_tip_chord_ratio", "rw_tip_t_ratio",
                  "rwsup_out", "rwsup_fwd", "rwsup_leave", "rwsup_arrive", "rwsup_chord", "rwsup_thick", "rwsup_flare",
                  "rwsup_round", "rwsup_mid_x", "rwsup_mid_y", "rwsup_mid_z", "rwsup_swell")
+METRIC_SAMPLES = 3000     # area-weighted sample of the wing's and struts' own surface for the metric
 ON_WING_MM = 0.3          # a DAFoam point within this of the wing or a strut (and nearer it than the body) is on it
 
 
@@ -155,7 +159,15 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
                        "D_N": float(S["D_N"]) if "D_N" in S.files else None,
                        "L_N": float(S["L_N"]) if "L_N" in S.files else None, "has_lift": len(Gs) > 1})
     have_lift = all(f["has_lift"] for f in frames)
-    sd0 = [base.sd(f["Q"]) for f in frames] if one_sided else None
+    sd0 = [base.sd(f["Q"]) for f in frames]
+    # the metric's surface: an area-weighted sample of the parts' own triangles (fixed seed: the same sample per car)
+    allc = np.concatenate([q.triangles_center for q in base.parts]); allA = np.concatenate([q.area_faces for q in base.parts])
+    rng = np.random.default_rng(20261128)
+    pick = rng.choice(len(allc), size=min(METRIC_SAMPLES, len(allc)), replace=False, p=allA / allA.sum())
+    Sc = allc[pick]
+    Sw = np.full(len(Sc), allA.sum() / len(Sc))               # each sample stands for an equal share of the area
+    Ssd0 = base.sd(Sc)
+    Vcols = {}
 
     rows, dD, dL, dm, branch = [], [], [], [], []
     for name in names:
@@ -174,15 +186,28 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
         bp = Built(rwe, with_theta(design0, name, th0 + hp * half), ctx) if hp > 0 else base
         bm = Built(rwe, with_theta(design0, name, th0 - hm * half), ctx) if hm > 0 else base
         row = {"name": name, "theta": th0, "s": s0, "h_plus": hp, "h_minus": hm, "build_s": round(time.time() - t1, 1)}
-        if bp.topo != base.topo or bm.topo != base.topo:
+        # a side whose build changes the topology (another support root, the wing moved forward, unsupported) is not
+        # on this branch: the derivative is taken one-sided from the other side; with both sides off the branch the
+        # number is AT a topology boundary and gets none (evolution's discrete moves own it: carhybrid/EVOLUTION.md)
+        offp, offm = bp.topo != base.topo, bm.topo != base.topo
+        if offp or offm:
             row["branch_change"] = {"base": base.topo, "plus": bp.topo, "minus": bm.topo}
-            branch.append(name); dD.append(None); dL.append(None); dm.append(None); rows.append(row)
-            continue
+            if offp and offm or (offp and hm <= 0) or (offm and hp <= 0):
+                branch.append(name); dD.append(None); dL.append(None); dm.append(None); rows.append(row)
+                continue
+            row["one_sided"] = "minus" if offp else "plus"
+            if offp:
+                bp, hp = base, 0.0
+            else:
+                bm, hm = base, 0.0
         hs = hp + hm
+        sP = bp.sd(Sc) if hp > 0 else Ssd0
+        sM = bm.sd(Sc) if hm > 0 else Ssd0
+        Vcols[name] = (sP - sM) / hs                         # mm per unit s on the metric's sample
         rD, rL = 0.0, 0.0
         for k, f in enumerate(frames):
             sp_ = bp.sd(f["Q"]) if hp > 0 else sd0[k]
-            sm_ = bm.sd(f["Q"]) if hm > 0 else (sd0[k] if sd0 is not None else base.sd(f["Q"]))
+            sm_ = bm.sd(f["Q"]) if hm > 0 else sd0[k]
             V = (sp_ - sm_) / hs                             # mm per unit s, outward
             rD += 2.0 * float(f["Wn"][:, 0] @ V) * 1e-3
             if have_lift:
@@ -210,6 +235,10 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
     dT = [None if a is None else dT_dD * a + dT_dL * b + dT_dm * c for a, b, c in zip(dD, dL, dm)]
     g = np.array([0.0 if v is None else v for v in dT])
     gN = float(np.linalg.norm(g))
+    # the wing numbers' surface-displacement metric (as grad.py's for the body; both halves): M_jk = 2 sum V_j V_k dA
+    Vm = np.stack([Vcols.get(nm, np.zeros(len(Sc))) for nm in names], 1)
+    Mw = 2.0 * Vm.T @ (Vm * Sw[:, None])
+    area_w = 2.0 * float(allA.sum())
     out = {"names": names, "s": [r.get("s") for r in rows], "theta": [r.get("theta") for r in rows],
            "ranges": {n: R[n] for n in names}, "delta": delta, "one_sided": one_sided,
            "n_frames": len(frames), "n_points_on_wing": int(np.mean([f["n_on_wing"] for f in frames])),
@@ -218,6 +247,8 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
            "dT_dm_s_per_g": dT_dm, "lead_g": lead,
            "dD_ds_N": dD, "dL_ds_N": dL if have_lift else None, "dm_ds_g": dm, "dT_ds_s": dT,
            "norm_dT_ds_s": gN, "direction": (-g / gN).tolist() if gN > 0 else None, "rows": rows,
+           "metric_mm2": Mw.tolist(), "surface_area_mm2": area_w, "metric_samples": int(len(Sc)),
+           "rms_mm_per_unit": np.sqrt(np.clip(np.diag(Mw), 0, None) / area_w).tolist(),
            "run_s": round(time.time() - t_start, 1)}
     Path(out_p).write_text(json.dumps(out, indent=1, default=float))
     if not quiet:

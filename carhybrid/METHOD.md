@@ -55,19 +55,14 @@ Cars that fail to build are kept as failures, and the search stays away from the
 
 ## 3. Inner loop: the shape at a fixed layout (trust-region hybrid; built, not yet run at full scale)
 
-`carhybrid/loop.py`, one iteration at numbers u_i:
+`carhybrid/loop.py`, rewritten 2026-11-28 (every rule and why: [LOOP.md](LOOP.md)). One iteration at numbers x:
 
-1. **Gradient (adjoint).**
-   - DAFoam on the car gives dDrag/dX and dLift/dX on the surface.
-   - `grad.py` chains them through the builder's surface map to dT/du: drag, lift and mass through the race model.
-   - It agrees with the other agent's independent map (cosine 1.0000).
-2. **Candidate steps.** u_i + a·r·d, with a = 0.5, 1 and 2, where d is the box-projected steepest descent and r the
-   trust radius.
-   - Each candidate is built (legal or refused) and scored on frames 0 and 1 against u_i itself.
-3. **Judgement by measurement, not by the gradient.**
-   - Take the best candidate that passes the paired mark.
-   - The radius grows ×1.5 if the longest step won, and halves if nothing won.
-   - Stop at r < 0.02 or after 20 iterations.
+1. **Gradient (adjoint).** DAFoam's dDrag/dX and dLift/dX, chained by `grad.py` / `wing_grad.py` to dT/dx (drag,
+   lift and mass through the race model), together with the surface-displacement metric of the numbers.
+2. **Candidate steps** x + a·r·δ, a = 0.5, 1, 2: δ the steepest descent per mm of surface motion, r the trust radius in
+   mm RMS; scored on one frame pair against x (every score cached by the numbers it was taken at).
+3. **Judgement by measurement:** the best candidate is accepted at Δ ≤ −3 SE and Δ ≤ −0.1 ms, SE from the pooled frame
+   scatter (not from the candidate's own two frames); the next radius follows what the line measured (LOOP.md rule 7).
 
 So the adjoint proposes and the CFD decides. A gradient that is wrong at this shape costs one batch of three
 builds, not the car.
@@ -82,8 +77,9 @@ default` puts 25 continuous rear-wing and strut numbers beside the body's: x = [
 - The gradient stage adds `wing_grad.py`: the wing engine rebuilds the wing and struts at each number ± δ, with every
   rule it applies. DAFoam's surface points on them move by the change in signed distance, chained to race time
   exactly as for the body.
-- A number whose ± builds change the wing's topology (another support root, the wing moved forward) gets no
-  derivative. It still moves through the measured steps.
+- A number whose + or − build changes the wing's topology gets a one-sided derivative from the side that stays on
+  the branch; with both sides off the branch it is held by the line and left to evolution's discrete moves (the earlier
+  text said it "still moves through the measured steps": its direction component was in fact always 0).
 - The pylon position (`rwsup_root`) is a topology choice, left to evolution and the layout search.
 
 **Not yet in `loop.py`:** today it has an adjoint arm and a random-direction control arm. The plan is to add the

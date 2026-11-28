@@ -48,7 +48,7 @@ Request any increase a day ahead.
 ## 2. The tests, in order
 
 Each step is one command. Wait for its result, and launch the next only if its gates pass. The batches are defined in
-`carhybrid/request.json`. The default is spot, trying the region's list of types (section 5) until one starts.
+`carhybrid/request.json`. The default is spot, trying the region's list of types (section 6) until one starts.
 
 | # | command | what it proves | time (model) | spot cost |
 |---|---|---|---|---|
@@ -130,7 +130,49 @@ Termination deletes the instance's disk. Everything worth keeping is in S3 alrea
 - **Results:** per case, the files the workflow's collect step keeps: json, logs, npz, md, png. `dafoam_sens.npz` is
   surface sensitivities only. The meshes and fields stay on the instance and are deleted with it.
 
-## 5. Which instance (prices checked 2026-11-28)
+## 5. Automatic: the loop launches and collects AWS runs itself
+
+With this set up, a loop arm on the production-mesh adjoint (`loop.py init ... --grad-backend aws`) needs no manual
+step. Its grad stage is launched on EC2 by GitHub, waited for, fetched, judged and followed by the line stage on
+hosted runners.
+
+1. Once, on your computer:
+
+   ```bash
+   REGION=us-east-1 BUCKET=<bucket> GITHUB_REPO=mxnviir/stem-racing-evolution bash carhybrid/aws/aws_setup.sh
+   ```
+
+   Besides section 1's bucket, instance role and security group, this creates:
+   - GitHub's OIDC identity provider in your account;
+   - a role `carhybrid-github` that only GitHub Actions runs of this repository can assume.
+
+   The role may only:
+   - launch instances;
+   - describe instances;
+   - terminate instances tagged `carhybrid-run`;
+   - pass the instance role;
+   - read the Ubuntu AMI id;
+   - use the bucket.
+
+   **No AWS key is stored in GitHub.**
+2. In GitHub → Settings → Secrets and variables → Actions → **Variables**, set the values `aws_setup.sh` prints:
+   - `CARHYBRID_AWS_ROLE`, `CARHYBRID_AWS_REGION`, `CARHYBRID_AWS_BUCKET`, `CARHYBRID_AWS_SG`;
+   - optional: `CARHYBRID_AWS_SUBNET`, `CARHYBRID_AWS_TYPE` (a type list as `TYPE`), `CARHYBRID_AWS_MAX_RESUMES`
+     (default 3).
+
+   None of them is a secret.
+3. That is all. When `loop.py advance` exits 4, the collect step of `carhybrid.yml` dispatches `carhybrid_aws.yml`
+   (`action=launch`). That workflow then:
+   - runs `launch.sh` and records the run in `carhybrid/aws/pending/`;
+   - polls S3 every 5 minutes;
+   - relaunches with `RESUME` if the instance disappears without `DONE` (a spot interruption), up to 3 times;
+   - hands over to a fresh waiter before the 6-hour job limit;
+   - runs `fetch.sh`, commits the results, runs `loop.py advance`, and dispatches the next stage.
+
+Without the variables, `carhybrid_aws.yml` prints a warning and the stage waits for you:
+`bash carhybrid/aws/launch.sh <batch>`, then `fetch.sh`, then `loop.py advance` as in section 3.
+
+## 6. Which instance (prices checked 2026-11-28)
 
 ### What the work needs
 

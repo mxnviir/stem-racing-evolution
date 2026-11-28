@@ -31,7 +31,7 @@ target: the adjoint must be on the mesh the score uses. F0 below measures the la
 ## Where things run
 
 - **AWS EC2, driven by the AWS CLI** (`carhybrid/aws/`, README there): `launch.sh <batch>` ships this repository at
-  HEAD plus the pinned builder and adjoint code to S3, starts one instance (spot by default; m7a.32xlarge in Ohio: 128 cores, 512 GiB; aws/README.md section 5),
+  HEAD plus the pinned builder and adjoint code to S3, starts one instance (spot by default; m7a.32xlarge in Ohio: 128 cores, 512 GiB; aws/README.md section 6),
   which installs exactly what the GitHub workflow installs, runs the batch's `fine_adjoint` cases one at a time with
   `carhybrid/fine_adjoint.sh` (build -> production mesh and solve, the score, frame k -> DAFoam from that converged
   state: same mesh, schemes, BCs -> gradient mapped to the free-form numbers), copies each case's results to S3 as it
@@ -67,47 +67,8 @@ Outputs in `out/<name>/` (committed by collect to `carhybrid/results/<batch>/<na
 
 A gate missed stops the line it gates and is reported; nothing downstream runs on a failed gate.
 
-## The loop (P2F; carhybrid/loop.py)
+## The loop (carhybrid/loop.py)
 
-Per iteration i, at the current numbers u_i:
-1. `grad` stage: one `fine_adjoint` job on AWS (`aws/launch.sh`) at u_i (frame k_i = i mod 4) -> g_i (race time per unit u).
-2. `line` stage (hosted runners): candidates u_i + a * d_i for a in {0.5, 1, 2} x the trust radius, d_i the projected
-   descent direction (unit box), plus u_i itself, each built and scored on two frames. A candidate the builder or the
-   referee rejects counts as failed.
-3. Accept the best legal candidate if its paired race-time change is <= -3 SE and <= -0.1 ms; the trust radius grows x1.5
-   when the largest step wins and halves when nothing is accepted. Stop at radius < 0.02 or 20 iterations.
-The no-adjoint control arm (same budget, random unit directions in place of d_i) runs alongside for the claim.
-
-Running it with AWS: the `grad` stage's batch (`loop_adjoint_<i>_grad`, production bg_div) is skipped by the GitHub
-workflow and launched by hand: `aws/launch.sh loop_adjoint_<i>_grad`, `aws/fetch.sh <run_id>`, then
-`python carhybrid/loop.py advance carhybrid/results/loop_adjoint_<i>_grad <run_id> --evo <builder checkout>`, commit
-and push (the `line` stage it writes runs on hosted runners, and their collect hook advances the loop as before).
-
-### Decisions (carhybrid/loop.py; the text above does not fix these)
-
-1. **Initial trust radius 0.25** (P1's h: 1.5 mm at 6 mm per unit), capped at **1.0** when it grows (a 2 x radius step
-   then spans the whole unit box; larger ones would only be clipped). `init --radius` changes the start.
-2. **The line uses the frame 0 and 1 scores of u_i re-run in the same batch** ("base"), not the grad stage's own score
-   of u_i (frame i mod 4): the pairing needs the same frames for every candidate.
-3. **After a rejected line, the next grad stage still runs** (at the same u, the next frame, as the text's k_i = i mod
-   4) and **the line direction is the mean of every gradient taken at that u** (frames of the same derivative, as
-   grad.py averages frames); the list resets when a candidate is accepted. Each grad record keeps the cosine with the
-   previous gradient at that u (the fine gradient's frame-to-frame agreement, measured for free).
-4. **Projection on the box**: d_i = -g / |g| with the components that push out of an active face (u_j = +-1) dropped,
-   then unit length; candidates are clipped to [-1, 1]. No feasible direction stops the arm.
-5. **Race time and SE**: whole car D20 = 2 drag_mN / 1e3, L20 = 2 lift_mN / 1e3 (lift + up, no sign change:
-   grad.py's docstring); the block SE in race time is dT/dD20 x 2 x drag_block_se_mN (the score has no lift block
-   SE; lift's race-time weight is ~1 % of drag's per N: dT/dL20 = -2.0 ms/N against dT/dD20 = +185 ms/N on the team
-   car). For K frames the frame part is std(Delta_k) / sqrt(K) (= |Delta_0 - Delta_1| / 2 for two).
-6. **A missing base** (either frame) cannot be judged against: the same line stage is issued once more (batch
-   `loop_<arm>_<i>_line_r1`); missing twice counts as nothing accepted.
-7. **Gates on every grad stage**: no `grad.json`, a non-finite or wrong-length `dT_du_s`, or a gate known to be
-   missed on that job (`fine_adjoint.json` `F1_pass` / `F2_pass` / `F3_pass` false; `steady.json` `"pass": false`;
-   `dafoam_sens.json` `"gmres": {f: {"converged": false}}`) stops the arm (exit 3); a gate that is unknown (None) does
-   not. `loop.py reissue <arm>` re-issues a pending stage by hand (e.g. after a runner fault).
-8. **The random arm's directions**: unit normal vectors from numpy `default_rng([seed, i])` (seed 20261128 by
-   default), recorded per iteration in state.json; same accept, radius and stop rules, no grad stage.
-9. **Both arms in one state file** (`carhybrid/loop/state.json`, keyed by arm); `advance` finds the arm by the batch
-   name of the results folder. Each advance sets `launch` to that arm's next batch, so two arms running at once rely
-   on the collect hook dispatching the batch `advance` wrote (as `.github/workflows/carhybrid.yml` does), not on
-   `launch` alone.
+Rewritten 2026-11-28: the rules, and what the earlier version got wrong, are in [LOOP.md](LOOP.md). The earlier
+"Decisions" list that stood here (unit-box radius 0.25, two-frame SE, base re-run every line, a gate stopping the arm,
+one shared state file) is replaced by it.

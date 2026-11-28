@@ -1,5 +1,5 @@
-"""carhybrid/loop.py: dry runs of the P2F stage machine on synthetic results directories (fake result.json, rec.json,
-grad.json), checking state.json and request.json at every step. The race model is replaced by a linear stand-in
+"""carhybrid/loop.py: dry runs of the stage machine on synthetic results (fake result.json, rec.json, grad.json and
+its metric), checking the arm's state file and the batch files at every step. The race model is a linear stand-in
 (dT/dD20 = 0.185 s/N, as the team car) except in test_real_race_time (needs CARHYBRID_EVO, else skipped).
 """
 import json, os, sys
@@ -15,6 +15,7 @@ import loop as LP  # noqa: E402
 
 DTDD = 0.185
 GRID, N = "5,2,3,4", 45
+C_METRIC, AREA = 1500.0, 25000.0        # synthetic metric M = C I (the real 45-number median diagonal is ~1500)
 
 
 def fake_race(rec, D20, L20, evo):
@@ -24,232 +25,305 @@ def fake_race(rec, D20, L20, evo):
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(LP, "LOOP", tmp_path / "loop")
-    monkeypatch.setattr(LP, "REQ", tmp_path / "request.json")
     monkeypatch.setattr(LP, "race_eval", fake_race)
-    (tmp_path / "request.json").write_text(json.dumps({"note": "keep me", "launch": "p1",
-                                                       "batches": {"p1": [{"name": "x", "type": "score"}]}}))
     return tmp_path
 
 
-def req(env):
-    return json.loads((env / "request.json").read_text())
-
-
-def state(env):
-    return json.loads((env / "loop" / "state.json").read_text())
-
-
 def arm(env, a="adjoint"):
-    return state(env)["arms"][a]
+    return json.loads((env / "loop" / f"{a}.json").read_text())
 
 
-def results_dir(env, batch):
-    d = env / "results" / batch
+def batch(env, A):
+    return json.loads((env / "loop" / "batches" / f"{A['pending']}.json").read_text())
+
+
+def results_dir(env, A):
+    d = env / "results" / A["pending"]
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
-def write_grad(env, A, g, dafoam=None, steady=None, summary=None):
-    batch = A["pending"]
-    R = results_dir(env, batch)
+def unit_scale(n=N, c=C_METRIC):
+    return np.sqrt(AREA / c)            # for M = c I: the length of a unit direction scaled to 1 mm RMS
+
+
+def write_grad(env, A, g, summary=None, metric=True, wing=None):
+    R = results_dir(env, A)
     c = R / A["pending_cases"][0]
     c.mkdir()
+    gj = {"dT_du_s": None if g is None else list(map(float, g)), "D20_N_used": 0.466, "lead_g": 0.0}
+    if metric:
+        np.savez(c / "grad_metric.npz", M=C_METRIC * np.eye(A["n"]), area_mm2=AREA)
+        gj["metric_file"] = "grad_metric.npz"
     if g is not None:
-        (c / "grad.json").write_text(json.dumps({"dT_du_s": list(map(float, g)), "D20_N_used": 0.466, "lead_g": 0.0}))
+        (c / "grad.json").write_text(json.dumps(gj))
     (c / "result.json").write_text(json.dumps({"drag_mN": 233.0, "drag_block_se_mN": 0.2, "lift_mN": 95.0}))
-    if dafoam is not None:
-        (c / "dafoam_sens.json").write_text(json.dumps(dafoam))
-    if steady is not None:
-        (c / "steady.json").write_text(json.dumps(steady))
     if summary is not None:
         (c / "fine_adjoint.json").write_text(json.dumps(summary))
+    if wing is not None:
+        (c / "wing_grad.json").write_text(json.dumps(wing))
     return R
 
 
 def write_line(env, A, drag, legal=None, missing=()):
-    """drag(tag, k) -> half-car drag_mN; legal(tag) -> bool; missing: case names with no folder (failed jobs)."""
-    batch = A["pending"]
-    R = results_dir(env, batch)
-    for tag in A["candidates"]:
-        for k in (0, 1):
-            name = f"{batch}_{tag}_k{k}"
-            if name in missing:
-                continue
-            c = R / name
-            c.mkdir()
-            ok = legal(tag) if legal else True
-            (c / "rec.json").write_text(json.dumps({"legal": ok, "failed": [] if ok else ["T5.6"],
-                                                    "mass": {"race_mass_g": 75.0}}))
-            if ok:
-                (c / "result.json").write_text(json.dumps({"drag_mN": drag(tag, k), "drag_block_se_mN": 0.2,
-                                                           "lift_mN": 95.0}))
+    """drag(tag, k) -> half-car drag_mN for every case of the pending batch; legal(tag) -> bool; missing: names."""
+    R = results_dir(env, A)
+    for case in batch(env, A):
+        name = case["name"]
+        if name in missing:
+            continue
+        tag, k = name.split("_")[-2], int(name.split("_")[-1][1:])
+        c = R / name
+        c.mkdir()
+        ok = legal(tag) if legal else True
+        (c / "rec.json").write_text(json.dumps({"legal": ok, "mass": {"race_mass_g": 75.0}}))
+        if ok:
+            (c / "result.json").write_text(json.dumps({"drag_mN": drag(tag, k), "drag_block_se_mN": 0.05,
+                                                       "lift_mN": 95.0}))
     return R
 
 
-def advance(env, R, run="1"):
-    return LP.main(["advance", str(R), run])
+def advance(env, R, *a):
+    return LP.main(["advance", str(R), "1", *a])
 
 
-def check_request(env, A, stage, n_cases):
-    r = req(env)
-    assert r["note"] == "keep me" and "p1" in r["batches"]          # the rest of request.json is kept
-    assert r["launch"] == A["pending"] == f"loop_{A['arm']}_{A['i']}_{stage}" + (f"_r{A['retry']}" if A["retry"] else "")
-    cases = r["batches"][r["launch"]]
-    assert len(cases) == n_cases and [c["name"] for c in cases] == A["pending_cases"]
-    return cases
+def cand(A, tag):
+    return np.asarray(A["candidates"][tag], float)
 
 
-def line_u(cases, tag):
-    c = next(c for c in cases if c["name"].endswith(f"_{tag}_k0"))
-    return np.zeros(N) if c["u"] == "zero" else np.asarray(json.loads(c["u"]))
+def test_metric_direction_is_mm_and_scale_free():
+    """-M^-1 g at 1 mm RMS; rescaling the numbers (u -> c u) leaves the surface step unchanged."""
+    rng = np.random.default_rng(0)
+    B = rng.standard_normal((30, 6)); M = B.T @ B; g = rng.standard_normal(6)
+    d = LP.direction(g, M, 100.0, np.zeros(6), lam=0)
+    assert d @ M @ d / 100.0 == pytest.approx(1.0)
+    assert np.allclose(d / np.linalg.norm(d), -np.linalg.solve(M, g) / np.linalg.norm(np.linalg.solve(M, g)))
+    S = np.diag([1, 10, 0.1, 3, 1, 2.0])                    # the same surface, the numbers rescaled: u = S v
+    dv = LP.direction(S @ g, S @ M @ S, 100.0, np.zeros(6), lam=0)
+    assert np.allclose(S @ dv, d)                           # the same surface step
 
 
-def test_adjoint_dry_run(env):
+def test_direction_active_set_and_fixed():
+    M, g = np.eye(4), np.array([-1.0, 1.0, -1.0, 1.0])     # descent pushes +, -, +, -
+    x = np.array([1.0, -1.0, 0.0, 0.0])                     # first two at the faces they are pushed into
+    d = LP.direction(g, M, 4.0, x, lam=0)
+    assert d[0] == 0 and d[1] == 0 and d[2] > 0 and d[3] < 0 and d @ M @ d / 4.0 == pytest.approx(1.0)
+    d = LP.direction(g, M, 4.0, np.zeros(4), lam=0, fixed=[2])
+    assert d[2] == 0 and d[0] > 0
+    assert LP.direction(g, M, 4.0, x, lam=0, fixed=[2, 3]) is None
+    assert LP.grid_n("24,9,12,9") == 720 and LP.grid_n("5,2,3,4") == 45
+
+
+def test_adjoint_run(env, capsys):
     rng = np.random.default_rng(3)
     g0 = rng.standard_normal(N) * 1e-3
-    # ---- init -> grad 0
+    # ---- init -> grad 0 on a hosted runner (bg_div 4.5)
     assert LP.main(["init", "team", GRID]) == 0
+    assert "NEXT_BATCH=loop_adjoint_0_grad_1" in capsys.readouterr().out
     A = arm(env)
-    c = check_request(env, A, "grad", 1)[0]
-    assert c == {"name": "loop_adjoint_0_grad_g", "type": "fine_adjoint", "layout": "team", "u": "zero", "k": 0,
-                 "bg_div": 12.889, "grid": GRID, "runner": "bigmem"}
-    assert A["radius"] == 0.25 and A["n"] == N and A["stage"] == "grad"
-    # ---- grad 0 -> line 0
+    (c,) = batch(env, A)
+    assert c == {"name": "loop_adjoint_0_grad_1_g", "type": "fine_adjoint", "layout": "team", "u": "zero", "k": 0,
+                 "bg_div": 4.5, "grid": GRID, "runner": "hosted"}
+    assert A["radius_mm"] == 0.5 and A["n"] == N
+    # ---- grad 0 -> line 0: direction -g at 1 mm RMS, candidates a r d, frames 0 and 1, base included
     assert advance(env, write_grad(env, A, g0)) == 0
     A = arm(env)
-    cases = check_request(env, A, "line", 8)
-    assert {c["type"] for c in cases} == {"score"} and {c["k"] for c in cases} == {0, 1}
-    assert all(c["grid"] == GRID and c["layout"] == "team" for c in cases)
-    d = -g0 / np.linalg.norm(g0)
-    assert np.allclose(A["direction"], d)
-    assert line_u(cases, "base").tolist() == [0.0] * N
-    for tag, a in (("a05", 0.5), ("a1", 1.0), ("a2", 2.0)):
-        assert np.allclose(line_u(cases, tag), np.clip(a * 0.25 * d, -1, 1), atol=1e-6)
-    # ---- line 0: a1 wins clearly (-2 mN half car on both frames) -> accepted, radius kept
-    drag = {"base": 233.0, "a05": 232.5, "a1": 231.0, "a2": 234.0}
-    assert advance(env, write_line(env, A, lambda t, k: drag[t] - 0.1 * k * (t == "a1"))) == 0
+    d = np.asarray(A["direction"])
+    assert np.allclose(d, -g0 / np.linalg.norm(g0) * unit_scale())
+    assert d @ (C_METRIC * d) / AREA == pytest.approx(1.0)
+    cases = batch(env, A)
+    assert len(cases) == 8 and {c["k"] for c in cases} == {0, 1} and {c["type"] for c in cases} == {"score"}
+    for tag, a in LP.STEPS:
+        assert np.allclose(cand(A, tag), np.clip(a * 0.5 * d, -1, 1), atol=1e-6)
+    # ---- line 0: a1 clearly better on both frames (-4 mN half car = -1.48 ms > 3 x 0.33 ms) -> accepted; the radius
+    # becomes a * r = 0.5 mm
+    drag = {"base": 233.0, "a05": 232.5, "a1": 229.0, "a2": 234.0}
+    assert advance(env, write_line(env, A, lambda t, k: drag[t])) == 0
     A = arm(env)
     h = A["history"][-1]
-    assert h["accepted"] == "a1" and A["radius"] == 0.25 and A["i"] == 1
-    assert h["candidates"]["a1"]["delta_s"] == pytest.approx(DTDD * 2 * (-2.05) / 1e3)
-    assert h["candidates"]["a1"]["se_s"] == pytest.approx(max(DTDD * 2 * 0.2e-3, DTDD * 2 * 0.1e-3 / 2))
+    assert h["accepted"] == "a1" and A["radius_mm"] == 0.5 and A["i"] == 1
+    assert h["candidates"]["a1"]["delta_s"] == pytest.approx(DTDD * 2 * (-4.0) / 1e3)
+    assert h["candidates"]["a1"]["se_s"] == pytest.approx(LP.noise_s(A) / np.sqrt(2))
     u1 = np.asarray(A["u"])
-    assert np.allclose(u1, np.clip(0.25 * d, -1, 1), atol=1e-6)
-    c = check_request(env, A, "grad", 1)[0]
+    (c,) = batch(env, A)
     assert c["k"] == 1 and np.allclose(json.loads(c["u"]), u1)
-    # ---- grad 1 -> line 1: nothing better -> rejected, radius halves, u kept
+    # ---- grad 1 -> line 1 on frames 2, 3: better with step length, not significant -> 'too small': the radius
+    # doubles, the same direction is tried again, and only the one new step is scored (the rest is cached)
     g1 = rng.standard_normal(N) * 1e-3
     assert advance(env, write_grad(env, A, g1)) == 0
     A = arm(env)
-    check_request(env, A, "line", 8)
-    assert np.allclose(line_u(req(env)["batches"][A["pending"]], "base"), u1)
-    assert advance(env, write_line(env, A, lambda t, k: 233.0 + 0.5 * (t != "base"))) == 0
+    assert {c["k"] for c in batch(env, A)} == {2, 3}
+    drag = {"base": 233.0, "a05": 232.98, "a1": 232.95, "a2": 232.9}
+    assert advance(env, write_line(env, A, lambda t, k: drag[t])) == 0
     A = arm(env)
-    assert A["history"][-1]["accepted"] is None and A["radius"] == 0.125 and np.allclose(A["u"], u1)
-    c = check_request(env, A, "grad", 1)[0]
-    assert c["k"] == 2
-    # ---- grad 2 at the same u: the line uses the mean of the two gradients taken there
+    h = A["history"][-1]
+    assert h["accepted"] is None and h["verdict"] == "too_small" and A["radius_mm"] == 1.0 and A["stage"] == "line"
+    names = [c["name"] for c in batch(env, A)]
+    assert len(names) == 2 and all("_a2_" in n for n in names)          # a05 = old a1, a1 = old a2, base: cached
+    # ---- the relined stage (frames 2, 3 still): a2 worse -> inconclusive: a new gradient at the same x
+    drag = {"base": 233.0, "a05": 232.95, "a1": 232.9, "a2": 233.5}
+    assert advance(env, write_line(env, A, lambda t, k: drag[t])) == 0
+    A = arm(env)
+    h = A["history"][-1]
+    assert h["verdict"] == "inconclusive" and A["radius_mm"] == 1.0 and A["stage"] == "grad"
+    (c,) = batch(env, A)
+    assert c["k"] == 2                                       # the next frame after grad 1's k = 1
+    # ---- grad at the same x: the line uses the mean of the two gradients
     g2 = rng.standard_normal(N) * 1e-3
     assert advance(env, write_grad(env, A, g2)) == 0
     A = arm(env)
     gm = (g1 + g2) / 2
-    assert A["direction_info"]["n_averaged"] == 2 and np.allclose(A["direction"], -gm / np.linalg.norm(gm))
-    # ---- line 2: the largest step wins -> accepted, radius x 1.5
-    drag = {"base": 233.0, "a05": 232.6, "a1": 232.0, "a2": 230.0}
-    assert advance(env, write_line(env, A, lambda t, k: drag[t])) == 0
+    assert A["direction_info"]["n_averaged"] == 2
+    assert np.allclose(A["direction"], -gm / np.linalg.norm(gm) * unit_scale())
+    # ---- every step worse -> 'too big': the radius halves, a new gradient
+    assert advance(env, write_line(env, A, lambda t, k: 233.0 + 0.5 * (t != "base"))) == 0
     A = arm(env)
-    assert A["history"][-1]["accepted"] == "a2" and A["radius"] == pytest.approx(0.1875) and A["grads_at_u"] == []
-    # ---- grad 3 -> line 3: a1, a2 illegal; a05 better but within 3 SE -> rejected
-    assert advance(env, write_grad(env, A, rng.standard_normal(N) * 1e-3)) == 0
-    A = arm(env)
-    assert advance(env, write_line(env, A, lambda t, k: 233.0 - 0.3 * (t == "a05"), legal=lambda t: t in ("base", "a05"))) == 0
-    A = arm(env)
-    h = A["history"][-1]
-    assert h["candidates"]["a1"]["ok"] is False and h["candidates"]["a2"]["ok"] is False
-    assert h["best"] == "a05" and h["accepted"] is None and A["radius"] == pytest.approx(0.09375)
-    # ---- grad 4 -> line 4: the base's frame 1 job failed -> the same line stage again (r1)
-    assert advance(env, write_grad(env, A, rng.standard_normal(N) * 1e-3)) == 0
-    A = arm(env)
-    first = req(env)["batches"][A["pending"]]
-    assert advance(env, write_line(env, A, lambda t, k: 233.0, missing=(f"{A['pending']}_base_k1",))) == 0
-    A = arm(env)
-    again = check_request(env, A, "line", 8)
-    assert A["pending"] == "loop_adjoint_4_line_r1" and A["i"] == 4 and A["radius"] == pytest.approx(0.09375)
-    assert [c["u"] for c in again] == [c["u"] for c in first]
-    assert advance(env, write_line(env, A, lambda t, k: 233.4 if t != "base" else 233.0)) == 0
-    A = arm(env)
-    assert A["radius"] == pytest.approx(0.046875) and A["i"] == 5
-    # ---- rejections until the radius falls under 0.02 -> stop (exit 3)
+    assert A["history"][-1]["verdict"] == "too_big" and A["radius_mm"] == 0.5 and A["stage"] == "grad"
+    # ---- keep rejecting until the radius is under 0.1 mm -> stop (exit 3)
     codes = []
     while arm(env)["status"] == "active":
         A = arm(env)
         R = write_grad(env, A, rng.standard_normal(N) * 1e-3) if A["stage"] == "grad" else \
-            write_line(env, A, lambda t, k: 233.0 + 0.2 * (t != "base"))
+            write_line(env, A, lambda t, k: 233.0 + 0.3 * (t != "base"))
         codes.append(advance(env, R))
     A = arm(env)
-    assert codes == [0, 0, 0, 3] and A["i"] == 7 and A["radius"] < 0.02 and "trust radius" in A["stop_reason"]
-    assert len(A["accepted"]) == 2 and len(A["runs"]) == 15
-    assert req(env)["launch"] == "loop_adjoint_6_line"                # a stop leaves the last batch in place
-    assert LP.main(["advance", str(env / "results" / "loop_adjoint_6_line"), "9"]) == 3
+    assert codes[-1] == 3 and A["radius_mm"] < LP.R_MIN_MM and "trust radius" in A["stop_reason"]
+    assert len(A["accepted"]) == 1
 
 
-def test_random_arm(env):
-    assert LP.main(["init", "team", GRID, "--arm", "random", "--max-iter", "2"]) == 0
-    A = arm(env, "random")
-    cases = check_request(env, A, "line", 8)                          # no grad stage
-    d0 = np.asarray(A["direction"])
-    assert A["direction_info"] == {"kind": "random", "rng": [20261128, 0]}
-    rr = np.random.default_rng([20261128, 0]).standard_normal(N)
-    assert np.allclose(d0, rr / np.linalg.norm(rr)) and np.allclose(line_u(cases, "a1"), 0.25 * d0, atol=1e-6)
-    # an adjoint arm alongside: advance finds the arm by the results folder's batch name
-    assert LP.main(["init", "team", GRID]) == 0
-    assert advance(env, write_line(env, A, lambda t, k: 233.0 - 2.0 * (t == "a05"))) == 0
-    S = state(env)
-    assert S["arms"]["adjoint"]["i"] == 0 and S["arms"]["adjoint"]["stage"] == "grad"
-    A = S["arms"]["random"]
-    assert A["history"][-1]["accepted"] == "a05" and A["stage"] == "line" and A["i"] == 1
-    assert not np.allclose(A["direction"], d0) and A["direction_info"]["rng"] == [20261128, 1]
-    assert req(env)["launch"] == "loop_random_1_line"
-    assert advance(env, write_line(env, A, lambda t, k: 233.0)) == 3   # max-iter 2
-    assert "2 iterations" in arm(env, "random")["stop_reason"]
-    # a stale or unknown results folder is refused
-    assert LP.main(["advance", str(env / "results" / "nothing"), "1"]) == 2
-
-
-@pytest.mark.parametrize("dafoam,steady,summary,g,why", [
-    ({"gmres": {"D": {"converged": True}, "L": {"converged": False}}}, None, None, "ok", "F3"),
-    ({"converged": {"D": True, "L": False}}, None, None, "ok", "F3"),
-    (None, {"pass": False}, None, "ok", "F2"),
-    (None, None, {"F1_pass": False, "F1_dafoam_vs_pipeline_drag": 0.05, "F2_pass": True, "F3_pass": True}, "ok", "F1"),
-    (None, None, {"F1_pass": None, "F2_pass": True, "F3_pass": False}, "ok", "F3"),
-    (None, None, None, None, "no grad.json"),
-    (None, None, None, "short", "unusable"),
-])
-def test_grad_gates_stop(env, dafoam, steady, summary, g, why):
+def test_pooled_noise_blocks_a_lucky_pair(env):
+    """Two frames that happen to agree must not shrink the SE: the pooled scatter (prior 0.46 ms) is used."""
     assert LP.main(["init", "team", GRID]) == 0
     A = arm(env)
-    vec = {"ok": np.ones(N) * 1e-3, "short": np.ones(3), None: None}[g]
-    assert advance(env, write_grad(env, A, vec, dafoam=dafoam, steady=steady, summary=summary)) == 3
+    assert advance(env, write_grad(env, A, np.ones(N) * 1e-3)) == 0
     A = arm(env)
-    assert A["status"] == "stopped" and why in A["stop_reason"] and req(env)["launch"] == "loop_adjoint_0_grad"
+    # a1: -0.5 mN half car on both frames exactly: Delta = -0.185 ms, frame scatter 0 (the old rule: SE = block 0.013
+    # ms -> accepted); pooled: SE = 0.46 / sqrt(2) = 0.33 ms -> not accepted
+    drag = {"base": 233.0, "a05": 233.2, "a1": 232.5, "a2": 233.3}
+    assert advance(env, write_line(env, A, lambda t, k: drag[t])) == 0
+    h = arm(env)["history"][-1]
+    assert h["accepted"] is None and h["candidates"]["a1"]["se_s"] == pytest.approx(LP.noise_s(arm(env)) / np.sqrt(2))
 
 
-def test_grad_gates_pass(env):
-    """Gates passed or unknown (None): the line stage follows."""
+def test_gate_retries_then_stop(env):
+    assert LP.main(["init", "team", GRID]) == 0
+    for k in (0, 1, 2):
+        A = arm(env)
+        (c,) = batch(env, A)
+        assert c["k"] == k
+        code = advance(env, write_grad(env, A, np.ones(N), summary={"F3_pass": False}))
+    assert code == 3 and "F3" in arm(env)["stop_reason"]
+
+
+def test_gate_failure_with_gradient_at_x_goes_on(env):
+    rng = np.random.default_rng(5)
     assert LP.main(["init", "team", GRID]) == 0
     A = arm(env)
-    summ = {"F1_pass": True, "F2_pass": True, "F3_pass": None, "F3_gmres_converged": {}}
-    dafoam = {"gmres": {"D": {"converged": True}, "L": {"converged": True}}}
-    assert advance(env, write_grad(env, A, np.ones(N) * 1e-3, dafoam=dafoam, steady={"pass": True}, summary=summ)) == 0
-    assert arm(env)["stage"] == "line" and arm(env)["history"][-1]["gates"]["F1_pass"] is True
+    g0 = rng.standard_normal(N) * 1e-3
+    assert advance(env, write_grad(env, A, g0)) == 0
+    A = arm(env)
+    assert advance(env, write_line(env, A, lambda t, k: 233.0 + 0.2 * (t == "a05") - 0.1 * (t == "a1") + 0.3 * (t == "a2"))) == 0
+    for _ in range(LP.GATE_RETRIES + 1):
+        A = arm(env)
+        assert A["stage"] == "grad"
+        assert advance(env, write_grad(env, A, None, summary={"F1_pass": False})) == 0
+    A = arm(env)
+    assert A["stage"] == "line" and "retries exhausted" in A["direction_info"]["note"]
+    assert np.allclose(A["direction"], -g0 / np.linalg.norm(g0) * unit_scale())
 
 
-def test_box_projection(env):
-    u = np.array([1.0, -1.0, 0.3, 1.0])
-    d = LP.project(u, np.array([1.0, -1.0, 1.0, -1.0]))
-    assert np.allclose(d, np.array([0, 0, 1, -1]) / np.sqrt(2))
-    assert LP.project(u[:2], np.array([1.0, -1.0])) is None
-    assert LP.grid_n("24,9,12,9") == 720 and LP.grid_n("5,2,3,4") == 45 and LP.grid_n("5,2,3") == 35
+def test_unusable_gradient_stops(env):
+    assert LP.main(["init", "team", GRID]) == 0
+    assert advance(env, write_grad(env, arm(env), np.ones(N - 1))) == 3
+    assert "unusable gradient" in arm(env)["stop_reason"]
+
+
+def test_missing_base_reissues_only_what_is_missing(env):
+    assert LP.main(["init", "team", GRID]) == 0
+    A = arm(env)
+    assert advance(env, write_grad(env, A, np.ones(N) * 1e-3)) == 0
+    A = arm(env)
+    miss = f"{A['pending']}_base_k1"
+    assert advance(env, write_line(env, A, lambda t, k: 233.0, missing=(miss,))) == 0
+    A = arm(env)
+    assert A["stage"] == "line" and A["i"] == 0
+    assert [c["name"].split("_")[-2:] for c in batch(env, A)] == [["base", "k1"]]
+    assert advance(env, write_line(env, A, lambda t, k: 232.0)) == 0
+    A = arm(env)
+    # the candidates' frames came from the first batch (233), the base's frame 1 from the second (232)
+    assert A["i"] == 1 and A["history"][-1]["candidates"]["a1"]["delta_s"] == pytest.approx(DTDD * 2 * 0.5 / 1e3)
+
+
+def test_illegal_candidates_mean_too_big(env):
+    assert LP.main(["init", "team", GRID]) == 0
+    A = arm(env)
+    assert advance(env, write_grad(env, A, np.ones(N) * 1e-3)) == 0
+    A = arm(env)
+    assert advance(env, write_line(env, A, lambda t, k: 233.0, legal=lambda t: t == "base")) == 0
+    A = arm(env)
+    h = A["history"][-1]
+    assert h["candidates"]["a05"]["ok"] is False and h["verdict"] == "too_big" and A["radius_mm"] == 0.25
+
+
+def test_aws_backend_exit_code(env):
+    assert LP.main(["init", "team", GRID, "--grad-backend", "aws"]) == LP.EXIT_AWS
+    (c,) = batch(env, arm(env))
+    assert c["bg_div"] == 12.889 and c["runner"] == "aws"
+    with pytest.raises(SystemExit):
+        LP.main(["init", "team", GRID, "--arm", "x", "--grad-bg-div", "12.889"])   # github backend: too big
+
+
+def test_two_arms_have_their_own_files(env, monkeypatch):
+    monkeypatch.setattr(LP, "body_metric_now", lambda A, evo: str(_metric_file(env)))
+    assert LP.main(["init", "team", GRID]) == 0
+    assert LP.main(["init", "team", GRID, "--kind", "random", "--max-iter", "2"]) == 0
+    R = arm(env, "random")
+    assert R["stage"] == "line" and len(batch(env, R)) == 8
+    d = np.asarray(R["direction"])
+    assert d @ (C_METRIC * d) / AREA == pytest.approx(1.0)
+    assert advance(env, write_line(env, R, lambda t, k: 233.0 - 4.0 * (t == "a2"))) == 0
+    R = arm(env, "random")
+    assert R["history"][-1]["accepted"] == "a2" and R["radius_mm"] == 1.0 and R["stage"] == "line"
+    assert arm(env)["stage"] == "grad"                     # the adjoint arm is untouched
+    assert sorted(LP.arms()) == ["adjoint", "random"]
+
+
+def _metric_file(env):
+    p = env / "m.npz"
+    np.savez(p, M=C_METRIC * np.eye(N), area_mm2=AREA)
+    return p
+
+
+def test_wing_numbers_join_the_body(env, monkeypatch):
+    """--wing: x = [u; s]; the grad case asks for wing_grad; a number at a topology boundary is held."""
+    names = ["rw_rise", "rwsup_out"]
+    monkeypatch.setattr(LP, "wing_start", lambda evo, layout, nm: ({"rw_rise": (-13.5, 13.5), "rwsup_out": (-60.0, 60.0)},
+                                                                   [0.0, 0.5]))
+    assert LP.main(["init", "team", GRID, "--wing", ",".join(names)]) == 0
+    A = arm(env)
+    (c,) = batch(env, A)
+    assert c["wing_grad"] == "rw_rise,rwsup_out" and json.loads(c["wing"]) == {"rw_rise": 0.0, "rwsup_out": 30.0}
+    g0 = np.random.default_rng(4).standard_normal(N) * 1e-3
+    wing = {"names": names, "dT_ds_s": [2e-3, None], "branch_change": ["rwsup_out"],
+            "metric_mm2": [[900.0, 0.0], [0.0, 900.0]], "surface_area_mm2": 3000.0}
+    assert advance(env, write_grad(env, A, g0, wing=wing)) == 0
+    A = arm(env)
+    d = np.asarray(A["direction"])
+    assert len(d) == N + 2 and d[N + 1] == 0 and d[N] < 0           # rwsup_out held; rw_rise moved against +dT/ds
+    Mfull = LP.blockdiag(C_METRIC * np.eye(N), 900.0 * np.eye(2))
+    assert d @ Mfull @ d / (AREA + 3000.0) == pytest.approx(1.0)
+    drag = {"base": 233.0, "a05": 232.5, "a1": 229.0, "a2": 234.0}
+    assert advance(env, write_line(env, A, lambda t, k: drag[t])) == 0
+    A = arm(env)
+    assert A["history"][-1]["accepted"] == "a1" and len(A["u"]) == N and A["s"][1] == 0.5
+
+
+def test_wing_arm_without_wing_grad_retries(env, monkeypatch):
+    monkeypatch.setattr(LP, "wing_start", lambda evo, layout, nm: ({"rw_rise": (-13.5, 13.5)}, [0.0]))
+    assert LP.main(["init", "team", GRID, "--wing", "rw_rise"]) == 0
+    assert advance(env, write_grad(env, arm(env), np.ones(N) * 1e-3)) == 0
+    A = arm(env)
+    assert A["stage"] == "grad" and "wing_grad" in A["history"][-1]["gate"]
 
 
 def test_real_race_time(tmp_path):
@@ -264,65 +338,3 @@ def test_real_race_time(tmp_path):
     res, rec = (json.loads((src / f).read_text()) for f in ("result.json", "rec.json"))
     assert T == pytest.approx(SL.race_time(rec, 2 * res["drag_mN"] / 1e3, 2 * res["lift_mN"] / 1e3), abs=1e-12)
     assert se == pytest.approx(0.185 * 2 * res["drag_block_se_mN"] / 1e3, rel=0.02)
-    print(f"\nP0 frame 0: T {T:.5f} s, block SE {se * 1e3:.4f} ms (drag {res['drag_mN']:.1f}, lift {res['lift_mN']:.1f} mN half car)")
-
-
-def test_race_time_without_checkout(env, monkeypatch):
-    """No evolution checkout: the case job's race_time_s / dT_dD20_s_per_N are used; with neither, advance refuses
-    (exit 2) and leaves the state as it was, so the stage can be advanced again once the checkout is there."""
-    monkeypatch.setattr(LP, "race_eval", LP._race_eval_evo)
-    monkeypatch.setenv("CARHYBRID_EVO", str(env / "no_checkout"))
-    assert LP.main(["init", "team", GRID, "--arm", "random"]) == 0
-    A = arm(env, "random")
-    R = write_line(env, A, lambda t, k: 233.0)
-    before = (env / "loop" / "state.json").read_text()
-    assert advance(env, R) == 2 and (env / "loop" / "state.json").read_text() == before
-    for c in R.iterdir():
-        r = json.loads((c / "result.json").read_text())
-        r.update(race_time_s=0.81 - 0.001 * c.name.endswith(("a1_k0", "a1_k1")), dT_dD20_s_per_N=DTDD)
-        (c / "result.json").write_text(json.dumps(r))
-    assert advance(env, R) == 0
-    h = arm(env, "random")["history"][-1]
-    assert h["accepted"] == "a1" and h["candidates"]["a1"]["delta_s"] == pytest.approx(-0.001)
-
-
-def test_wing_numbers_join_the_body(env, monkeypatch):
-    """--wing: x = [u; s]; the grad case asks for wing_grad, the line moves both, acceptance splits them back."""
-    names = ["rw_rise", "rwsup_out"]
-    monkeypatch.setattr(LP, "wing_start", lambda evo, layout, nm: ({"rw_rise": (-13.5, 13.5), "rwsup_out": (-60.0, 60.0)},
-                                                                   [0.0, 0.5]))
-    assert LP.main(["init", "team", GRID, "--wing", ",".join(names)]) == 0
-    A = arm(env)
-    assert A["wing_names"] == names and A["s"] == [0.0, 0.5]
-    c = check_request(env, A, "grad", 1)[0]
-    assert c["wing_grad"] == "rw_rise,rwsup_out" and json.loads(c["wing"]) == {"rw_rise": 0.0, "rwsup_out": 30.0}
-    # a grad without wing_grad.json stops the arm (the wing numbers would be moved blind)
-    rng = np.random.default_rng(4)
-    g0 = rng.standard_normal(N) * 1e-3
-    R = write_grad(env, A, g0)
-    gw = [2e-3, None]                                       # rwsup_out: a branch change, no derivative
-    (R / A["pending_cases"][0] / "wing_grad.json").write_text(json.dumps({"names": names, "dT_ds_s": gw,
-                                                                          "branch_change": ["rwsup_out"]}))
-    assert advance(env, R) == 0
-    A = arm(env)
-    full = np.r_[g0, 2e-3, 0.0]
-    assert len(A["direction"]) == N + 2 and np.allclose(A["direction"], -full / np.linalg.norm(full))
-    cases = check_request(env, A, "line", 8)
-    a1 = next(c for c in cases if c["name"].endswith("_a1_k0"))
-    w = json.loads(a1["wing"])
-    s_a1 = np.clip(np.r_[0.0, 0.5] + 0.25 * np.asarray(A["direction"][N:]), -1, 1)
-    assert w["rw_rise"] == pytest.approx(13.5 * s_a1[0], abs=1e-5) and w["rwsup_out"] == pytest.approx(60 * s_a1[1], abs=1e-5)
-    drag = {"base": 233.0, "a05": 232.5, "a1": 231.0, "a2": 234.0}
-    assert advance(env, write_line(env, A, lambda t, k: drag[t])) == 0
-    A = arm(env)
-    assert A["history"][-1]["accepted"] == "a1" and len(A["u"]) == N and np.allclose(A["s"], s_a1, atol=1e-6)
-    c = check_request(env, A, "grad", 1)[0]
-    assert json.loads(c["wing"])["rw_rise"] == pytest.approx(13.5 * s_a1[0], abs=1e-5)
-
-
-def test_wing_arm_without_wing_grad_stops(env, monkeypatch):
-    monkeypatch.setattr(LP, "wing_start", lambda evo, layout, nm: ({"rw_rise": (-13.5, 13.5)}, [0.0]))
-    assert LP.main(["init", "team", GRID, "--wing", "rw_rise"]) == 0
-    A = arm(env)
-    assert advance(env, write_grad(env, A, np.ones(N) * 1e-3)) == 3
-    assert "wing_grad" in arm(env)["stop_reason"]
