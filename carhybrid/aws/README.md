@@ -157,11 +157,11 @@ hosted runners.
    **No AWS key is stored in GitHub.**
 2. In GitHub → Settings → Secrets and variables → Actions → **Variables**, set the values `aws_setup.sh` prints:
    - `CARHYBRID_AWS_ROLE`, `CARHYBRID_AWS_REGION`, `CARHYBRID_AWS_BUCKET`, `CARHYBRID_AWS_SG`;
-   - optional: `CARHYBRID_AWS_SUBNET`, `CARHYBRID_AWS_TYPE` (a type list as `TYPE`), `CARHYBRID_AWS_MAX_RESUMES`
+   - optional: `CARHYBRID_AWS_SUBNET`, `CARHYBRID_MACHINE_TYPES` (a type list as `TYPE`), `CARHYBRID_MAX_RESUMES`
      (default 3).
 
    None of them is a secret.
-3. That is all. When `loop.py advance` exits 4, the collect step of `carhybrid.yml` dispatches `carhybrid_cloud.yml`
+3. Set `CARHYBRID_CLOUD=aws` (the default; `gcp` and `oci` work the same way: carhybrid/cloud/README.md). That is all. When `loop.py advance` exits 4, the collect step of `carhybrid.yml` dispatches `carhybrid_cloud.yml`
    (`action=launch`). That workflow then:
    - runs `launch.sh` and records the run in `carhybrid/aws/pending/`;
    - polls S3 every 5 minutes;
