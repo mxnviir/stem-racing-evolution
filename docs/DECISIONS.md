@@ -166,6 +166,19 @@ make the search itself able to find, keep and re-judge such combinations:
   - two arms shared one state file; L17.
   - `constraints.surface_maps` built its "exact linear" Jacobian through a clamp.
   - BO: the five issues in BO.md's table.
+- **Motif cars, real builder (X7b), 2026-11-28:**
+  - Built as given: 0 of 4 legal.
+    - Surfaces: the halo face not joined, T5.5 wall, team-number room, halo pocket.
+    - Level set: no wheel support could be built where the channel removed the floor.
+  - With rule CSG (G6b) and the axle fade (X11): 1 of 4 legal. The level-set tunnel is legal, with a 2.4 mm channel
+    kept in the built car. Still illegal:
+    - level-set catamaran: the halo face joint, the nose-joint bond;
+    - surfaces catamaran: 6 checks;
+    - surfaces tunnel: no front support.
+  - The channel kept after CSG and the build: 0–2.4 mm of the seeds' 1.5–7.8 mm. The rules' required solid near the
+    centre line (the cargo from z ≈ 13 mm, the marking-room deck) does cap it.
+  - The halo-face joint is the most common remaining failure. An 8 mm joint is shorter than one surfaces control
+    spacing (~11 mm), so the genome cannot draw it: a 24 mm joint is under test (V5).
 - **Front wheel-support stress** (`P4.load_front_bearing_sag` / `P4.load_front_arm_stress`) fails on two different cars
   (L01 with vend1's wing; the level-set version of the team body). The support engine sizes the support for the
   body it lands on. If evolved bodies hit it often, the engine's sizing search needs widening (a builder change).
@@ -175,6 +188,18 @@ make the search itself able to find, keep and re-judge such combinations:
 - **The wing gradient's exact test.** It fails for `rw_rise`: predicted 87 mm³, rebuilt 0 (a pure translation). The
   likely cause is the open surface where the struts meet the wing, which the signed-distance map does not close.
   `rw_sweep` reads 0.896 against a 0.9 mark. To fix before wing numbers enter the loop.
+- **plumb2 (GitHub run 46191728681, commit 29b4387, before rule CSG and the 24 mm joint), 2026-11-28:**
+  - Team car, bg 4.2: meshed (119 k cells, Mesh OK), then `decomposePar` died with SIGFPE in `boundBox`. This is
+    the known intermittent crash of coarse layered meshes (audit/README 2026-11-27; ROUTES 2026-11-21).
+    `fine_adjoint.sh` retries it, but matched only the wording "died with <Signals.SIGFPE". This run printed
+    "OpenFOAM stage failed (exit -8)", so the case stopped on its first try. Both wordings now match, with up to 4 tries.
+  - Level-set streamline genome: illegal on the runner (`T4.4.4_halo_fits_pocket`), with the 8 mm joint and no CSG.
+    Locally, the same seed built legal before the joint change. To be rebuilt with the current default.
+  - L01 with its wing: still running at the time of writing.
+- **org_noise (GitHub run 46190219907, same commit):** OS0 failed its build on all 4 frames (`rw_supported`,
+  `attached_rwing`: the rear wing found no landing on the LP-projected body). It is the same failure as the first
+  surfaces seed, so the wing landing is now a repeated failure, not a one-off. OL2 frame 0 scored; the other 19
+  jobs were still running.
 - **The L01 car with vend1's wing numbers is illegal** on the local build (front wheel-support stresses); legal on
   GitHub's earlier build of the same case. Non-determinism near a limit, to be checked.
 - **The level-set path** had a bug (the lattice box clamped φ ≥ 0: an empty body). Fixed, not yet rebuilt.

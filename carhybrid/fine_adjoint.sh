@@ -61,11 +61,13 @@ json.dump({"name": "$NAME", "design": "folder:$CAR/cfd", "k": int("$K"), "bg_div
            "np": int("$SCORE_NP"), "keep_state": "$WORK/state", "timeout_s": int("${SCORE_TIMEOUT_S:-60000}")},
           open(sys.argv[1], "w"))
 PY
-for TRY in 1 2 3; do
+for TRY in 1 2 3 4; do
   $PY -W ignore audit/run_case.py "$ADJ" "$WORK/case.json" "$OUT" | tail -1
   # decomposePar of a coarse layered mesh dies with SIGFPE in boundBox now and then, on a decomposition that changes
-  # from run to run (seen at bg_div 4 on the same car: passed, then failed); it fails in the first minutes, so retry
-  if grep -q "decomposePar -force' died with <Signals.SIGFPE" "$OUT/prodcheck.log" 2>/dev/null && [ $TRY -lt 3 ]; then
+  # from run to run (seen at bg_div 4 on the same car: passed, then failed); it fails in the first minutes, so retry.
+  # Two wordings of the same death: "... died with <Signals.SIGFPE ...>" and "OpenFOAM stage failed (exit -8):
+  # decomposePar -force" (plumb2, 2026-11-28: the second was missed and the case stopped on its first try)
+  if grep -q -E "decomposePar -force' died with <Signals.SIGFPE|failed \(exit -8\): decomposePar" "$OUT/prodcheck.log" 2>/dev/null && [ $TRY -lt 4 ]; then
     say "decomposePar SIGFPE (try $TRY): meshing again"; continue
   fi
   break

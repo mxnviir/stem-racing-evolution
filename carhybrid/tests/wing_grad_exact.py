@@ -46,17 +46,22 @@ def main():
         npz = Path(td) / "sens.npz"
         np.savez(npz, Xs=P * 1e-3, dD_dXs=N * A[:, None], D_N=0.18)          # 'drag' = volume (mm^3 per mm)
         names = opt("--names").split(",") if opt("--names") else None
-        out = WG.main(evo, car, str(npz), str(Path(td) / "g.json"), names=names, quiet=True)
+        out = WG.main(evo, car, str(npz), str(Path(td) / "g.json"), names=names, quiet=True, want_union=True)
     rho = None
     rows, big = [], 0.0
     import component_contract as cc, assembly as AS
     rho = cc.DENSITY_G_CM3[AS.PART_MATERIAL] * 1e-3
+    union = {r["name"]: r.get("dvol_union_mm3") for r in out["rows"]}
     for nm, dD, dm in zip(out["names"], out["dD_ds_N"], out["dm_ds_g"]):
         if dD is None:
             rows.append({"name": nm, "branch_change": True}); continue
         pred = dD / 2.0 * 1e3 * 2.0                          # whole-car 'N' -> mm^3 per unit: 2 x sum A V x 1e-3
-        meas = dm / rho                                      # 2 x d(volume)/ds, mm^3 per unit
-        rows.append({"name": nm, "predicted_mm3": pred, "rebuilt_mm3": meas}); big = max(big, abs(meas))
+        # the reference is the UNION's volume: the chain integrates over the union's surface (the strut roots inside
+        # the wing are not on it). The parts' summed volume (dm / rho, the builder's mass model) differs by the
+        # strut-wing overlap: rw_rise, a pure translation of the wing, changed the overlap and read 87 against 0.
+        meas = union[nm]
+        rows.append({"name": nm, "predicted_mm3": pred, "rebuilt_mm3": meas, "parts_summed_mm3": dm / rho})
+        big = max(big, abs(meas))
     ok_all = True
     for r in rows:
         if "predicted_mm3" not in r:

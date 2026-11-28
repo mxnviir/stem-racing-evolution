@@ -42,7 +42,7 @@ LOFT_COVER_MM = 0.3           # the loft starts this much larger than the rear f
 # left the face 88 % backed on the team car); the deck from there to the canister is
 # the body field's, like any other body surface (the T5.5 zone round the chamber is forced separately). None = the
 # whole loft to the canister, as before.
-LOFT_JOIN_MM = 8.0                  # longer than the 6.35 mm ball: a 3 mm joint did not survive milling (88 % of the face backed)
+LOFT_JOIN_MM = 24.0                 # >= 2 surfaces control spacings (~11 mm): 8 mm could not be drawn by an evolved body (DECISIONS V5)
 LOFT_GAP_MM = 0.1             # ...and this far behind the seat (whose field is sampled at _H: no shared face)
 
 

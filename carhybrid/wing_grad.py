@@ -108,15 +108,28 @@ class Built:
         self.parts = []
         for m in [res["wing"]] + list(res["struts"]):
             q = m.copy(); q.apply_scale(1e3); self.parts.append(q)
-        self.volume_mm3 = float(sum(abs(p.volume) for p in self.parts))
+        self.volume_mm3 = float(sum(abs(p.volume) for p in self.parts))   # the builder's mass model: parts summed
         self.topo = topology(self.info)
+        self._union = None
+
+    @property
+    def union_volume_mm3(self):
+        """The volume inside the union of the parts: what the flow (and the surface chain) sees. Differs from
+        volume_mm3 by the overlap of the struts with the wing, which a move such as rw_rise changes."""
+        if self._union is None:
+            import manifold3d as mf
+            Ms = [mf.Manifold(mf.Mesh(vert_properties=np.asarray(q.vertices, np.float32),
+                                      tri_verts=np.asarray(q.faces, np.uint32))) for q in self.parts]
+            self._union = float(abs(mf.Manifold.batch_boolean(Ms, mf.OpType.Add).volume()))
+        return self._union
 
     def sd(self, P):
         import trimesh
         return np.max([signed(p, P) for p in self.parts], axis=0)
 
 
-def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, one_sided=False, quiet=False):
+def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, one_sided=False, quiet=False,
+         want_union=False):
     t_start = time.time()
     import grad as G
     fr, SL, SS = G.evo_import(evo)
@@ -215,6 +228,8 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
         dD.append(rD / len(frames)); dL.append(rL / len(frames) if have_lift else 0.0)
         dm.append(2.0 * rho * (bp.volume_mm3 - bm.volume_mm3) / hs)
         row.update(dD_ds_N=dD[-1], dL_ds_N=dL[-1], dm_ds_g=dm[-1])
+        if want_union:                                       # the exact test's reference (tests/wing_grad_exact.py)
+            row["dvol_union_mm3"] = 2.0 * (bp.union_volume_mm3 - bm.union_volume_mm3) / hs
         rows.append(row)
         if not quiet:
             print(json.dumps({k: (round(v, 6) if isinstance(v, float) else v) for k, v in row.items()}), flush=True)
