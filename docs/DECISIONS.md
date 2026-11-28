@@ -1,0 +1,123 @@
+# Decision log (2026-11-28 session onward)
+
+Every choice made in the adjoint loop, the layout search, the builder, the genomes and the evolution driver, with
+the reason for it. Where the reason is not strong enough to choose before testing, the alternatives are listed under
+**OPEN** with the test that will decide. The plans themselves:
+- [carhybrid/ARCHITECTURES.md](../carhybrid/ARCHITECTURES.md): the five evolution + adjoint architectures, the AWS
+  gates and the bake-off;
+- [carhybrid/EVOLUTION.md](../carhybrid/EVOLUTION.md): genomes, seeds and the driver;
+- [carhybrid/LOOP.md](../carhybrid/LOOP.md): the trust-region loop;
+- [carhybrid/BO.md](../carhybrid/BO.md): the layout search.
+
+Legend:
+- **OWNER**: the owner decided.
+- **CHOSEN**: decided, with the reason given.
+- **OPEN**: several designs kept until a test decides.
+
+---
+
+## 1. Owner decisions (recorded as given)
+
+| # | Decision | Where it acts |
+|---|---|---|
+| O1 | Goal: the best car in race time on the audit protocol; not beating another method | everything |
+| O2 | Work on `claude/focused-turing-sk9uhe`; the owner merges | branch |
+| O3 | Vendor the car builder and own it | `car/`, `search/`, `cfd/` (docs/VENDORED_BUILDER.md) |
+| O4 | No SimScale compute: remove it | removed; history kept in result records |
+| O5 | Try both body representations, millable surfaces and a 3-D level set, and see which is better | `genome.py`, ARCHITECTURES §4 |
+| O6 | Wings: NACA 0015 and 0° AoA are the only limits beyond the regulations | `rear_wing_engine.T_C` |
+| O7 | Track and chamber height stay fixed | unchanged |
+| O8 | The halo–canister loft may be optimised; no internal voids; it must fit the rest of the car | `halo_seat.LOFT_JOIN_MM`, `genome._project_levelset` |
+| O9 | Compute on GitHub Actions now; everything ready for AWS | `carhybrid_aws.yml`, aws/README §5 |
+| O10 | The owner's audit of bo.py and loop.py: implement what is legitimate | BO.md table, LOOP.md |
+
+## 2. The adjoint loop (`carhybrid/loop.py`, LOOP.md)
+
+| # | Choice | Reason |
+|---|---|---|
+| L1 | CHOSEN: step direction −(M + λI)⁻¹g, M the surface-displacement metric | Independent of how the numbers are scaled. The old Euclidean unit-box direction mixed mm-per-unit body numbers with range-fraction wing numbers, and its size depended on how many numbers there were. M was checked against the field's own finite difference to 4 digits (0.5320 against 0.5319 mm) |
+| L2 | CHOSEN: λ = 10⁻³ × the mean diagonal of M | Only regularises the null directions (numbers that move no surface, e.g. held by a mask), whose gradient is 0 anyway; small enough not to bias the rest. OPEN only if a direction turns out dominated by λ (`direction_info` logs it) |
+| L3 | CHOSEN: trust radius in mm RMS of surface motion, start 0.5 mm, limits 0.1–4 mm | 0.5 mm ≈ P1's drag step (0.43 mm RMS), which moved the drag by about 15 mN, well above noise. 0.1 mm is below anything a score can resolve. 4 mm is about the seed box (6 mm per unit) |
+| L4 | CHOSEN: step sizes a = 0.5, 1, 2 × r | Kept from the original design: it brackets the radius by factors of 2, three candidates per line |
+| L5 | CHOSEN: the radius follows the winning step (r ← a·r) | The step that won is the best measured scale. A fixed ×1.5 / ×0.5 ignores which step won |
+| L6 | CHOSEN: verdicts "too small" (double r, same direction, ≤ 2 times), "too big" (halve r, new gradient), "inconclusive" (new gradient) | The measurements say why a line failed. Only "too big" means the linear model failed. "Too small" needs a larger step, not a new adjoint |
+| L7 | OPEN: RELINES = 2 | No data. Alternatives 1–3; logged per arm, revisit after the first arm |
+| L8 | CHOSEN: acceptance Δ ≤ −3 SE and Δ ≤ −0.1 ms, SE = max(block SE, pooled s/√K) | The two-frame SE had 1 degree of freedom (a t₁ statistic: 3 SE ≈ p 0.10). Pooling gives the SE its true precision. 3 SE was the owner's original mark, kept |
+| L9 | CHOSEN: noise prior 0.46 ms, 6 dof | The per-frame scatter of the paired race-time differences in P1's six comparisons (`results/p1/p1_analysis.json`), the only measured paired data on this pipeline |
+| L10 | CHOSEN: frame pairs (0, 1) and (2, 3) alternate per direction; a reline keeps its pair | Rotation stops a step that only exploits one frame's meshing from being accepted again and again. Keeping the pair on a reline reuses its scores |
+| L11 | CHOSEN: every score cached by the design's numbers | A re-run of the same design on the same frame is the same mesh and nearly the same number; re-running the base each line wasted two jobs |
+| L12 | CHOSEN: gate failures retried on the next frame, up to 2 times, then continue with earlier gradients or stop | One failed frame (meshing, GMRES) is not evidence that the adjoint fails at this shape |
+| L13 | CHOSEN: a wrong-length or non-finite gradient stops the arm | That is a bug, not noise |
+| L14 | CHOSEN: wing numbers at a topology boundary are held by the line; one-sided derivative when only one side changes topology | No derivative exists at a boundary; a one-sided one is exact on its branch. Evolution owns the discrete changes |
+| L15 | CHOSEN: GitHub grad backend at bg_div 4.5; AWS at 12.889 | 16 GB runners only fit a ~130 k-cell adjoint. P1 found coarse gradients predictive on the team car |
+| L16 | OPEN: whether the coarse gradient predicts on organic shapes | Gate G3 (ARCHITECTURES §1) |
+| L17 | CHOSEN: one state file per arm, batches in `loop/batches/`, atomic saves | Two arms editing one file collided in the collect step's rebase |
+| L18 | CHOSEN: the random control arm is kept as an option, not run by default | Goal O1 is the best car, not a method claim; it costs as much as the real arm |
+
+## 3. The layout search (`bo.py`, `bo_model.py`, BO.md)
+
+| # | Choice | Reason |
+|---|---|---|
+| B1 | CHOSEN: model drag, lift and the car's own mass separately; push them through the race model's partials with the exact lead kink | Mass above 48.2 g is a deterministic kink worth up to +44 ms (seen in bo_1); a stationary GP on T can only blur it |
+| B2 | CHOSEN: length-scale prior log ℓ ~ N(√2 + ½ log d, √3) | Hvarfner et al. 2024's prior for vanilla BO in many dimensions; prevents the 16–24-point ARD overfit |
+| B3 | CHOSEN: EI on latent predictions; best = lowest posterior mean of a timed car | Noisy EI otherwise chases the luckiest frame |
+| B4 | CHOSEN: MIN_SEP = 0.15 between picks of one batch | Found in testing: with ~10 mN fitted noise the believer barely lowers the variance at a pick, so the batch collapsed onto one point. 0.15 is about half the smallest fitted length scale |
+| B5 | CHOSEN: Sobol counted by cars asked; MIN_FIT = 8 timed cars before the model | A crashed build had turned a whole batch into Sobol. 8 is the fewest timed cars for which the MAP fit was stable in tests |
+| B6 | CHOSEN: the race model's partials at the best timed car | Its race model is closest to where the search looks; the residual GP absorbs the rest |
+| B7 | OPEN: re-rank the final picks with the exact race model per layout (about 3 s compile each) | Not needed in the synthetic test (picks within 1 ms of the optimum); add if the residual GP proves rough |
+
+## 4. The builder (vendored)
+
+| # | Choice | Reason |
+|---|---|---|
+| V1 | CHOSEN: vendor e9c896b with every evo_patches fix applied, replacing the stale copy | O3. The stale copy was a strict subset (checked file by file), the cause of the 10-against-12 gene mismatch |
+| V2 | CHOSEN: race model, shape grid and layout names kept under neutral names; SimScale removed | O4. The code is unchanged |
+| V3 | CHOSEN: rear wing t = 0.15 × local chord everywhere, no camber; T_C a module constant | O6. Every legal chord (15.3–25 mm) gives 2.3–3.75 mm, inside T9.5.3's 2–6 mm, so the profile is never clipped |
+| V4 | OPEN: front-wing freedoms (sweep, dihedral, taper, endplates, up to 3 elements, all NACA 0015, 0°) | The owner allows them. A front-wing engine extension is needed. Not started |
+| V5 | CHOSEN (under test): the loft is free except a joint behind the halo face; 8 mm long | O8. The referee checks the face is backed, not that the deck reaches the canister. 3 mm left the face 88 % backed. **8 mm still fails on the team car** (`team_halo_face_joined`), so length is not the cause: OPEN, the joint is being diagnosed (§7) |
+| V6 | CHOSEN: `Freeform.bspline` for evolved bodies (values are B-spline coefficients) | Interpolating splines gave every rule row a reach over the whole grid: 30 % of the matrix non-zero, and the coefficients zig-zagged ±60 mm in projection. With the local basis 3.5 % is non-zero. The team seed keeps interpolation (unchanged) |
+| V7 | CHOSEN: the level-set body enters through `Freeform.from_dict` / `freeform.field` dispatch on `kind` | run_car, param_body, the nose and nose_split then need no change |
+
+## 5. Genomes (`genome.py`)
+
+| # | Choice | Reason |
+|---|---|---|
+| G1 | CHOSEN: surfaces genome = absolute 24 × 9 × 12 control grids (720 numbers) | It is the set a 3-axis ball mill from top, bottom and sides can cut. The resolution matches the seed's own grid |
+| G2 | OPEN: the level-set lattice spacing, 4 mm (76 × 12 × 19) | 4 mm is the smallest whose coefficient count (17 k; ~3–5 k active) keeps the dense metric small and JSON ~100 kB. Alternatives 3 mm (finer, 2.4× the coefficients) and 6 mm; decide by whether 4 mm can draw what the 3.175 mm ball can mill (bake-off R) |
+| G3 | CHOSEN: one fixed lattice for every level-set car | Crossover is then node by node; no resampling |
+| G4 | CHOSEN: five generators (streamline, blobs, pods, cppn, team) | Different topological and structural families, each a start only. The seed evolution found CPPNs poor as genomes (27 of 40 mutations did nothing) but useful as seed generators: used that way |
+| G5 | OPEN: generator mix (equal shares today) | The archive's later cell owners show which families give winners; reweight after bake-off R |
+| G6 | CHOSEN: projection onto the rules before every build | Rules become part of the genome: the masks rarely act, the gradient sees a body the builder will not overwrite. The masks and referee stay final |
+| G7 | CHOSEN: surfaces projection = one LP: 200 × violation + L1 movement + 4 × L1 curvature of the correction | 200: violation dominates, but a ~0.2 mm saving does not justify a 1 mm move. 4: enough to stop zig-zags (max move 60 → 33–56 mm, these are real moves such as emptying the wheel columns). The two-step LP + QP took > 10 min on a random seed |
+| G8 | OPEN: the weights 200 and 4 | Set on 5 seeds of one layout; revisit if projected seeds build illegal for rows the LP marks as met |
+| G9 | CHOSEN: 2 mm masks for projection | 7.5 k rows instead of 24 k, 5–10 s. The 1 mm masks remain the builder's |
+| G10 | CHOSEN: level-set projection = damped least squares on the violated points, enclosed voids made required solid | Minimum change per round. A block-Kaczmarz version diverged on the team seed (coefficients 10¹⁷). The void fill implements O8's "no internal voids" |
+| G11 | CHOSEN: mutation = 1–3 of bump (σ ≈ 2.5 mm), ripple, grow/shrink (σ 0.8 mm); layout ±0.05 with p 0.3; switches p 0.1 | Small enough that a parent's good features mostly survive, large enough to be measurable (a few mN). OPEN: strengths, tuned by the improvement rate per operator, which `evolve.py` logs through `op` |
+| G12 | CHOSEN: crossover = blend across a plane (mostly x) with a 10–40 mm transition | Front of one car and back of another is the physically meaningful recombination; a smooth blend avoids a step |
+
+## 6. Evolution driver (`evolve.py`) and the architectures
+
+| # | Choice | Reason |
+|---|---|---|
+| E1 | OPEN: the architecture (A explore-then-polish, B memetic, C bilevel, D adjoint-screened, E gradient-enhanced surrogate) | Cannot be chosen before testing: bake-off, ARCHITECTURES §5, decision rule fixed there. B is built first because it is the base D needs |
+| E2 | CHOSEN: noise prior 0.78 ms (2.1 mN half car × 2 × 0.185 ms/mN), 6 dof | The seed evolution's pooled frame scatter on unfamiliar shapes (27 dof). Its 0.57 mN figure, from near-team shapes, cost it its finalists |
+| E3 | CHOSEN: an elite needs ≥ 2 frames; a newcomer must beat a cell holder by ≥ 2 SE | The seed evolution's winner's curse came from one-frame elites |
+| E4 | OPEN: archive descriptors = car mass without lead × frontal area | Both known at build time, without CFD. Mass decides the lead kink, area the drag scale. Alternatives: volume, wing topology, body topology (genus) for the level set. Decide by archive coverage in bake-off R |
+| E5 | OPEN: bins (mass 44/46/48.2/50/52.5 g; area 1400–2300 mm²) | Set around the team car; re-centre after the first two generations' data |
+| E6 | CHOSEN: representation shares 50/50 for 4 generations, then by improvement over the last 3, floor 30 % | Equal opportunity first (O5), then allocation by evidence without starving either |
+| E7 | CHOSEN: mass screen margin = 3 pooled SE | The car is dropped only if its exact mass alone (with the best car's drag and lift) is clearly slower: a car that could still win is never screened out |
+| E8 | CHOSEN: adjoint children at a = 0.5 and 1 × the elite's radius; radius ×1.5 when a child wins, ×0.75 when it loses | Softer than the loop's ×2 / ×0.5: one paired comparison per generation, not a bracketing line |
+| E9 | OPEN: per generation, per representation: 5 children, 2 adjoint children, 2 extra frames, 1 gradient | A first guess at the exploration / exploitation / confirmation split; architecture D changes it. Tuned in the bake-off |
+
+## 7. Known open problems (not decisions, but recorded so they are not lost)
+
+- **The halo joint.** With the loft free, the team car fails `team_halo_face_joined`, at 3 mm and at 8 mm (88 % of
+  the face backed, missing at y 0.8–12.2, z 29.8–33.8). Being diagnosed. If it cannot be fixed quickly, the
+  fallback is the full loft forced again for the team seed only, and the joint for evolved bodies.
+- **The wing gradient's exact test.** It fails for `rw_rise`: predicted 87 mm³, rebuilt 0 (a pure translation). The
+  likely cause is the open surface where the struts meet the wing, which the signed-distance map does not close.
+  `rw_sweep` reads 0.896 against a 0.9 mark. To fix before wing numbers enter the loop.
+- **The L01 car with vend1's wing numbers is illegal** on the local build (front wheel-support stresses); legal on
+  GitHub's earlier build of the same case. Non-determinism near a limit, to be checked.
+- **The level-set path** had a bug (the lattice box clamped φ ≥ 0: an empty body). Fixed, not yet rebuilt.
+- **`genome_grad.py`** has not yet run on DAFoam output; its exact test is to be redone with the fix above.

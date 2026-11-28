@@ -22,6 +22,11 @@ evo_patches/    the builder fixes, now applied in car/ and search/ (kept for the
 docs/           how the builder works, the rules map, every parameter, every method tried
 ```
 
+**Plans and decisions:** [carhybrid/ARCHITECTURES.md](carhybrid/ARCHITECTURES.md) (how evolution and the adjoint
+work together: five architectures, the AWS gates, the bake-off), [carhybrid/EVOLUTION.md](carhybrid/EVOLUTION.md)
+(genomes, seeds, driver), [carhybrid/LOOP.md](carhybrid/LOOP.md) (the trust-region loop),
+[docs/DECISIONS.md](docs/DECISIONS.md) (every choice with its reason, and what is left open for testing).
+
 Start with [carhybrid/METHOD.md](carhybrid/METHOD.md) (the method and its state), then
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (how a car flows through the builder) and
 [docs/RULES.md](docs/RULES.md) (every regulation and its check).
