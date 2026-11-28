@@ -3,8 +3,10 @@
 **The method in one page: [METHOD.md](METHOD.md).** One page per piece is linked; this page says what exists, what it showed, and what is still open.
 Repositories:
 - `mxnviir/stem-racing-evolution`, this branch: everything below.
-- `mxnviir/stem-racing-adjoint`: the CFD and DAFoam code, pinned at `9ab9092`, patched at run time; nothing is
-  committed there.
+- The adjoint code (OpenFOAM installer, case setup and meshing, the scoring protocol, the DAFoam case machinery) is
+  **vendored in this branch** since 2026-11-28 (`vendor/adjoint/`, copied unchanged from
+  `mxnviir/stem-racing-adjoint` `9ab9092`, `VENDORED.md`). No run reaches the other repository; nothing is committed
+  there.
 
 The builder is the evolution repo's branch `claude/loving-keller-q72mvv` at `e9c896b`. It is read only and patched at
 run time by `evo_patches/`.
