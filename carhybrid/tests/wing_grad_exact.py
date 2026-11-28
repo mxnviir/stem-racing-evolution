@@ -31,16 +31,20 @@ def main():
     ctx = pickle.loads((car / "evo" / "parts" / "rwing_ctx.pkl").read_bytes())
     base = WG.Built(rwe, ctx["design"], ctx)
     n = int(opt("--n") or 20000)
-    P, A, N = [], [], []
-    for q in base.parts:                                   # area-weighted points on each part, own normals
+    P, A, N, O = [], [], [], []
+    for j, q in enumerate(base.parts):                     # area-weighted points on each part, own normals
         k = max(200, int(n * q.area / sum(p.area for p in base.parts)))
         pts, tri = trimesh.sample.sample_surface_even(q, k, seed=1)
         P.append(pts); N.append(q.face_normals[tri]); A.append(np.full(len(pts), q.area / len(pts)))
-    P, N, A = np.concatenate(P), np.concatenate(N), np.concatenate(A)
-    # drop points inside another part (the strut's root inside the wing): not on the union's surface
+        O.append(np.full(len(pts), j))
+    P, N, A, O = np.concatenate(P), np.concatenate(N), np.concatenate(A), np.concatenate(O)
+    # drop points inside ANOTHER part or on it (within 0.05 mm: a strut top flush with the wing's underside): not on
+    # the union's surface, which is all the flow (and DAFoam's mesh) has. Before, only points > 0.05 mm inside were
+    # dropped, so a flush contact kept both faces, whose motions cancel where the union gains volume.
     inside = np.zeros(len(P), bool)
-    for q in base.parts:
-        inside |= WG.signed(q, P) > 0.05
+    for j, q in enumerate(base.parts):
+        o = O != j
+        inside[o] |= WG.signed(q, P[o]) > -0.05
     P, N, A = P[~inside], N[~inside], A[~inside]
     with tempfile.TemporaryDirectory() as td:
         npz = Path(td) / "sens.npz"
@@ -52,25 +56,28 @@ def main():
     import component_contract as cc, assembly as AS
     rho = cc.DENSITY_G_CM3[AS.PART_MATERIAL] * 1e-3
     union = {r["name"]: r.get("dvol_union_mm3") for r in out["rows"]}
+    nonsm = {r["name"]: (r.get("nonsmooth"), r.get("held")) for r in out["rows"]}
     for nm, dD, dm in zip(out["names"], out["dD_ds_N"], out["dm_ds_g"]):
         if dD is None:
-            rows.append({"name": nm, "branch_change": True}); continue
+            rows.append({"name": nm, "held": nonsm[nm][1] or "branch change", "nonsmooth": nonsm[nm][0]}); continue
         pred = dD / 2.0 * 1e3 * 2.0                          # whole-car 'N' -> mm^3 per unit: 2 x sum A V x 1e-3
         # the reference is the UNION's volume: the chain integrates over the union's surface (the strut roots inside
         # the wing are not on it). The parts' summed volume (dm / rho, the builder's mass model) differs by the
         # strut-wing overlap: rw_rise, a pure translation of the wing, changed the overlap and read 87 against 0.
         meas = union[nm]
-        rows.append({"name": nm, "predicted_mm3": pred, "rebuilt_mm3": meas, "parts_summed_mm3": dm / rho})
+        rows.append({"name": nm, "predicted_mm3": pred, "rebuilt_mm3": meas, "parts_summed_mm3": dm / rho,
+                     "nonsmooth": nonsm[nm][0]})
         big = max(big, abs(meas))
     ok_all = True
     for r in rows:
         if "predicted_mm3" not in r:
-            print(f"{r['name']:20s} branch change (no derivative)"); continue
+            print(f"{r['name']:20s} held: {r['held']}"); continue
         p_, m_ = r["predicted_mm3"], r["rebuilt_mm3"]
         ok = (np.sign(p_) == np.sign(m_) or abs(m_) < 0.02 * big) and (abs(p_ - m_) <= 0.1 * abs(m_) or abs(p_ - m_) <= 0.02 * big)
         r["pass"] = bool(ok); ok_all &= ok
         print(f"{r['name']:20s} predicted {p_:10.2f} rebuilt {m_:10.2f} mm3/unit ratio "
-              f"{(p_ / m_ if m_ else float('nan')):6.3f} {'ok' if ok else 'FAIL'}")
+              f"{(p_ / m_ if m_ else float('nan')):6.3f} nonsmooth {r['nonsmooth'] if r['nonsmooth'] is not None else float('nan'):5.2f} "
+              f"{'ok' if ok else 'FAIL'}")
     print("PASS" if ok_all else "FAIL")
     if opt("--out"):
         Path(opt("--out")).write_text(json.dumps({"rows": rows, "PASS": bool(ok_all)}, indent=1, default=float))

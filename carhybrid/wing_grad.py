@@ -16,7 +16,7 @@ search's to change, not a gradient's).
 How: for each number the wing and its struts are REBUILT by the engine itself (rear_wing_engine.build, with every rule
 it applies: placement, T7.9, T9.4-T9.7, the strict span, the struts' stress sizing) at theta_j +- delta * half_j. Each
 DAFoam surface point on the wing or a strut moves along the outward normal at V_ij = d sd_i / d s_j (mm per unit),
-sd = the signed distance to the rebuilt parts (positive inside; union = max over parts). Then exactly as grad.py:
+sd = the signed distance to the point's own part (positive inside): each surface point moves with the part it lies on.
   dD/ds_j = 2 sum_i (G_i . n_i) V_ij (whole car, x 1e-3 for mm -> m), dL/ds_j the same from dL_dXs,
   dm/ds_j = d(parts volume x 2 x ABS density)/ds_j,
   dT/ds_j = dT/dD dD/ds_j + dT/dL dL/ds_j + dT/dm dm/ds_j (the race model's partials at this car, as grad.py).
@@ -43,6 +43,13 @@ DEFAULT_NAMES = ("rw_chord", "rw_half_span", "rw_x_le", "rw_lift", "rw_rise", "r
                  "rwsup_round", "rwsup_mid_x", "rwsup_mid_y", "rwsup_mid_z", "rwsup_swell")
 METRIC_SAMPLES = 3000     # area-weighted sample of the wing's and struts' own surface for the metric
 ON_WING_MM = 0.3          # a DAFoam point within this of the wing or a strut (and nearer it than the body) is on it
+# A number whose surface motion is not linear over the step: the one-sided motions V+ and V- (on the exposed metric
+# sample) differ by more than this share of their mean size. Held like a topology change (the loop's held numbers).
+# Why: the support engine redesigns the strut on every build, and some numbers move its foot in jumps. On the team
+# car, rw_rise moved the strut's bottom 0.26 mm on one step and 0.98 mm on the next; the one-sided chains read -308
+# and +1605 mm^3 per unit against a smooth +966 / +1058 for the volume (2026-11-28). No linear map is right there,
+# and the central difference landed at 0.66 of the truth. Smooth numbers read ~0.0-0.2 (to be confirmed per car).
+NONSMOOTH_MAX = 0.5
 
 
 def ranges(evo):
@@ -123,9 +130,19 @@ class Built:
             self._union = float(abs(mf.Manifold.batch_boolean(Ms, mf.OpType.Add).volume()))
         return self._union
 
-    def sd(self, P):
-        import trimesh
-        return np.max([signed(p, P) for p in self.parts], axis=0)
+    def sd(self, P, own=None):
+        """Signed distance (positive inside). own=None: to the union (max over the parts). own = each point's part
+        index: to that part alone, so a point moves with its own part. The union's max made strut-side points just
+        under the wing read as moving whenever a build moved the wing over them: a band one step wide at every
+        junction that biased the central difference (rw_rise: 634 against 1005 mm^3 per unit, 2026-11-28)."""
+        if own is None:
+            return np.max([signed(p, P) for p in self.parts], axis=0)
+        out = np.zeros(len(P))
+        for k, q in enumerate(self.parts):
+            i = np.flatnonzero(own == k)
+            if len(i):
+                out[i] = signed(q, P[i])
+        return out
 
 
 def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, one_sided=False, quiet=False,
@@ -162,24 +179,30 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
         on = (dw < ON_WING_MM) & (dw < db)
         Q = X[on]
         # outward normals of the parts at the points (the nearest part's face normal)
-        best, nrm = np.full(len(Q), np.inf), np.zeros((len(Q), 3))
-        for q in base.parts:
+        best, nrm, own = np.full(len(Q), np.inf), np.zeros((len(Q), 3)), np.zeros(len(Q), int)
+        for j, q in enumerate(base.parts):
             _, dist, tri = closest(q, Q)
             k = dist < best
-            best[k], nrm[k] = dist[k], q.face_normals[tri[k]]
+            best[k], nrm[k], own[k] = dist[k], q.face_normals[tri[k]], j
         Wn = np.stack([(g[on] * nrm).sum(1) for g in Gs], 1)       # N/m along the outward normal
-        frames.append({"npz": str(p), "Q": Q, "Wn": Wn, "n_on_wing": int(on.sum()), "n_total": int(len(X)),
+        frames.append({"npz": str(p), "Q": Q, "Wn": Wn, "own": own, "n_on_wing": int(on.sum()), "n_total": int(len(X)),
                        "D_N": float(S["D_N"]) if "D_N" in S.files else None,
                        "L_N": float(S["L_N"]) if "L_N" in S.files else None, "has_lift": len(Gs) > 1})
     have_lift = all(f["has_lift"] for f in frames)
-    sd0 = [base.sd(f["Q"]) for f in frames]
+    sd0 = [base.sd(f["Q"], f["own"]) for f in frames]
     # the metric's surface: an area-weighted sample of the parts' own triangles (fixed seed: the same sample per car)
     allc = np.concatenate([q.triangles_center for q in base.parts]); allA = np.concatenate([q.area_faces for q in base.parts])
     rng = np.random.default_rng(20261128)
     pick = rng.choice(len(allc), size=min(METRIC_SAMPLES, len(allc)), replace=False, p=allA / allA.sum())
     Sc = allc[pick]
+    Sown = np.concatenate([np.full(len(q.faces), j) for j, q in enumerate(base.parts)])[pick]
     Sw = np.full(len(Sc), allA.sum() / len(Sc))               # each sample stands for an equal share of the area
-    Ssd0 = base.sd(Sc)
+    Ssd0 = base.sd(Sc, Sown)
+    # the exposed part of the sample, for the smoothness check: not on or in another part, not on the body
+    expo = signed(body, Sc) < -0.05
+    for j, q in enumerate(base.parts):
+        o = Sown != j
+        expo[o] &= signed(q, Sc[o]) < -0.05
     Vcols = {}
 
     rows, dD, dL, dm, branch = [], [], [], [], []
@@ -214,13 +237,25 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
             else:
                 bm, hm = base, 0.0
         hs = hp + hm
-        sP = bp.sd(Sc) if hp > 0 else Ssd0
-        sM = bm.sd(Sc) if hm > 0 else Ssd0
+        sP = bp.sd(Sc, Sown) if hp > 0 else Ssd0
+        sM = bm.sd(Sc, Sown) if hm > 0 else Ssd0
+        if hp > 0 and hm > 0 and expo.any():                 # smoothness: the two one-sided motions must agree
+            w_ = Sw[expo]
+            Vp_, Vm_ = (sP - Ssd0)[expo] / hp, (Ssd0 - sM)[expo] / hm
+            nrm_ = lambda v: float(np.sqrt(np.sum(w_ * v * v)))
+            scale = 0.5 * (nrm_(Vp_) + nrm_(Vm_))
+            row["nonsmooth"] = nl = nrm_(Vp_ - Vm_) / scale if scale > 1e-12 else 0.0
+            if nl > NONSMOOTH_MAX:
+                row["held"] = f"surface motion not linear over the step ({nl:.2f} > {NONSMOOTH_MAX})"
+                branch.append(name); dD.append(None); dL.append(None); dm.append(None); rows.append(row)
+                if not quiet:
+                    print(json.dumps({"name": name, "held": row["held"]}), flush=True)
+                continue
         Vcols[name] = (sP - sM) / hs                         # mm per unit s on the metric's sample
         rD, rL = 0.0, 0.0
         for k, f in enumerate(frames):
-            sp_ = bp.sd(f["Q"]) if hp > 0 else sd0[k]
-            sm_ = bm.sd(f["Q"]) if hm > 0 else sd0[k]
+            sp_ = bp.sd(f["Q"], f["own"]) if hp > 0 else sd0[k]
+            sm_ = bm.sd(f["Q"], f["own"]) if hm > 0 else sd0[k]
             V = (sp_ - sm_) / hs                             # mm per unit s, outward
             rD += 2.0 * float(f["Wn"][:, 0] @ V) * 1e-3
             if have_lift:

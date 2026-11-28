@@ -185,9 +185,40 @@ make the search itself able to find, keep and re-judge such combinations:
 - **Surfaces seeds and legality.** The first projected streamline seed (built before the joint fix) was illegal: its
   rear wing's supports found no landing (`rw_supported`, `attached_rwing`). How often evolved bodies leave the wing
   nowhere to land is to be measured; if often, the wing engine needs a landing search over the body as it is.
-- **The wing gradient's exact test.** It fails for `rw_rise`: predicted 87 mm³, rebuilt 0 (a pure translation). The
-  likely cause is the open surface where the struts meet the wing, which the signed-distance map does not close.
-  `rw_sweep` reads 0.896 against a 0.9 mark. To fix before wing numbers enter the loop.
+- **The wing gradient's exact test (2026-11-28, team wing on the level-set team body).**
+  - *Reference.* The test compared the chain with the parts' summed volume. The chain integrates over the union's
+    surface, so the reference is now the union's volume (`Built.union_volume_mm3`, manifold3d). Points on or within
+    0.05 mm of another part are dropped: they are not on the flow surface.
+  - *Each point moves with its own part.* `wing_grad.py` took the signed distance to the union (max over the parts).
+    Then strut-side points just under the wing read as moving whenever a build lowered the wing over them. Now
+    each point takes the signed distance to its own part. rw_chord: 0.896 → 0.900 (passes).
+  - *The real cause for rw_rise: the map is not smooth.* The support engine redesigns the strut on each build. As
+    the wing rises, the strut's top moves a steady 0.68 mm per step, but its foot moves 0.26 mm, then 0.98 mm. The
+    volume stays smooth: one-sided +966 and +1058 mm³ per unit. The surface motion does not: the one-sided chains read
+    −308 and +1605. No linear map fits such a number, and the central difference landed at 0.66 of the truth.
+  - *Decision W1: hold non-smooth numbers.* `wing_grad.py` compares the one-sided motions on the exposed metric
+    sample. A number whose two motions differ by more than 0.5 of their mean size is held, like a topology change
+    (L14; the loop's `held_numbers`). Each row records the value, so the threshold can be checked per car.
+    - *Why not make the foot smooth instead:* the foot is the support engine's landing search, a discrete design
+      (variants, sizing iterations). Making it continuous is a builder rewrite with its own legality risk. Held
+      numbers still move: through the line search (measured steps) and evolution's discrete moves.
+- **Local builds were missing pymeshlab (found 2026-11-28).** The support engine uses it in some variants and
+  swallowed the ImportError. Without it, every such variant "could not be built", and cars read illegal for no
+  geometric reason. Example: the surfaces tunnel's "no variant of the front support".
+  - The runners and the cloud machines install it, so their verdicts stand.
+  - Local verdicts before 23:00 UTC are suspect wherever a support failed.
+  - `make_car.py` now refuses to start without pymeshlab.
+  - The support engine now names each variant's failure in its error (it said nothing before).
+- **Support sizing (fixed 2026-11-28).** `build_axle_sized` stopped growing as soon as the saddle depth passed
+  10 mm. The deep-saddle variants (×2.5 and ×4 of 3 mm) start at 7.5 and 12 mm, so the ×4 variant was never sized:
+  the team car with the 24 mm joint kept a 2 mm arm, with sag 0.378 mm against the 0.15 mm limit. The caps now
+  limit growth only (`max(cap, starting value)`). The size is clamped at the cap instead of the loop stopping before it.
+- **The 24 mm halo joint (V5).**
+  - Team car: the face is 100 % backed.
+  - Surfaces catamaran: the face is now joined; still failing the nose-joint foam and bond stresses.
+  - OS0 with CSG: 96.8 % backed. It misses at the face's outer edge (y 11.2–12.2, z 30.8–33.8), not along the
+    joint's length: an edge effect that a longer joint does not cure. Open.
+  - With CSG, OS0's earlier failure is gone (on the runner, the rear wing found no landing on the LP-projected body).
 - **plumb2 (GitHub run 46191728681, commit 29b4387, before rule CSG and the 24 mm joint), 2026-11-28:**
   - Team car, bg 4.2: meshed (119 k cells, Mesh OK), then `decomposePar` died with SIGFPE in `boundBox`. This is
     the known intermittent crash of coarse layered meshes (audit/README 2026-11-27; ROUTES 2026-11-21).

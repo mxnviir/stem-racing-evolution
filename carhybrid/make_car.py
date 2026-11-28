@@ -22,6 +22,15 @@ from pathlib import Path
 
 import numpy as np
 
+# The builder's support engine falls back on pymeshlab in some of its variants and used to swallow the import error:
+# without it every such variant "could not be built" and the car read illegal for no geometric reason (local builds,
+# 2026-11-28). The runners install it (PY_DEPS); refuse to build anywhere it is missing.
+try:
+    import pymeshlab  # noqa: F401
+except ImportError as _e:                                    # pragma: no cover
+    raise SystemExit(f"make_car: pymeshlab is required by the builder ({_e}); pip install pymeshlab==2025.7.post1 "
+                     "(and the system's libOpenGL, e.g. apt-get install libopengl0)")
+
 HERE = Path(__file__).resolve().parent
 
 

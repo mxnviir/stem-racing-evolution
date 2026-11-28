@@ -677,6 +677,10 @@ def _structure(part, x_axle, y_side, y_d0, y_bear, R, st):
 def build_axle_sized(sd, body_mm, x_axle, z_axle, R, y_inner, wheel_width, hub_mm, tag="front"):
     """build_axle, with the arm's thickness and the saddle's depth grown until the loads pass."""
     t, h = sd.t_mm, sd.saddle_h_mm
+    # growth caps. A variant may START above the saddle cap (_build_axle_checked's deep-saddle variants, x2.5 and
+    # x4 of 3 mm); before, that stopped the sizing after the first build, so the arm was never thickened (team car
+    # with the 24 mm halo joint, 2026-11-28: the x4 variant kept a 2 mm arm, sag 0.378 mm against 0.15)
+    t_cap, h_cap = max(8.0, t), max(10.0, h)
     for it in range(6):
         r = build_axle(sd, body_mm, x_axle, z_axle, R, y_inner, wheel_width, hub_mm, tag, t_mm=t, h_mm=h)
         s = r["_struct"]
@@ -688,12 +692,11 @@ def build_axle_sized(sd, body_mm, x_axle, z_axle, R, y_inner, wheel_width, hub_m
         s["sizing_iterations"] = it
         if not (np.isfinite(f_t) and np.isfinite(f_h)) or (f_t <= 1.0 and f_h <= 1.0):
             break
-        if f_t > 1.0:
-            t = s["t_mm"] * max(f_t, 1.05)
-        if f_h > 1.0:
-            h = s["saddle_h_mm"] * max(f_h, 1.05)
-        if t > 8.0 or h > 10.0:
+        t_new = min(t_cap, s["t_mm"] * max(f_t, 1.05)) if f_t > 1.0 else t
+        h_new = min(h_cap, s["saddle_h_mm"] * max(f_h, 1.05)) if f_h > 1.0 else h
+        if abs(t_new - t) < 1e-6 and abs(h_new - h) < 1e-6:     # at the caps: nothing left to grow
             break
+        t, h = t_new, h_new
     return r
 
 
@@ -823,13 +826,14 @@ def _build_axle_checked(sd, body_mm, x, z, R, y_in, w, hub, tag):
                # deep enough to cut through, so no foam is left over it (the gate's "or absent")
                dict(saddle_h_mm=sd.saddle_h_mm * 2.5), dict(saddle_h_mm=sd.saddle_h_mm * 4.0)):
         variants.append(dataclasses.replace(sd, **kw))
-    best = None
+    best, why = None, []
     for i, v in enumerate(variants):
         try:
             r = build_axle_sized(v, body_mm, x, z, R, y_in, w, hub, tag)
-        except Exception:                                    # noqa: BLE001  (a variant that cannot be built)
+        except Exception as e:                               # noqa: BLE001  (a variant that cannot be built)
             if i == 0 and len(variants) == 1:
                 raise
+            why.append(f"{type(e).__name__}: {str(e)[:160]}")   # kept for the error below (was discarded)
             continue
         r["_struct"]["disc_r_mm"] = v.disc_r_mm
         g = gates(r, tag)
@@ -841,7 +845,9 @@ def _build_axle_checked(sd, body_mm, x, z, R, y_in, w, hub, tag):
         if best is None or worst > best[2]:
             best = (r, g, worst)
     if best is None:
-        raise RuntimeError(f"support_engine: no variant of the {tag} support could be built")
+        reasons = sorted({w_: why.count(w_) for w_ in why}.items(), key=lambda kv: -kv[1])
+        raise RuntimeError(f"support_engine: no variant of the {tag} support could be built "
+                           f"(x_axle {x:.1f} mm, z_axle {z:.1f} mm; " + "; ".join(f"{n}x {w_}" for w_, n in reasons) + ")")
     return best[0], best[1]
 
 
