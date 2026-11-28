@@ -1,0 +1,74 @@
+{
+ "returncode": 0,
+ "dafoam_s": 3399,
+ "env": {
+  "DAF_ADJ": "Krylov",
+  "DAF_PC_FILL": "0",
+  "DAF_PC_LEVEL": "1",
+  "DAF_GMRES_ITERS": "2000",
+  "DAF_GMRES_RESTART": "200",
+  "DAF_GMRES_TOL": "1e-6",
+  "DAF_FUNCS": "D,L",
+  "DAF_KEEP_UNCONVERGED": "1",
+  "DAF_MAX_SKEW": "1000",
+  "DAF_MAX_NONORTH": "89",
+  "DAF_MAX_ASPECT": "1e6"
+ },
+ "failed": true,
+ "first_residual": 0.0,
+ "last_residual": 9.73006203495e-07,
+ "primal_D_half_N": 0.270881,
+ "D_half_N": 0.27088080232942546,
+ "L_half_N": 0.10750650919432889,
+ "functions": [
+  "D",
+  "L"
+ ],
+ "gradients": [
+  "D",
+  "L"
+ ],
+ "adjoint_method": "Krylov",
+ "n_surface_points": 3114,
+ "primal_s": 44.00807023048401,
+ "adjoint_s": 3343.297737598419,
+ "adjoint_s_per_function": {
+  "D": 2416.6400122642517,
+  "L": 926.6515164375305
+ },
+ "nproc": 4,
+ "gmres_rel_tol": 1e-06,
+ "gmres": {
+  "D": {
+   "seconds": 2372.8,
+   "error": "AnalysisError('Adjoint solution failed!')",
+   "iterations": 2000,
+   "reason": -3,
+   "residual_norm": 1.033856060797402e-05,
+   "converged": false,
+   "gradient_kept_unconverged": true
+  },
+  "L": {
+   "seconds": 900.3,
+   "error": null,
+   "iterations": 2000,
+   "reason": -3,
+   "residual_norm": 5.973006203494668e-06,
+   "converged": false,
+   "gradient_kept_unconverged": false
+  }
+ },
+ "sum_dD_dXs": [
+  -0.09731193881370946,
+  2.04082627077495,
+  4.447455851482083
+ ],
+ "sum_dL_dXs": [
+  2.12991772731845,
+  3.9129935751222935,
+  3.323779324563428
+ ],
+ "converged_D": false,
+ "ok": false,
+ "sens": "/scratch/job/run/dafoam_case/dafoam_sens.npz"
+}
