@@ -133,7 +133,7 @@ The archive is per representation.
 | projection, level set | damped least squares on the violated points, enclosed voids filled; 4–85 s |
 | seeds → projection → build legal? | **under local test** (see the commit that lands this) |
 | `make_car.py --genome`, workflow case type `evo` (project, build, frontal area, mass screen, score or gradient) | built |
-| `carhybrid/genome_grad.py` (level-set adjoint map + metric) | built; **not yet run on a DAFoam result** |
+| `carhybrid/genome_grad.py` (level-set adjoint map + metric) | built; exact test passed (`tests/levelset_grad_exact.py`: predicted against finite-difference volume change, ratios 0.978–1.011 on six coefficients); not yet run on a DAFoam result |
 | `carhybrid/evolve.py` (driver: archive, pooled noise, adjoint children, shares) | built; dry run on synthetic results (`tests/test_evolve.py`) |
 | Rear wing NACA 0015 lock | built; sections checked: t/c = 0.150, symmetric |
 | Loft joint (8 mm behind the halo face) | built; a 3 mm joint left the team car's face 88 % backed: under local build test |
