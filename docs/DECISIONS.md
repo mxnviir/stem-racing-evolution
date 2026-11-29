@@ -242,6 +242,10 @@ make the search itself able to find, keep and re-judge such combinations:
     and falls back to the signed distance where the line misses. A rerun on rw_lift, rw_rise, rw_half_span,
     rwsup_out, rw_chord and rwsup_chord (control) decides; rw_rise's earlier non-smooth reading may be partly
     this bias too.
+    - First rerun: rw_chord passes (0.928; its clipped side found) and the control too (1.006). But rw_lift read
+      −0.50 and rwsup_out turned non-smooth. Near the wing's thin trailing edge, the normal line also meets the
+      opposite face a fraction of a mm away. A hit now counts only on a face within 60° of the point's own normal.
+      Rerunning.
 - **Local builds were missing pymeshlab (found 2026-11-28).** The support engine uses it in some variants and
   swallowed the ImportError. Without it, every such variant "could not be built", and cars read illegal for no
   geometric reason. Example: the surfaces tunnel's "no variant of the front support".

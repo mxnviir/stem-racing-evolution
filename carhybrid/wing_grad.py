@@ -50,6 +50,7 @@ ON_WING_MM = 0.3          # a DAFoam point within this of the wing or a strut (a
 # and +1605 mm^3 per unit against a smooth +966 / +1058 for the volume (2026-11-28). No linear map is right there,
 # and the central difference landed at 0.66 of the truth. Smooth numbers read ~0.0-0.2 (to be confirmed per car).
 NONSMOOTH_MAX = 0.5
+ND_FACING_MIN = 0.5       # a hit counts only on a face whose normal is within 60 degrees of the point's own
 ND_MAX_MM = 3.0           # the normal-line search for a part's moved surface reaches this far either way (mm)
 CLIP_SHARE = 0.05         # a side moving the surface less than this share of the other side's motion is a clip
 
@@ -160,12 +161,16 @@ class Built:
             if not len(i):
                 continue
             O = P[i] - Nn[i] * ND_MAX_MM
-            loc, ri, _ = q.ray.intersects_location(O, Nn[i], multiple_hits=True)
+            loc, ri, tri = q.ray.intersects_location(O, Nn[i], multiple_hits=True)
             if not len(ri):
                 continue
             t = np.einsum("ij,ij->i", loc - P[i][ri], Nn[i][ri])
             best = np.full(len(i), np.inf)
-            ok = np.abs(t) <= ND_MAX_MM
+            # only the surface facing the same way: where a part is thinner than the move (the wing's trailing edge,
+            # NACA 0015 thinning to nothing) the line also meets the opposite face, a fraction of a mm away
+            # (2026-11-29: rw_lift read -0.50 of the truth, and rwsup_out turned non-smooth, without this)
+            facing = np.einsum("ij,ij->i", q.face_normals[tri], Nn[i][ri]) > ND_FACING_MIN
+            ok = (np.abs(t) <= ND_MAX_MM) & facing
             np.minimum.at(best, ri[ok], np.abs(t[ok]))
             tb = np.full(len(i), np.nan)
             for r_, t_ in zip(ri[ok], t[ok]):
