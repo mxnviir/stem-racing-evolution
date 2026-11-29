@@ -36,7 +36,9 @@ H_MM = 0.5                         # the field's grid (WING_FIELD.md's rear prot
 FE_FACTOR_H05 = 1.15               # measured: on a 2 mm cantilever, 4 cells across, the 0.5 mm grid reads 13.2 MPa
                                    # against beam theory's 15.0 (the 0.25 mm grid 15.5): stresses are scaled up by this
 CENTRE_CLEAR_MM = 2.5              # team rule: nothing on a rear wing's centre line
-MARGIN_MM = 0.3
+MARGIN_MM = 0.3 + H_MM             # the voxel surface (marching cubes, smoothed) stands up to ~half a cell proud of the
+                                   # last solid cell: measured 0.25 mm over T8.5.1's 15 / 25 mm with 0.3 (sfield1), so
+                                   # the zone stops a further cell short of every rule plane
 SEED_FAR_MM = 3.0                  # the seed's distance is clipped here: away from the engine's struts the field is this
                                    # far from solid everywhere, so a leg the numbers draw can appear ANYWHERE in the zone
                                    # (a leg of u = 1 along a lattice row: AMP 4 mm x 1.57 of summed bumps > 3; about
@@ -100,10 +102,29 @@ def _field_support(u, axes, ref_x, lo, hi, wing_mm, base_mm, seed_meshes, zone_e
                  u, ctrl, g)
     sup = AP.support_solid(P, zone, wing, base, g)
     plastic0 = sup & ~base & ~keep
+    _field_support.diag = {"wing_cells": int(wing.sum()), "base_cells": int(base.sum()), "seed_cells": int(seed.sum()),
+                           "zone_cells": int(zone.sum()), "field_cells": int(((P < 0) & zone).sum()),
+                           "kept_cells": int(sup.sum())}
     closed = AP.closing(base | plastic0, AP.R_MM, g.h)
     near = AP.dilate(plastic0, AP.R_MM + g.h, g.h) & AP.dilate(base, AP.R_MM + g.h, g.h)
     fillet = closed & ~(base | plastic0) & near & zone
     return g, wing, base, keep, zone, plastic0, fillet
+
+
+def _anchors(wing_mm, base_mm, box_lo, box_hi, n=48, up_only=True):
+    """Points (mm, rounded) on the built wing's surface and on the base's surface inside the rule box: where evolution's
+    grow move starts and lands a leg (genome.support_anchor). Geometry as built, nothing judged."""
+    def pick(m, lo, hi, up):
+        P, fi = m.sample(4000, return_index=True, seed=5)
+        ok = np.all((P >= lo) & (P <= hi), axis=1)
+        if up:
+            ok &= m.face_normals[fi][:, 2] > 0.3
+        P = P[ok]
+        if len(P) > n:
+            P = P[np.random.default_rng(0).choice(len(P), n, replace=False)]
+        return np.round(P, 2).tolist()
+    return {"wing": pick(wing_mm, np.array(box_lo), np.array(box_hi), False),
+            "land": pick(base_mm, np.array(box_lo), np.array(box_hi), up_only)}
 
 
 def build_rear(res, body_m, x_front_mm, W_mm, wheel_rear_m, u, seed="engine"):
@@ -114,16 +135,17 @@ def build_rear(res, body_m, x_front_mm, W_mm, wheel_rear_m, u, seed="engine"):
     u = np.asarray(u, float)
     if u.size != N_REAR:
         raise ValueError(f"support_field.build_rear: {u.size} numbers, the rear lattice has {N_REAR}")
-    if not np.any(u):
-        return res["struts"], {}, {"mode": "engine (u = 0)"}
     mm = lambda m: (lambda c: (c.apply_scale(1e3), c)[1])(m.copy())      # noqa: E731
     wing_mm, body_mm = mm(res["wing"]), mm(body_m)
-    seeds = [mm(s) for s in res["struts"]] if seed == "engine" else []
     ref_b = cc.ref_plane_B(x_front_mm, W_mm)
     body_back = float(body_mm.bounds[1, 0])
     x1 = min(ref_b + cc.REAR_OVERHANG_MAX, body_back) - MARGIN_MM              # T9.4.2, and ahead of the back (T5.6)
     lo = (ref_b, 0.0, 0.0)
     hi = (x1, 42.5 - MARGIN_MM, cc.REAR_Z_MAX - MARGIN_MM)                     # T3.4 width, T9.4.3 height
+    anchors = _anchors(wing_mm, body_mm, (ref_b + MARGIN_MM, CENTRE_CLEAR_MM, 0.0), hi)
+    if not np.any(u):
+        return res["struts"], {}, {"mode": "engine (u = 0)", "anchors": anchors}
+    seeds = [mm(s) for s in res["struts"]] if seed == "engine" else []
     rim, depth, r_b, axis_z = _chamber(body_mm)
     wheel_mm = mm(wheel_rear_m) if wheel_rear_m is not None else None
 
@@ -138,6 +160,7 @@ def build_rear(res, body_m, x_front_mm, W_mm, wheel_rear_m, u, seed="engine"):
                                                                     seeds, zone, keep)
     plastic = plastic0 | fillet
     gates, info = {}, {"mode": "field", "seed": seed, "cells": int(plastic.sum()), "grid_mm": g.h,
+                       "diag": dict(_field_support.diag), "anchors": anchors,
                        "support_mm3": float(plastic0.sum()) * g.h ** 3, "fillet_mm3": float(fillet.sum()) * g.h ** 3}
     gates["field_support_joined"] = 0.0 if plastic0.any() else -1.0
     if not plastic0.any():
@@ -165,15 +188,16 @@ def build_front(res, nose_m, body_m, x_front_mm, u, seed="engine"):
     u = np.asarray(u, float)
     if u.size != N_FRONT:
         raise ValueError(f"support_field.build_front: {u.size} numbers, the front lattice has {N_FRONT}")
-    if not np.any(u):
-        return res.get("pylons"), {}, {"mode": "engine (u = 0)"}
     mm = lambda m: (lambda c: (c.apply_scale(1e3), c)[1])(m.copy())      # noqa: E731
     wing_mm = mm(res["wing"])
     base_mm = mm(nose_m) if body_m is None else trimesh.util.concatenate([mm(nose_m), mm(body_m)])
-    seeds = [mm(res["pylons"])] if (seed == "engine" and res.get("pylons") is not None) else []
     ref_a = cc.ref_plane_A(x_front_mm)
     lo = (float(wing_mm.bounds[0, 0]) - 2.0, 0.0, 0.0)
     hi = (ref_a, 15.0 - MARGIN_MM, 25.0 - MARGIN_MM)                           # T8.5.1
+    anchors = _anchors(wing_mm, base_mm, lo, (ref_a - MARGIN_MM, hi[1], hi[2]), up_only=False)
+    if not np.any(u):
+        return res.get("pylons"), {}, {"mode": "engine (u = 0)", "anchors": anchors}
+    seeds = [mm(res["pylons"])] if (seed == "engine" and res.get("pylons") is not None) else []
 
     def zone(g, X, Y, Z):
         return X <= ref_a - MARGIN_MM
@@ -182,6 +206,7 @@ def build_front(res, nose_m, body_m, x_front_mm, u, seed="engine"):
                                                                     seeds, zone, None)
     plastic = plastic0 | fillet
     gates, info = {}, {"mode": "field", "seed": seed, "cells": int(plastic.sum()), "grid_mm": g.h,
+                       "diag": dict(_field_support.diag), "anchors": anchors,
                        "support_mm3": float(plastic0.sum()) * g.h ** 3}
     gates["field_front_support_joined"] = 0.0 if plastic0.any() else -1.0
     if not plastic0.any():

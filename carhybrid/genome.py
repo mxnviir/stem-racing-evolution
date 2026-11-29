@@ -247,7 +247,26 @@ def _support_move(c, rng, evo=None):
     import component_contract as cc
     d = decode(c["genes"], evo)
     sfd = c.setdefault("support_field", seed_support_field(evo))
-    if rng.random() < 0.6:                                       # rear
+    anc = c.get("support_anchor") or {}
+    which = "rear" if rng.random() < 0.6 else "front"
+    a_ = anc.get(which) or {}
+    if a_.get("wing") and a_.get("land"):
+        # the car as built (genome.fitback): a leg from a point on the built wing to a point on the built body or nose
+        # inside the rule zone, half a millimetre into it
+        W, L = np.asarray(a_["wing"], float), np.asarray(a_["land"], float)
+
+        def land(r):
+            p = L[r.integers(len(L))].copy(); p[2] -= 0.5
+            return tuple(p)
+        if which == "rear":
+            ref = cc.ref_plane_B(d["x_front"], d["W"]); axes = SF.REAR_LATTICE
+        else:
+            ref = cc.ref_plane_A(d["x_front"]); axes = SF.FRONT_LATTICE
+        a0 = W[rng.integers(len(W))]
+        box = (tuple(a0), tuple(a0))                                 # a point on the wing itself
+        sfd[which] = [round(float(v), 4) for v in SF.mutate(sfd[which], rng, axes, ref, box, land)]
+        return f"support:{which}"
+    if which == "rear":                                          # not built yet: the wing's place from its numbers
         ref = cc.ref_plane_B(d["x_front"], d["W"])
         rw = d["rwing"]
         x0 = ref + float(rw["x_le_mm"]); x1 = x0 + float(rw["chord_mm"])
@@ -611,6 +630,14 @@ def fitback(g, car_dir):
         C = ndimage.spline_filter(f.reshape(n), order=3, mode="nearest")
         g["body"] = L.with_coef(C).as_dict()
     g["fitted_from_build"] = True
+    try:                                                     # the built wings and the surfaces their legs can land on
+        asm = json.loads((car_dir / "parts" / "assembly.json").read_text()).get("info", {})
+        anc = {k: asm[f"{k}_support_field"].get("anchors") for k in ("rear", "front")
+               if (asm.get(f"{k}_support_field") or {}).get("anchors")}
+        if anc:
+            g["support_anchor"] = anc
+    except (OSError, ValueError, KeyError):
+        pass
     return g
 
 
