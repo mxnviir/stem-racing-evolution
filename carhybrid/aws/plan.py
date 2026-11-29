@@ -91,6 +91,19 @@ def check_aws(batch, min_ok=None):
     return ("done" if ok >= need else "failed"), f"{ok} of {n} cases passed F1-F3 ({bad} missed a gate)"
 
 
+def check_selected():
+    """S1: org_cand built and 6 legal seeds selected into org_adj (org_gates.py select)."""
+    st = ROOT / "carhybrid/evolve/org/state.json"
+    n, legal = _legal("org_cand")
+    if not n:
+        return "pending", "no results yet"
+    s = json.loads(st.read_text()) if st.exists() else {}
+    if not s.get("selected_from"):
+        return "pending", f"{legal} of {n} candidates legal; run org_gates.py select carhybrid/results/org_cand"
+    k = len(s.get("ids") or [])
+    return ("done" if k >= 6 else "failed"), f"{legal} of {n} candidates legal; {k} selected"
+
+
 def check_g3():
     p = ROOT / "carhybrid/evolve/org/gates.json"
     if not p.exists():
@@ -111,10 +124,10 @@ def check_campaign(name):
 STAGES = [
     dict(id="S0", name="preflight", where="local", needs=[], cmd="python carhybrid/aws/plan.py preflight",
          proves="the unit tests pass and every AWS batch packages (no AWS call)", check=None),
-    dict(id="S1", name="org_build2", where="github", needs=["S0"],
-         cmd="set \"launch\": \"org_build2\" in carhybrid/request.json, commit, push",
-         proves="the 6 G3 seeds and the team car build LEGAL with today's builder: no AWS money on a car that can not "
-                "be built", check=lambda: check_build("org_build2", need=5, prefix="orgb2_O"), cost="free (GitHub)"),
+    dict(id="S1", name="org_cand", where="github", needs=["S0"],
+         cmd="python carhybrid/org_gates.py prepare --candidates 6; set \"launch\": \"org_cand\" in carhybrid/request.json, commit, push; then python carhybrid/org_gates.py select carhybrid/results/org_cand",
+         proves="12 candidate seeds built; the first 3 LEGAL per representation become the G3 seeds (org_gates select): "
+                "no AWS money on a car that can not be built", check=check_selected, cost="free (GitHub)"),
     dict(id="S2", name="aws_smoke", where="aws", needs=["S0"], gate="G1",
          cmd="bash carhybrid/aws/launch.sh aws_smoke",
          proves="the whole chain on AWS at 129 k cells: setup, score, DAFoam D and L, F1-F3, the gradient map, S3",
