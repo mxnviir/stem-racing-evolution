@@ -233,8 +233,10 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
         b = half("halo").bounds
         x0, x1, hy, zt = b[0, 0], b[1, 0], b[1, 1], b[1, 2]
         z_seen = b[0, 2] + 4.0                     # the outlines stop 4 mm above its base
-        r["T4.4.2_halo_seen_from_front"] = report(in_box((-50.0, -hy, z_seen), (x0, hy, zt)))
-        r["T4.4.2_halo_seen_from_side"] = report(in_box((x0, hy, z_seen), (x1, 150.0, zt)))
+        with_wheels = dict(solids)                                 # a wheel in front of the halo hides it too
+        with_wheels.update({k: half(k) for k in ("wheelF", "wheelR") if k in stl})
+        r["T4.4.2_halo_seen_from_front"] = report(in_box((-50.0, -hy, z_seen), (x0, hy, zt), with_wheels))
+        r["T4.4.2_halo_seen_from_side"] = report(in_box((x0, hy, z_seen), (x1, 150.0, zt), with_wheels))
         # The pocket's walls stand on the halo's outline. On a very low body they are 0.3-1.4 mm
         # tall, and 0.6 mm triangles round that step off (6 mm3 in a 150 mm rim failed a good
         # car), so the outer 0.5 mm is not counted: far under what the 6.25 mm cutter can see.
@@ -296,6 +298,7 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
         ahead = {k: m for k, m in solids.items() if k != "printed_rwing"}
         if "halo" in stl:
             ahead["halo"] = half("halo")
+        ahead.update({k: half(k) for k in ("wheelF", "wheelR") if k in stl})      # wheels hide a wing too
         pts = trimesh.sample.sample_surface(wing, 3000, seed=2)[0]
         r["T9.7_rear_wing_seen_from_front"] = _hidden_from_front(pts, ahead, "the rear wing")
 
@@ -307,6 +310,7 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
     wheels = {k: half(k) for k in ("wheelF", "wheelR") if k in stl}
     if "fwing" in stl:
         pts = trimesh.sample.sample_surface(half("fwing"), 3000, seed=3)[0]
+        all_pts = pts
         nose_y = half("nose").bounds[1, 1] if "nose" in stl else 1.5
         nose_y = max(nose_y, _foam_nose_half_width(assembly, solids))      # evo_patches/nose_material.py
         pts = pts[pts[:, 1] > nose_y + 5.0]
@@ -316,13 +320,13 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
             others["nose"] = half("nose")
         if "halo" in stl:
             others["halo"] = half("halo")
-        if len(pts):
-            r["T8.7_front_wing_clear_air_all_parts"] = _clear_air(pts, others)
+        r["T8.7_front_wing_clear_air_all_parts"] = _clear_air(pts, others, track_pts=all_pts)
     if "rwing" in stl:
         el, rest = _wing_split(half("rwing"), across_centre=True)
         pieces = el + rest
         wing = max(el or pieces, key=lambda s: s.extents[1])
         pts = trimesh.sample.sample_surface(wing, 3000, seed=3)[0]
+        all_pts = pts
         # the wing's own supports, wherever they stand on it: 5 mm either side of where each JOINS it (the
         # fillet the rule allows); the rest of the wing keeps 5 mm from everything -- its own supports too, so
         # one that arcs back over or under the wing is measured
@@ -335,8 +339,7 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
         others.update(wheels)
         if "halo" in stl:
             others["halo"] = half("halo")
-        if len(pts):
-            r["T9.6_rear_wing_clear_air_all_parts"] = _clear_air(pts, others)
+        r["T9.6_rear_wing_clear_air_all_parts"] = _clear_air(pts, others, track_pts=all_pts)
 
     # T4.6: the 30 x 15 mm logo decal (T1.12) wholly on each side, all of it seen from the
     # side. T4.7: the team number, 8 mm tall, on the body between Ref A and the halo's front,
@@ -416,10 +419,14 @@ def support_joint_y(wing, support, tol_mm: float = 0.5):
     return (float(jy.min()), float(jy.max())) if len(jy) else (float(support.bounds[0, 1]), float(support.bounds[1, 1]))
 
 
-def _clear_air(pts, others: dict, need_mm: float = 5.0) -> dict:
-    """Closest approach (mm) from points on a wing to the other parts and the track."""
+def _clear_air(pts, others: dict, need_mm: float = 5.0, track_pts=None) -> dict:
+    """Closest approach (mm) from points on a wing to the other parts and the track. track_pts: the points the track
+    gap is measured on (default pts): the whole wing, since the fillet exemption at a support's joint is only for
+    that support, not for the track (audit 2026-11-29)."""
+    if not len(pts):
+        return _entry(-1.0, "no point of the wing outside its supports' joints to measure")
     gaps = {k: _nearest_gap_m(m, pts) for k, m in others.items()}
-    gaps["track"] = float(pts[:, 2].min())
+    gaps["track"] = float((pts if track_pts is None else track_pts)[:, 2].min())
     worst = min(gaps, key=gaps.get)
     return _entry(gaps[worst] - need_mm, f"{gaps[worst]:.2f} mm to {worst}")
 
@@ -487,7 +494,7 @@ def _wing_split(mesh_mm, across_centre=False):
     pieces = mesh_mm.split(only_watertight=False)
 
     def along_span(p):
-        P = p.sample(2000) if p.area > 0 else p.vertices
+        P = p.sample(2000, seed=7) if p.area > 0 else p.vertices         # seeded: the same verdict every run
         P = P - P.mean(axis=0)
         w, V = np.linalg.eigh(P.T @ P)
         return abs(V[1, -1]) >= np.cos(np.radians(35.0))
@@ -527,10 +534,26 @@ def _wing_sections(elements, n: int = 9):
     return out
 
 
+def _edge_span_y(e, n: int = 20000) -> float:
+    """How far out (y, mm) the element's SHORTEST edge reaches: T8.6.1 / T9.5.1 measure the span "along the leading
+    edge, trailing edge, top surface and bottom surface ..., whichever is shortest". Each surface sample is assigned
+    to the edge its normal faces (leading -x, trailing +x, top +z, bottom -z; the tip's own face, +-y, to none), and
+    the smallest of the four outermost y is returned. Before: the element's outermost point, which a raked or rounded
+    tip over-reads (audit 2026-11-29)."""
+    P, fi = e.sample(n, return_index=True, seed=5)
+    N = e.face_normals[fi]
+    reach = []
+    for ax, sg in ((0, -1.0), (0, 1.0), (2, 1.0), (2, -1.0)):
+        k = sg * N[:, ax] > 0.5
+        if k.any():
+            reach.append(float(P[k, 1].max()))
+    return min(reach) if reach else float(e.bounds[1, 1])
+
+
 def _wing_measures(prefix: str, rule: dict, elements, blockers, n_vanes_max: int) -> dict:
     """Span, chord, vane overlap and thickness of one wing, against `rule`'s ids."""
     r = {}
-    y_hi = min(float(e.bounds[1, 1]) for e in elements)          # the shortest edge
+    y_hi = min(_edge_span_y(e) for e in elements)                # the shortest edge (T8.6.1 / T9.5.1)
     y_lo = max(float(e.bounds[0, 1]) for e in elements)
     cut = _span_blocker_y(elements, blockers)
     if rule["span_segments"]:                                    # front: 1 x 50 or 2 x 25
@@ -572,14 +595,14 @@ def _rear_span_strict(elements, blockers, tol_mm=0.05):
     its two halves). Points of each blocker within tol_mm of (or inside) the wing break the span at their y."""
     import trimesh
     W = trimesh.util.concatenate(list(elements))
-    y_hi = float(min(e.bounds[1, 1] for e in elements))
+    y_hi = float(min(_edge_span_y(e) for e in elements))                  # the shortest edge
     y_lo = float(max(0.0, max(e.bounds[0, 1] for e in elements)))
     hit = []
     for m in blockers:
         if m is None or not len(getattr(m, "faces", [])):
             continue
         n = int(min(80000, max(4000, m.area * 6)))
-        P = m.sample(n)
+        P = m.sample(n, seed=11)                                          # seeded: deterministic pass / fail
         P = P[(P[:, 1] >= y_lo - 1.0) & (P[:, 1] <= y_hi + 1.0) & (P[:, 0] >= W.bounds[0, 0] - 1.0)
               & (P[:, 0] <= W.bounds[1, 0] + 1.0) & (P[:, 2] >= W.bounds[0, 2] - 1.0) & (P[:, 2] <= W.bounds[1, 2] + 1.0)]
         if not len(P):
@@ -655,7 +678,7 @@ def _wing_checks(assembly: dict, body_mm, parts_mm: dict) -> dict:
     # T8.5.1 for the printed nose and the front wing's supports (the body's own nose is
     # measured in check()).
     ahead = [c for k, m in others.items() if k == "nose" or k.startswith("fwing_support")
-             if (c := _clip(m, [-1.0, 0, 0], [ref_a - 0.5, 0, 0])) is not None]
+             if (c := _clip(m, [-1.0, 0, 0], [ref_a - 0.05, 0, 0])) is not None]
     r["_nose_parts_zy"] = (max((float(c.bounds[1, 2]) for c in ahead), default=None),
                            max((float(c.bounds[1, 1]) for c in ahead), default=None))
     return r
@@ -1332,7 +1355,7 @@ def check(body_half_stl: str, assembly: dict, mass_state: dict | None = None,
 
     # Nose: body material forward of Ref A, and the printed nose and wing supports there.
     v = body.vertices * 1e3
-    nose = v[v[:, 0] < ref_a - 0.5]
+    nose = v[v[:, 0] < ref_a - 0.05]          # ahead of Ref A (0.05 mm: the cut face itself; was a 0.5 mm dead zone)
     zs = ([float(nose[:, 2].max())] if len(nose) else []) + ([pz] if pz is not None else [])
     ys = ([float(nose[:, 1].max())] if len(nose) else []) + ([py] if py is not None else [])
     if zs:
