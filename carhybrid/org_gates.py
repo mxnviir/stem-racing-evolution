@@ -7,6 +7,10 @@ trusted before G3 passes.
         batches into carhybrid/evolve/batches/: org_adj (AWS: production fine_adjoint of each seed, frame 0) and
         org_noise (GitHub: each seed scored on frames 0-3). Launch: aws/launch.sh org_adj (or carhybrid_cloud.yml) and
         the carhybrid workflow with batch org_noise.
+    python carhybrid/org_gates.py prepare --candidates 6
+        6 seeds per representation and a build-only batch org_cand (GitHub); then
+    python carhybrid/org_gates.py select carhybrid/results/org_cand [--per-kind 3]
+        the first 3 LEGAL per representation become org_adj / org_noise (exit 3 if fewer were legal)
     python carhybrid/org_gates.py steps <org_adj results dir> [--h-mm 0.5]
         for every seed whose gradient passed its gates: cars at -h and +h along the metric direction and at h along
         two random directions (same metric, seeded) -> batch org_p1 (GitHub, frames 0 and 1)
@@ -32,9 +36,63 @@ GENS = ("streamline", "blobs", "cppn")
 ORG = EVO / "org"
 
 
-def prepare(per_kind=3, seed=20261128):
+def _batches(chosen):
+    """org_adj (AWS) and org_noise (GitHub) for the chosen (gid, kind) seeds."""
+    adj, noise = [], []
+    for gid, kind in chosen:
+        p = ORG / "genomes" / f"{gid}.json"
+        adj.append({"name": f"org_adj_{gid}_g", "type": "evo", "mode": "grad", "kind": kind, "genome": rel(p),
+                    "k": 0, "bg_div": 12.889, "id": gid, "runner": "aws",
+                    "grid": "24,9,12,9" if kind == "surfaces" else ""})
+        noise += [{"name": f"org_noise_{gid}_k{k}", "type": "evo", "mode": "score", "kind": kind, "genome": rel(p),
+                   "k": k, "id": gid} for k in range(4)]
+    save(EVO / "batches" / "org_adj.json", adj)
+    save(EVO / "batches" / "org_noise.json", noise)
+    return adj, noise
+
+
+def select(build_results, per_kind=3):
+    """After a build check of the candidates (batch org_cand, GitHub): the first per_kind LEGAL candidates of each
+    representation, in their generated order, become the G3 seeds (org_adj, org_noise). Mechanical: no candidate is
+    picked by eye; an illegal one would make G3's 'converged on >= 5 of 6' unreachable whatever the adjoint does."""
+    st = load(ORG / "state.json") or {}
+    cands = st.get("candidates") or [[g, "surfaces" if g.startswith("OS") else "levelset"] for g in st.get("ids", [])]
+    legal = {}
+    for d in Path(build_results).iterdir():
+        r = load(d / "rec.json")
+        if r is not None:
+            legal[d.name.rsplit("_", 1)[-1]] = bool(r.get("legal"))
+    chosen = []
+    for kind in ("surfaces", "levelset"):
+        ok = [g for g, k in cands if k == kind and legal.get(g)]
+        chosen += [(g, kind) for g in ok[:per_kind]]
+        print(f"{kind}: legal {ok} of {[g for g, k in cands if k == kind]} -> {ok[:per_kind]}")
+    adj, noise = _batches(chosen)
+    st.update(ids=[g for g, _ in chosen], selected_from=str(build_results))
+    save(ORG / "state.json", st)
+    print(f"org_adj: {len(adj)} AWS cases; org_noise: {len(noise)} GitHub cases")
+    return 0 if len(chosen) == 2 * per_kind else 3
+
+
+def prepare(per_kind=3, seed=20261128, candidates=None):
+    """candidates > per_kind: that many seeds per representation are written, with a build-only batch org_cand
+    (GitHub); `select` then takes the first per_kind legal ones."""
     rng = np.random.default_rng(seed)
     adj, noise, ids = [], [], []
+    if candidates and candidates > per_kind:
+        cands, build = [], []
+        for kind in ("surfaces", "levelset"):
+            for j in range(candidates):
+                gid = f"O{'S' if kind == 'surfaces' else 'L'}{j}"
+                g = GN.seed(kind, GENS[j % len(GENS)], rng, gid=gid)
+                p = ORG / "genomes" / f"{gid}.json"
+                GN.save(g, p)
+                cands.append([gid, kind])
+                build.append({"name": f"org_cand_{gid}", "type": "build", "genome": rel(p)})
+        save(EVO / "batches" / "org_cand.json", build)
+        save(ORG / "state.json", {"candidates": cands, "seed": seed})
+        print(f"org_cand: {len(build)} build-only GitHub cases; then: org_gates.py select carhybrid/results/org_cand")
+        return 0
     for kind in ("surfaces", "levelset"):
         for j in range(per_kind):
             gid = f"O{'S' if kind == 'surfaces' else 'L'}{j}"
@@ -153,6 +211,10 @@ def main(argv):
     opt = lambda k, d=None: argv[argv.index(k) + 1] if k in argv else d
     if not argv:
         print(__doc__); return 2
+    if argv[0] == "select":
+        return select(argv[1], int(opt("--per-kind", 3)))
+    if argv[0] == "prepare" and "--candidates" in argv:
+        return prepare(int(opt("--per-kind", 3)), int(opt("--seed", 20261128)), int(opt("--candidates")))
     if argv[0] == "prepare":
         return prepare(int(opt("--per-kind", 3)), int(opt("--seed", 20261128)))
     if argv[0] == "steps":
