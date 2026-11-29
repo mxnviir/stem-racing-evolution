@@ -1,5 +1,5 @@
 {
- "stage": "gen",
+ "stage": "confirm",
  "gen": 6,
  "setup_run": 46113354235,
  "lineages": {
@@ -9,9 +9,9 @@
     "campaign": "seedevo/campaign_poc",
     "id": 0
    },
-   "status": "active",
+   "status": "done_max_gen",
    "parent": "dafnpz:seedhybrid_lineages/team/dafoam_g0.npz@0.5|dafnpz:seedhybrid_lineages/team/dafoam_g0.npz@0.25",
-   "amp": 0.125,
+   "amp": 0.0625,
    "dafoam_latest": "seedhybrid_lineages/team/dafoam_g0.npz",
    "dafoam_at": "dafnpz:seedhybrid_lineages/team/dafoam_g0.npz@0.5|dafnpz:seedhybrid_lineages/team/dafoam_g0.npz@0.25",
    "esi_latest": null,
@@ -313,6 +313,23 @@
        "rnd1023",
        0.125
       ]
+     },
+     "result": {
+      "zero": [
+       182.7534000676629,
+       0.0021874904719074505
+      ],
+      "children": {},
+      "failed": [
+       "team_g6_daf",
+       "team_g6_rnd1019",
+       "team_g6_rnd1020",
+       "team_g6_rnd1021",
+       "team_g6_rnd1022",
+       "team_g6_rnd1023"
+      ],
+      "accepted": null,
+      "note": "no child survived (morph folded)"
      }
     }
    },
@@ -710,8 +727,8 @@
     "campaign": "seedevo/campaign_poc",
     "id": 3
    },
-   "status": "active",
-   "parent": "dafnpz:seedhybrid_lineages/window/dafoam_g0.npz@0.5|vec:seedhybrid_lineages/window/g3/guided.npy@0.5|dafnpz:seedhybrid_lineages/window/dafoam_g4.npz@0.25",
+   "status": "done_max_gen",
+   "parent": "dafnpz:seedhybrid_lineages/window/dafoam_g0.npz@0.5|vec:seedhybrid_lineages/window/g3/guided.npy@0.5|dafnpz:seedhybrid_lineages/window/dafoam_g4.npz@0.25|dafnpz:seedhybrid_lineages/window/dafoam_g4.npz@0.25",
    "amp": 0.25,
    "dafoam_latest": "seedhybrid_lineages/window/dafoam_g4.npz",
    "dafoam_at": "dafnpz:seedhybrid_lineages/window/dafoam_g0.npz@0.5|vec:seedhybrid_lineages/window/g3/guided.npy@0.5|dafnpz:seedhybrid_lineages/window/dafoam_g4.npz@0.25",
@@ -1027,6 +1044,28 @@
        "rnd1023",
        0.25
       ]
+     },
+     "result": {
+      "zero": [
+       182.43660582190282,
+       0.0002577343916033316
+      ],
+      "children": {
+       "window_g6_daf": [
+        -0.9710272190144167,
+        0.016658315847268405
+       ]
+      },
+      "failed": [
+       "window_g6_rnd1019",
+       "window_g6_rnd1020",
+       "window_g6_rnd1021",
+       "window_g6_rnd1022",
+       "window_g6_rnd1023"
+      ],
+      "accepted": "window_g6_daf",
+      "best": "window_g6_daf",
+      "best_change_mN": -0.9710272190144167
      }
     }
    },
@@ -1072,7 +1111,8 @@
    "drag_steady_mN": [
     183.6710027056177,
     183.12339351630942,
-    182.43658330062354
+    182.43658330062354,
+    181.4655786028884
    ]
   },
   "team_noadj": {
@@ -2475,6 +2515,52 @@
      ],
      "accepted": null,
      "note": "parent re-run missing"
+    }
+   }
+  },
+  {
+   "stage": "gen",
+   "gen": 6,
+   "run": "46218744493",
+   "lineages": {
+    "team": {
+     "zero": [
+      182.7534000676629,
+      0.0021874904719074505
+     ],
+     "children": {},
+     "failed": [
+      "team_g6_daf",
+      "team_g6_rnd1019",
+      "team_g6_rnd1020",
+      "team_g6_rnd1021",
+      "team_g6_rnd1022",
+      "team_g6_rnd1023"
+     ],
+     "accepted": null,
+     "note": "no child survived (morph folded)"
+    },
+    "window": {
+     "zero": [
+      182.43660582190282,
+      0.0002577343916033316
+     ],
+     "children": {
+      "window_g6_daf": [
+       -0.9710272190144167,
+       0.016658315847268405
+      ]
+     },
+     "failed": [
+      "window_g6_rnd1019",
+      "window_g6_rnd1020",
+      "window_g6_rnd1021",
+      "window_g6_rnd1022",
+      "window_g6_rnd1023"
+     ],
+     "accepted": "window_g6_daf",
+     "best": "window_g6_daf",
+     "best_change_mN": -0.9710272190144167
     }
    }
   }
