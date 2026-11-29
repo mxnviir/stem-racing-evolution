@@ -1,7 +1,7 @@
 """carhybrid/evolve.py: a dry run on synthetic results (fake rec.json / result.json / descr.json; the race model a
 linear stand-in): init writes seeds of both representations, advance ingests a generation and writes the next with
 more frames for the promising, children by mutation / crossover, and a gradient case; the noise pools; it ends."""
-import json, sys
+import json, sys, zlib
 from pathlib import Path
 
 import numpy as np
@@ -26,9 +26,9 @@ def fake_results(tmp, S, drag_of):
     R = tmp / S["pending"]["batch"]
     for cs in S["pending"]["cases"]:
         D = R / cs["name"]; D.mkdir(parents=True)
-        m = 46.0 + (hash(cs["id"]) % 5)
+        m = 46.0 + (zlib.crc32(cs["id"].encode()) % 5)   # stable across processes: hash() of a str is randomized per run
         (D / "rec.json").write_text(json.dumps({"legal": True, "mass": {"car_g": m, "race_mass_g": max(m, 48.2) + 21.15}}))
-        (D / "descr.json").write_text(json.dumps({"frontal_mm2": 1500 + 100 * (hash(cs["id"]) % 6)}))
+        (D / "descr.json").write_text(json.dumps({"frontal_mm2": 1500 + 100 * (zlib.crc32(cs["id"].encode()) % 6)}))
         if cs["mode"] == "score":
             (D / "result.json").write_text(json.dumps({"drag_mN": drag_of(cs["id"], cs["k"]), "drag_block_se_mN": 0.3, "lift_mN": 90.0}))
         elif S["designs"][cs["id"]]["kind"] == "surfaces":

@@ -16,7 +16,7 @@ trusted before G3 passes.
 """
 from __future__ import annotations
 
-import copy, json, sys
+import copy, json, sys, zlib
 from pathlib import Path
 
 import numpy as np
@@ -87,7 +87,7 @@ def steps(adj_results, h_mm=0.5):
         M, area = np.asarray(Z["M"], float), float(Z["area_mm2"])
         gv = np.asarray(gr.get("dT_du_s") or gr.get("dT_dc_s"), float)
         dirs = {"along": LP.direction(gv, M, area, np.zeros(len(gv)))}
-        rng = np.random.default_rng(abs(hash(gid)) % (1 << 31))
+        rng = np.random.default_rng(zlib.crc32(gid.encode()))     # stable: hash() of a str changes per process
         for k in ("r1", "r2"):
             dirs[k] = LP.direction(rng.standard_normal(len(gv)), M, area, np.zeros(len(gv)))
         GN.save(g, ORG / "genomes" / f"{gid}_base.json")     # the projected seed: the base the steps are paired with

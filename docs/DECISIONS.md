@@ -211,6 +211,13 @@ make the search itself able to find, keep and re-judge such combinations:
     treats it as an active face (`faces`), as at x = ±1: the number is held only while the descent pushes into the
     clip. Every one-sided number (range edge, topology change, clip) also gets one more build at half the step,
     and is held if the two one-sided motions disagree by more than 0.5.
+- **Seeds from `hash()` (fixed 2026-11-29).** Python randomizes `hash()` of a str per process. Two places used it as
+  if it were stable:
+  - `org_gates.py` seeded gate G3's random control directions from it, so rerunning the step drew different ones;
+  - `test_evolve.py`'s synthetic masses and areas came from it, so `test_aws_backend_waits_for_both_halves` failed
+    on about 1 run in 10 (hash seeds 13, 25, 26 of 40).
+
+  Both now use `zlib.crc32`.
 - **Local builds were missing pymeshlab (found 2026-11-28).** The support engine uses it in some variants and
   swallowed the ImportError. Without it, every such variant "could not be built", and cars read illegal for no
   geometric reason. Example: the surfaces tunnel's "no variant of the front support".
@@ -222,11 +229,16 @@ make the search itself able to find, keep and re-judge such combinations:
   10 mm. The deep-saddle variants (×2.5 and ×4 of 3 mm) start at 7.5 and 12 mm, so the ×4 variant was never sized:
   the team car with the 24 mm joint kept a 2 mm arm, with sag 0.378 mm against the 0.15 mm limit. The caps now
   limit growth only (`max(cap, starting value)`). The size is clamped at the cap instead of the loop stopping before it.
-- **X11b: Ref A is a motif fade station (2026-11-28, under test).** Both catamarans failed the nose-joint bond:
-  their channels, at half strength at Ref A, left glued faces of 113 and 131 mm² at 0.58 and 0.63 MPa, against the
-  foam's 0.5 (team car: 259 mm², 0.17 MPa). The joint cannot move behind Ref A (the body there is the block's
-  foam), so Ref A is a load station like the axles. `genome._axle_fade` now fades motifs within AXLE_KEEP_MM of
-  Ref A too. Rebuilds of both catamarans are running; result to follow.
+- **X11b (tried and reverted, 2026-11-29): Ref A as a motif fade station.**
+  - *Why it was tried:* both catamarans failed the nose-joint bond. Their glued faces at Ref A were 113 and 131 mm²,
+    at 0.63 and 0.58 MPa against the foam's 0.5 (team car: 259 mm², 0.17 MPa). The motif reaches Ref A at about half
+    strength.
+  - *Result:* with motifs faded at Ref A, the same seeds gave exactly the same faces (113 and 131 mm²). The channel
+    was never the cause. The catamaran's base body (the `pods` generator) is narrow at Ref A.
+  - *Reverted:* a fade that changes nothing would be an unjustified parameter.
+  - *Open:* how often seeds and children fail the nose joint is to be measured (org_noise, evolution). They are
+    discarded as illegal until then. A body-side remedy (a required core at Ref A, sized from the joint's load
+    case) is the candidate, if that rate is high.
 - **The 24 mm halo joint (V5).**
   - Team car: the face is 100 % backed.
   - Surfaces catamaran: the face is now joined; still failing the nose-joint foam and bond stresses.
