@@ -19,3 +19,14 @@ def test_support_off_the_wing_falls_back_to_its_bounds():
     wing = _box(0.0, 15.0, 0.0, 25.5, 49.2, 51.84)
     strut = _box(3.0, 13.0, 30.0, 32.0, 40.0, 45.0)          # not touching the wing
     assert legality.support_joint_y(wing, strut) == (30.0, 32.0)
+
+
+def test_a_support_with_two_legs_has_two_joints():
+    import trimesh
+    wing = trimesh.creation.box(extents=(15.0, 52.0, 2.5)); wing.apply_translation((0.0, 0.0, 40.0))
+    legs = []
+    for y in (6.0, 18.0):
+        leg = trimesh.creation.box(extents=(4.0, 3.0, 10.0)); leg.apply_translation((0.0, y, 34.0)); legs.append(leg)
+    one = trimesh.util.concatenate(legs)                       # one mesh, two legs (a field support)
+    iv = legality.support_joint_ys(wing, one)
+    assert len(iv) == 2 and abs(iv[0][0] - 4.5) < 0.1 and abs(iv[1][1] - 19.5) < 0.1

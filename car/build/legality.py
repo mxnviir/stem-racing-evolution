@@ -332,8 +332,8 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
         # one that arcs back over or under the wing is measured
         sups = [p for p in pieces if p is not wing]
         for p in sups:
-            lo, hi = support_joint_y(wing, p)
-            pts = pts[(pts[:, 1] < lo - 5.5) | (pts[:, 1] > hi + 5.5)]
+            for lo, hi in support_joint_ys(wing, p):                      # each leg's own joint
+                pts = pts[(pts[:, 1] < lo - 5.5) | (pts[:, 1] > hi + 5.5)]
         others = {k: m for k, m in solids.items() if k != "printed_rwing"}
         others.update({f"rwing_support_{i}": p for i, p in enumerate(sups)})
         others.update(wheels)
@@ -417,6 +417,20 @@ def support_joint_y(wing, support, tol_mm: float = 0.5):
     import trimesh
     jy = support.vertices[trimesh.proximity.signed_distance(wing, support.vertices) > -tol_mm, 1]
     return (float(jy.min()), float(jy.max())) if len(jy) else (float(support.bounds[0, 1]), float(support.bounds[1, 1]))
+
+
+def support_joint_ys(wing, support, tol_mm: float = 0.5, gap_mm: float = 1.0):
+    """The y intervals (mm) where a support joins a wing, one per leg: support_joint_y's joined vertices, split where
+    they are more than gap_mm apart in y. A designed field support (car/parts/support_field.py) is one mesh with any
+    number of legs; one interval from its innermost to its outermost joint left no wing to measure T9.6 on (sfield3)."""
+    import trimesh
+    P = np.vstack([support.vertices, support.sample(int(min(40000, max(4000, support.area * 4))), seed=17)])
+    jy = np.sort(P[trimesh.proximity.signed_distance(wing, P) > -tol_mm, 1])     # surface samples: mesh-density free
+    if not len(jy):
+        return [(float(support.bounds[0, 1]), float(support.bounds[1, 1]))]
+    cut = np.nonzero(np.diff(jy) > gap_mm)[0]
+    starts, ends = np.r_[0, cut + 1], np.r_[cut, len(jy) - 1]
+    return [(float(jy[a]), float(jy[b])) for a, b in zip(starts, ends)]
 
 
 def _clear_air(pts, others: dict, need_mm: float = 5.0, track_pts=None) -> dict:

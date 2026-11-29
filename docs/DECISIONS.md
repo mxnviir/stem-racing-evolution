@@ -86,7 +86,9 @@ Legend:
     is inside another part (a solid through the wing crosses it only at its sides). Span is measured on the
     shortest of LE, TE, top and bottom (unchanged).
   - *Unchanged:* T9.6 / T8.7 clear air still applies to the wing's own supports, except within 5 mm of where they
-    join it (the ball-on-rod's fillet).
+    join it (the ball-on-rod's fillet). Each LEG's joint is exempted on its own (`legality.support_joint_ys`): a field
+    support is one mesh with several legs, and one interval from its innermost to its outermost joint left nothing
+    of the wing to measure (sfield3: 9 of 18 cars failed T9.6 on that alone).
   - *Checked:* car/build/tests/test_wing_span.py (7 cases); the team car is judged as before (rear 51.18 mm, front
     2 x 26.83 mm); the grown-leg team car's rear span now passes (51.18 mm).
 
