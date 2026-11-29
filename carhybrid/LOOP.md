@@ -8,7 +8,7 @@ rule and why, and lists what the rewrite fixed.
 
 | Stage | What runs | Where |
 |---|---|---|
-| **grad** | one `fine_adjoint` case at x, on frame k: score with kept state, DAFoam D and L, `grad.py` (dT/du, the body metric), `wing_grad.py` (dT/ds, the wing metric) | GitHub hosted runner at bg_div 4.5 (~130 k cells), or AWS at the production 12.889 (`--grad-backend aws`) |
+| **grad** | one `fine_adjoint` case at x, on frame k: score with kept state, DAFoam D and L, `grad.py` (dT/du, the body metric), `wing_grad.py` (dT/ds, the wing metric) | AWS (or GCP / OCI) at the production 12.889 (`--grad-backend aws`). The GitHub-hosted option (bg_div 4.2) is a plumbing test only: no hosted mesh gives a usable adjoint (DECISIONS O11) |
 | **line** | candidates x + a·r·δ for a = 0.5, 1, 2, and the base x where it has no score yet, each scored on one frame pair | GitHub hosted runners, production mesh |
 | **judge** | paired race-time differences, pooled noise, accept or not, the next radius | the collect step (`loop.py advance`) |
 

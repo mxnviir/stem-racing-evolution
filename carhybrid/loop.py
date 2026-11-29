@@ -53,7 +53,7 @@ RADIUS0_MM, R_MIN_MM, R_MAX_MM = 0.5, 0.1, 4.0
 MAX_ITER, SEED, RELINES, GATE_RETRIES = 20, 20261128, 2, 2
 NOISE_PRIOR_S, NOISE_PRIOR_DOF = 0.46e-3, 6      # P1 (results/p1/p1_analysis.json): per-frame sd of paired Delta_k
 LAM = 1e-3                                       # metric regularisation, x mean diagonal (numbers moving no surface)
-BG_DIV_PROD, BG_DIV_HOSTED = 12.889, 4.2     # 4.2 (~110 k cells): 4.5 (~129 k) outgrew a 16 GB runner (plumb1)
+BG_DIV_PROD, BG_DIV_HOSTED = 12.889, 4.2     # hosted: a plumbing test only. No hosted mesh gives a usable adjoint (DECISIONS O11)
 EXIT_NEXT, EXIT_REFUSED, EXIT_STOP, EXIT_AWS = 0, 2, 3, 4
 DEFAULT_WING = ("rw_chord", "rw_half_span", "rw_x_le", "rw_lift", "rw_rise", "rw_rise_p", "rw_sweep", "rw_sweep_p",
                 "rw_tip_chord_ratio",

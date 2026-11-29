@@ -31,6 +31,26 @@ Legend:
 | O9 | Compute on GitHub Actions now; everything ready for AWS | `carhybrid_cloud.yml`, aws/README §5 |
 | O10 | The owner's audit of bo.py and loop.py: implement what is legitimate | BO.md table, LOOP.md |
 
+- **O11 (2026-11-29): gradients need a production-size machine. GitHub-hosted runners can test the plumbing only.**
+  - *Evidence* (plumb3 and plumb4, 16 GB runners, 4 cores, the Krylov adjoint DAFoam needs for k-ω SST):
+
+    | Mesh | What happened |
+    |---|---|
+    | bg_div 4.2 (~120 k cells) | The adjoint's Jacobian colouring outgrew the 12 GB cap and was killed |
+    | bg_div 3.4 (~65 k cells, y+ up to 188) | The colouring fit (24 min), but GMRES stalled: 3.2e-2 → 2.43e-2 in 6000 iterations, PETSc reason −3. The post-solve product dR/dXv was then killed for memory |
+
+  - *Why it stalls:* the vendored research diagnosed this on 2026-11-20. A steady discrete adjoint of a flow that
+    is not truly steady (the production scheme's wake) stalls just like this, and converged once the flow was
+    steady. The production-mesh P0 adjoint of this branch converged (reason 2, 1753 iterations). A coarse,
+    wall-unresolved mesh is a poor linearisation point. The fixed-point adjoint, the low-memory alternative,
+    does not support k-ω SST in DAFoam v5.1.1.
+  - *What GitHub has validated:* build, adapt, score with kept state, steadiness (F2), the decomposePar fallback,
+    the DAFoam case from the kept state, and DAFoam's primal against the pipeline (drag and lift within 0.04 %:
+    gate F1 would pass), up to the adjoint's start.
+  - *What waits for AWS / GCP / OCI:* a converged adjoint (F3), `grad.py` and `genome_grad.py` on real DAFoam
+    output, and every gradient stage of the loop and of evolution. Scores, line steps, evolution's scoring and
+    the BO still run on GitHub at the production mesh.
+
 ## 2. The adjoint loop (`carhybrid/loop.py`, LOOP.md)
 
 | # | Choice | Reason |
