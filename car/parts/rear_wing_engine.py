@@ -372,10 +372,8 @@ def _build_at(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clea
         else:                                             # a pylon: its footprint under the wing at y_s, straight down
             w = max(float(g["thick_mm"]), cc.BUILD_WALL_MM)
             y_s = float(np.clip(root * hs, CENTRE_CLEAR_MM + 0.5 * w + 0.5, hs - 0.5 * w - 0.5))
-            # evo_patches W4 (T9.5.1 strict): a pylon joined to the wing breaks its span there; the stretch between
-            # the two pylons must stay >= 50 mm unbroken, or this root is refused
-            if 2.0 * (y_s - 0.5 * w) < cc.REAR_SPAN_MIN + 0.3:
-                return None, {"refused": "T9.5.1 strict: the pylons would leave %.2f mm unbroken" % (2.0 * (y_s - 0.5 * w))}, y_s
+            # T9.5.1: the wing's own pylon does not break its span (owner 2026-11-29; was refused here under the
+            # strict reading, evo_patches W4)
             _pdx, _pdz, _pc, _pt = span_shape(d, y_s)          # evo_patches W3: the section above the pylon
             xa, xb = x_le + float(_pdx) + 0.2 * float(_pc), x_le + float(_pdx) + 0.8 * float(_pc)
             fxz = np.array([[xa, y_s - 0.5 * w], [xb, y_s - 0.5 * w], [xb, y_s + 0.5 * w], [xa, y_s + 0.5 * w]])
@@ -465,18 +463,14 @@ def measure(d, wing, sup, body, others, fwd, ref_b, wheel_rear, x_front_mm, W_mm
     g["T9.4.2_rw_overhang"] = cc.REAR_OVERHANG_MAX - (float(allb[1, 0]) - ref_b)
     g["T9.4.3_rw_height"] = cc.REAR_Z_MAX - float(allb[1, 2])
     g["T3.4_rw_width"] = HALF_WIDTH_MAX_MM - float(allb[1, 1])
-    # evo_patches W5: per section (a bent or swept wing's bounding box says nothing), and T9.5.1 strict (W4)
+    # evo_patches W5: per section (a bent or swept wing's bounding box says nothing); T9.5.1 as the owner reads it
     ys = stations(d)
     secs = [section_at(d, y) for y in ys]
     sh = [span_shape(d, y) for y in ys]
     chords = [float(P[:, 0].max() - P[:, 0].min()) for P in secs]
     thick = [_thickness_of(P) for P in secs]
     tops = [float(dz) + float(P[:, 1].max()) for P, (_dx, dz, _c, _t) in zip(secs, sh)]
-    if any(p.get("root", 1.0) < 1.0 - 1e-6 for p in placed):
-        unbroken = min(2.0 * (float(p["y_mm"]) - 0.5 * max(float(d.support.thick_mm), cc.BUILD_WALL_MM))
-                       for p in placed if p.get("root", 1.0) < 1.0 - 1e-6)
-    else:
-        unbroken = 2.0 * (float(b[1, 1]) - 0.35)
+    unbroken = 2.0 * (float(b[1, 1]) - 0.35)              # T9.5.1: its own pylons do not break it (owner 2026-11-29)
     unbroken -= 0.3                                      # the referee measured 0.2 mm less on a pylon (test, 2026-11-28)
     g["T9.5.1_rw_span"] = unbroken - cc.REAR_SPAN_MIN
     g["T9.5.2_rw_chord_min"] = min(chords) - cc.REAR_CHORD_MIN

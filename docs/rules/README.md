@@ -18,11 +18,12 @@
 - **T9.5.1 (p. 42):** the rear span is measured the same way (shortest of LE, TE, top, bottom). "The rear wing must
   exist as a single, unbroken minimum span of 50.0 mm." The figures show the wing held at its ENDS, with the span
   measured between the end supports' inner faces.
-  - Nothing in the text or figures says the wing's own support may join it inside the span without breaking it.
-  - **Strict reading, adopted here:** any part joined to or passing through the rear wing breaks the span at that
-    y. The wing needs ≥ 50.0 mm unbroken on all four lines between such joins.
-  - The referee's earlier note ("its own pylon under it does not break it") is NOT supported. An under-wing pylon
-    breaks the bottom-surface line.
+  - **Reading in force (owner, 2026-11-29, docs/DECISIONS.md R13):** the wing's own supports (T1.6.2) do NOT break
+    the span; any other part touching or passing through the wing does. (The strict reading, under which its own
+    supports broke it too, was adopted here before and is withdrawn.)
+- **T8.6.1, reading in force (owner, 2026-11-29, R13):** the front span may be broken only ONCE, across the centre
+  line, by the nose or the wing's own supports (App. iii: "split by a single mounted central wing support"), leaving
+  two segments >= 25.0 mm; a break anywhere off the centre fails.
 - **T9.5.2 (p. 42):** at most two overlapping elements; chord 15.0–25.0 mm, measured parallel to the vertical
   reference plane and normal to the track, throughout the existing span.
 - **T9.5.3 / T9.5.4 (p. 43):** thickness 2.0–6.0 mm; top-surface height deviation ≤ 15.0 mm along the minimum span.

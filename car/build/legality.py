@@ -589,13 +589,15 @@ def _wing_measures(prefix: str, rule: dict, elements, blockers, n_vanes_max: int
     return r
 
 
-def _rear_span_strict(elements, blockers, tol_mm=0.05):
-    """evo_patches L7, T9.5.1 strict (docs/rules/README.md): the longest stretch of the rear wing that no other part
-    touches or passes through, its own supports included; on the full car (the stretch through the centre counts
-    its two halves). Points of each blocker within tol_mm of (or inside) the wing break the span at their y."""
+def _span_breaks(elements, blockers, tol_mm=0.05):
+    """Where other parts break a wing's span (T8.6.1 / T9.5.1; owner 2026-11-29): the y intervals (right half, mm) at
+    which a blocker touches the wing (within tol_mm), is inside it, or passes between its surfaces (inside an
+    element's convex hull: between the vanes or through the aerofoil). Returns (intervals, y_lo, y_hi): y_lo the
+    wing's inner end, y_hi how far its SHORTEST edge reaches (LE, TE, top, bottom)."""
     import trimesh
     W = trimesh.util.concatenate(list(elements))
-    y_hi = float(min(_edge_span_y(e) for e in elements))                  # the shortest edge
+    hulls = [e.convex_hull for e in elements]
+    y_hi = float(min(_edge_span_y(e) for e in elements))
     y_lo = float(max(0.0, max(e.bounds[0, 1] for e in elements)))
     hit = []
     for m in blockers:
@@ -608,10 +610,17 @@ def _rear_span_strict(elements, blockers, tol_mm=0.05):
         if not len(P):
             continue
         dist = np.concatenate([trimesh.proximity.closest_point(W, P[i:i + 512])[1] for i in range(0, len(P), 512)])
-        inside = W.contains(P) if W.is_volume else np.zeros(len(P), bool)
+        inside = np.zeros(len(P), bool)
+        for h in hulls:
+            inside |= h.contains(P)
         hit.extend(P[(dist <= tol_mm) | inside, 1].tolist())
+    # and the wing's own surface inside a blocker (a solid passing through: its faces cross the wing only at its sides)
+    Pw = W.sample(int(min(60000, max(6000, W.area * 8))), seed=13)
+    for m in blockers:
+        if m is not None and len(getattr(m, "faces", [])) and m.is_volume:
+            hit.extend(Pw[m.contains(Pw), 1].tolist())
     if not hit:
-        return 2.0 * y_hi if y_lo <= 0.05 else y_hi - y_lo, []
+        return [], y_lo, y_hi
     ys = np.sort(np.clip(np.asarray(hit), y_lo, y_hi))
     iv, a, b = [], ys[0], ys[0]
     for y in ys[1:]:
@@ -619,15 +628,49 @@ def _rear_span_strict(elements, blockers, tol_mm=0.05):
             iv.append((a, b)); a = y
         b = y
     iv.append((a, b))
+    return [(float(a), float(b)) for a, b in iv], y_lo, y_hi
+
+
+def _rear_span(elements, blockers):
+    """T9.5.1: the longest stretch of the rear wing that no OTHER part breaks -- the wing's own supports (T1.6.2: the
+    structure that joins the wing to the body) do not break it (owner 2026-11-29; the rule's figure shows the wing on
+    its own supports). On the full car: a stretch through the centre counts both halves. Returns (span, breaks)."""
+    iv, y_lo, y_hi = _span_breaks(elements, blockers)
+    whole = 2.0 if y_lo <= 0.05 else 1.0
+    if not iv:
+        return whole * (y_hi - y_lo), []
     runs, prev = [], y_lo
     for a, b in iv:
         runs.append((prev, a)); prev = b
     runs.append((prev, y_hi))
-    best = 0.0
-    for a, b in runs:
-        L = (b - a) * (2.0 if a <= y_lo + 0.05 and y_lo <= 0.05 else 1.0)
-        best = max(best, L)
-    return best, [(round(float(a), 2), round(float(b), 2)) for a, b in iv]
+    best = max((b - a) * (whole if a <= y_lo + 0.05 else 1.0) for a, b in runs)
+    return best, [(round(a, 2), round(b, 2)) for a, b in iv]
+
+
+CENTRE_JOIN_MM = 1.0
+
+
+def _front_span(elements, blockers) -> dict:
+    """T8.6.1 (owner 2026-11-29): the front span may be broken ONLY in the middle -- by the nose or the wing's own
+    supports, one break across the centre line -- leaving two segments of >= 25.0 mm each; unbroken, >= 50.0 mm in
+    one piece. A break anywhere off the centre fails. Measured on the shortest of LE, TE, top and bottom."""
+    iv, y_lo, y_hi = _span_breaks(elements, blockers)
+    centre_end = y_lo if y_lo > 0.05 else None          # wing halves that stop short of the centre: the gap is the break
+    off = []
+    for a, b in iv:
+        # contiguous with the centre break: a support leaving through the wing's inner end flares onto it (the team
+        # car: inner end 8.0, joint to 9.64, 0.3 mm untouched between them at the sample spacing); a stretch of wing
+        # under CENTRE_JOIN_MM is no segment
+        if a <= (centre_end if centre_end is not None else y_lo) + CENTRE_JOIN_MM:
+            centre_end = max(centre_end or 0.0, b)
+        else:
+            off.append((round(a, 2), round(b, 2)))
+    if off:
+        return _entry(-max(b - a for a, b in off) - 0.1, f"broken off the centre at y {off} (only the middle may be)")
+    if centre_end is None:
+        return _entry(2.0 * y_hi - 50.0, f"{2.0 * y_hi:.2f} mm, one piece")
+    seg = y_hi - centre_end
+    return _entry(seg - 25.0, f"two segments of {seg:.2f} mm (centre break to y {centre_end:.2f})")
 
 
 def _wing_checks(assembly: dict, body_mm, parts_mm: dict) -> dict:
@@ -638,12 +681,15 @@ def _wing_checks(assembly: dict, body_mm, parts_mm: dict) -> dict:
     others = {k: m for k, m in parts_mm.items() if not k.startswith(("wheel", "fwing", "rwing"))}
     if "fwing" in parts_mm:
         el, rest = _wing_split(parts_mm["fwing"])
-        plates = [p for p in rest if p.bounds[0, 1] > 0.5]       # off the centreline
-        mounts = [p for p in rest if p.bounds[0, 1] <= 0.5]
+        # end plates reach the wing's tip (T1.6.3: outside the minimum span); every other piece is a support
+        tip = min(_edge_span_y(e) for e in el) if el else 0.0
+        plates = [p for p in rest if p.bounds[0, 1] > 0.5 and p.bounds[1, 1] >= tip - 0.5]
+        mounts = [p for p in rest if not any(p is q for q in plates)]
         if el:
             r.update(_wing_measures("T8.6.2_front", {"span": "T8.6.1_front_span", "span_segments": True,
                                                      "chord": "T8.6.2_front_chord", "thick": "T8.6.3_front_thickness"},
                                     el, [body_mm] + list(others.values()) + mounts, 3))
+            r["T8.6.1_front_span"] = _front_span(el, [body_mm] + list(others.values()) + mounts + plates)
             front = max(float(m.bounds[1, 0]) for m in el + plates)
             r["T8.5.2_front_wing_ahead_of_ref_A"] = _entry(ref_a - front, f"reaches {front - ref_a:+.2f} mm past Ref A")
             out = [c for e in el if (c := _clip(e, [0, 1.0, 0], [0, 15.0, 0])) is not None]
@@ -663,16 +709,15 @@ def _wing_checks(assembly: dict, body_mm, parts_mm: dict) -> dict:
         others = dict(others, **{f"fwing_support{i}": m for i, m in enumerate(mounts)})
     if "rwing" in parts_mm:
         el, rest = _wing_split(parts_mm["rwing"], across_centre=True)
-        # The wing's own pylon stands under it and does not break the span (T9.5.1).
+        # T9.5.1: the wing's own supports do not break its span; any other part does (owner 2026-11-29)
         if el:
             r.update(_wing_measures("T9.5.2_rear", {"span": "T9.5.1_rear_span", "span_segments": False,
                                                     "chord": "T9.5.2_rear_chord", "thick": "T9.5.3_rear_thickness",
                                                     "deviation": "T9.5.4_rear_height_deviation"},
                                     el, [body_mm] + list(others.values()), 2))
-            # evo_patches L7: T9.5.1 strict -- the wing's own supports break its span too
-            _span, _breaks = _rear_span_strict(el, [body_mm] + list(others.values()) + list(rest))
-            r["T9.5.1_rear_span"] = _entry(_span - 50.0, f"{_span:.2f} mm unbroken (strict: own supports break it; "
-                                                         f"breaks at y {_breaks})")
+            _span, _breaks = _rear_span(el, [body_mm] + list(others.values()))
+            r["T9.5.1_rear_span"] = _entry(_span - 50.0, f"{_span:.2f} mm unbroken (its own supports do not break it; "
+                                                         f"other parts break it at y {_breaks})")
         back = float(parts_mm["rwing"].bounds[0, 0])
         r["T9.4.1_rear_wing_behind_ref_B"] = _entry(back - ref_b, f"starts {back - ref_b:+.2f} mm behind Ref B")
     # T8.5.1 for the printed nose and the front wing's supports (the body's own nose is

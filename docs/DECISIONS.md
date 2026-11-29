@@ -64,6 +64,32 @@ Legend:
   - *Old scores:* frame 0 is comparable; frames 1–3 of earlier results are not the same meshes as the new frames 1–3.
     Evolution's noise prior keeps 0.69 ms with 10 dof instead of 20. The next noise batch re-measures it.
 
+- **R13 (owner, 2026-11-29): the wing span rules as the owner reads them** ("the wing's own supports do not break
+  the span for the rear wing; for the front wing, supports can only break the span in the middle, nowhere else").
+  - *Rear, T9.5.1* ("a single, unbroken minimum span of 50.0 mm"): the wing's own supports (T1.6.2: the structure
+    "that joins the wing to the car body") do NOT break it; any other part touching it or passing through it does.
+    Replaces the strict reading (evo_patches W4 / L7, docs/rules/README.md), under which a support anywhere but the
+    outermost ~0.5 mm of each tip failed. Referee: `legality._rear_span`; the rear wing engine no longer refuses
+    pylons inboard (W4 removed) and its own gate measures the whole wing.
+  - *Front, T8.6.1* ("where the front wing span is intersected by another part of the car, the total span is the
+    sum of a maximum of two wing segments, which must be no less than 25.0 mm each"; App. iii's passing example:
+    "split by a single mounted central wing support"): ONE break, across the centre line, by the nose or the wing's
+    own supports, leaving two segments >= 25.0 mm; unbroken: one piece >= 50.0 mm. A break anywhere off the centre
+    FAILS even if the outer segments are long enough (the owner's reading; the text alone would count the two
+    longest segments). Referee: `legality._front_span`. A break starting within 1 mm of the centre break is part of
+    it (`CENTRE_JOIN_MM`: a support leaving through the wing's inner end flares onto it; the team car's joint runs
+    from its halves' inner ends at 8.0 to 9.64 mm, with 0.3 mm untouched between at the sampling's spacing, and a
+    stretch under 1 mm can hold no wing section). Pieces of the front wing file that reach its tip are end plates
+    (T1.6.3); every other piece is a support.
+  - *How breaks are found* (`legality._span_breaks`): the y where another part touches the wing (0.05 mm), is
+    inside it or passes between its surfaces (inside an element's convex hull), and where the wing's own surface
+    is inside another part (a solid through the wing crosses it only at its sides). Span is measured on the
+    shortest of LE, TE, top and bottom (unchanged).
+  - *Unchanged:* T9.6 / T8.7 clear air still applies to the wing's own supports, except within 5 mm of where they
+    join it (the ball-on-rod's fillet).
+  - *Checked:* car/build/tests/test_wing_span.py (7 cases); the team car is judged as before (rear 51.18 mm, front
+    2 x 26.83 mm); the grown-leg team car's rear span now passes (51.18 mm).
+
 - **R12 (owner, 2026-11-29): the COM-to-thrust-line distance enters the race time, from the owner's measured study.**
   - *The study:* "Vertical COM Placement Results": 14 vertical distances between the COM and the thrust vector, each
     the average of 10 track times, mass held constant. The closer they are, the faster: 4.24 s at 2.5 mm, 4.91 s at

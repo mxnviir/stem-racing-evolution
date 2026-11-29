@@ -138,7 +138,7 @@ All limits are absolute (T2.7.1): 48.0 g passes, 47.9 g fails. No rule gives a m
 | T8.5.1 | 36 | Nose and wing support ahead of Ref A, <= 25.0 high, <= 15 each side | 25.0 / 15 mm | `T8.5.1_nose_z`, `T8.5.1_nose_half_width` (body, printed nose and wing mount ahead of Ref A) | checked |
 | T8.5.2 | 37 | Front wing ahead of Ref A; <= 20.0 high where wider than 15 each side | 20.0 mm | `T8.5.2_front_wing_ahead_of_ref_A`, `T8.5.2_front_wing_height_outboard` | checked |
 | T8.5.3 | 37 | End plates outside min span, <= 10.0 wide, <= 25.0 high outside the wheels | 10.0 / 25.0 mm | `T8.5.3_endplate<i>_width/outside_span/height` | checked (when end plates exist) |
-| T8.6.1 | 38 | Front span; 1 x 50, or 2 x 25 where another part passes through the wing | >= 50.0 mm, PP | `T8.6.1_front_span` (wing mesh; the mount and nose split it) | checked |
+| T8.6.1 | 38 | Front span; 1 x 50, or 2 x 25 where another part passes through the wing | >= 50.0 mm, PP | `T8.6.1_front_span` (wing mesh): one break only, across the centre line (nose or its own supports), 2 x >= 25; any break off the centre fails (owner, DECISIONS R13) | checked |
 | T8.6.2 | 39 | Front chord, horizontal, throughout the span; up to 3 vanes, overlapping | 15.0-25.0 mm, PP | `T8.6.2_front_chord_min/max`, `T8.6.2_front_vanes_overlap` (9 sections across the span) | checked |
 | T8.6.3 | 39 | Front thickness throughout span | 2.0-6.0 mm, PP | `T8.6.3_front_thickness_min/max` (widest circle in each section) | checked |
 | T8.7 | 40 | 5.0 mm clear air from the wing to any part or the track (5 mm ball on 2 mm rod) | >= 5.0 mm | `T8.7_front_wing_clear_air_all_parts`; `P4.T8.7_*` | checked (nearest distance from 3000 surface points; wing within 5 mm sideways of the nose left out as the fillet) |
@@ -154,7 +154,7 @@ All limits are absolute (T2.7.1): 48.0 g passes, 47.9 g fails. No rule gives a m
 | T9.4.1 | 41 | Whole rear wing and support behind Ref B | - | `T9.4.1_rear_wing_behind_ref_B` | checked |
 | T9.4.2 | 41 | Rear wing and its support behind Ref B (the body is limited by the block, not by this: team, 2026-11-22) | <= 40.0 mm | `T9.4.2_rear_overhang` (the rear wing's mesh); `P4.T9.4.2_overhang` | checked |
 | T9.4.3 | 41 | Highest point behind Ref B | <= 65.0 mm | `P4.T9.4.3_height`; covered by `T3.5_height` | checked (via T3.5) |
-| T9.5.1 | 42 | Rear span, single unbroken | >= 50.0 mm, PP | `T9.5.1_rear_span` (its own pylon under it does not break it; any other part through it does) | checked |
+| T9.5.1 | 42 | Rear span, single unbroken | >= 50.0 mm, PP | `T9.5.1_rear_span` (its own supports do not break it; any other part touching or through it does: owner, DECISIONS R13) | checked |
 | T9.5.2 | 42 | Rear chord, horizontal, throughout span; up to 2 vanes, overlapping | 15.0-25.0 mm, PP | `T9.5.2_rear_chord_min/max`, `T9.5.2_rear_vanes_overlap` | checked |
 | T9.5.3 | 43 | Rear thickness | 2.0-6.0 mm, PP | `T9.5.3_rear_thickness_min/max` | checked |
 | T9.5.4 | 43 | Height change along the top of the span | <= 15.0 mm, PP | `T9.5.4_rear_height_deviation` | checked |
