@@ -1,0 +1,35 @@
+[run_car 11:11:09] 1-2 BODY + PARTS: parametric body sized against the manufactured parts [peak 0.1 GB]
+Traceback (most recent call last):
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 509, in <module>
+    main()
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 458, in main
+    p4kw = part4_kwargs(a)
+           ^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 243, in part4_kwargs
+    kw["nose_split"] = _nose_split(a, nk)            # evo_patches/nose_material.py
+                       ^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 218, in _nose_split
+    plan = nsx.plan(ff, a.x_front, a.W, rear, fj, nk, a.skin_mm)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/body/nose_split.py", line 174, in plan
+    att = attachment(ff, x_front_mm, fwing, nose_kw, wheel_design)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/body/nose_split.py", line 152, in attachment
+    res = fwe.build(fwe.from_dict(fwing), nm["nose"], x_front_mm, (x_front_mm, FY, R), None)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/parts/front_wing_engine.py", line 160, in build
+    r = _build_once(d, nose_half_m, x_front_mm, wheel, body_half_m)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/parts/front_wing_engine.py", line 254, in _build_once
+    Mnose = se._to_manifold(nose)
+            ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/parts/support_engine.py", line 104, in _to_manifold
+    M = cadio.to_manifold(cadio.clean(m))
+                          ^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/cfd/cadio.py", line 147, in clean
+    w = repair(w)                       # always: merges vertices < 1 um (mm units), so nothing that
+        ^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/cfd/cadio.py", line 101, in repair
+    ms.add_mesh(ml.Mesh(np.asarray(m.vertices, float), np.asarray(m.faces)))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+pymeshlab.pmeshlab.PyMeshLabException: Error while creating mesh: Vertex matrix is empty.
