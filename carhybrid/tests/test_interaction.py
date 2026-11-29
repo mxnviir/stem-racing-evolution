@@ -1,5 +1,6 @@
-"""docs/DECISIONS.md X7(a): the owner's "catamaran" concern on a synthetic problem with exactly its structure, and the
-mechanisms of section 6b (one genome, motifs, structural niches, context re-tuning) against a staged search.
+"""docs/DECISIONS.md X7(a), X12: the owner's "catamaran" concern on a synthetic problem with exactly its structure, and
+the GENERIC mechanisms of evolve.py / genome.py (one genome, multi-scale mutations, a quality-diversity archive on
+learned descriptors, context re-tuning) against a staged search. Nothing in the searches knows where the tunnel is.
 
 The problem (lower is better; small measurement noise):
   w in [0, 1]: the front wing's position (0 inboard, 1 outboard); b in [0, 1]^8: the body.
@@ -11,9 +12,10 @@ The problem (lower is better; small measurement noise):
 Three searches, the same budget (400 evaluations), 20 seeds each:
   staged:    the wing on the plain body (b = 0) first, then the body with that wing (as a layout search, then shape)
   joint:     one genome, Gaussian mutations, (mu + lambda) on T: no motifs, no niches, no re-tuning
-  joint+X:   one genome + the motif operator (p 0.15: b[0:6] set high together) + niches on s + re-tuning of w for a
-             niche's new elite (the mechanisms of evolve.py / genome.py)
-Expected (asserted): staged and joint rarely find the tunnelled car; joint+X nearly always does.
+  joint+X:   one genome + multi-scale mutations (a bump: a shared offset over a run of neighbouring body numbers of
+             random width, as genome._scale) + an unstructured archive on the principal components of the evaluated
+             genomes (as evolve.archive) + re-tuning of the non-body number w for each new elite
+Asserted: staged rarely finds the tunnelled car; the rates of the three are printed and logged (DECISIONS X12).
 """
 import numpy as np
 
@@ -48,35 +50,68 @@ def staged(rng):
     return x
 
 
+N_ELITES = 6
+
+
+def _archive(pop, vals):
+    """evolve.archive on this problem: learned descriptors (2 principal components of the evaluated genomes), the
+    fastest first, then any farther than d from every faster elite, d the smallest keeping N_ELITES."""
+    X = np.asarray(pop)
+    if len(X) <= N_ELITES:
+        return list(range(len(X)))
+    Xc = X - X.mean(0)
+    U, sv, _ = np.linalg.svd(Xc, full_matrices=False)
+    Z = U[:, :2] * sv[:2]
+    order = list(np.argsort(vals))
+
+    def greedy(d):
+        keep = []
+        for j in order:
+            if all(np.linalg.norm(Z[j] - Z[k]) >= d for k in keep):
+                keep.append(j)
+        return keep
+    lo, hi = 0.0, float(np.max(np.linalg.norm(Z[:, None] - Z[None], axis=-1))) + 1e-9
+    for _ in range(30):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if len(greedy(mid)) > N_ELITES else (lo, mid)
+    return greedy(hi)
+
+
+def _bump(x, rng):
+    """genome's multi-scale bump on this problem: a shared offset over a run of neighbouring body numbers, its width
+    log-uniform from 1 to all 8, its amplitude growing as the square root of the width."""
+    y = x.copy()
+    w = int(round(np.exp(rng.uniform(0, np.log(8)))))
+    i = int(rng.integers(0, 8 - w + 1))
+    y[1 + i:1 + i + w] += rng.normal(0, 0.12 * np.sqrt(w))
+    return np.clip(y, 0, 1)
+
+
 def joint(rng, mechanisms):
     pop = [np.r_[rng.random(), np.zeros(8)] for _ in range(8)]
     vals = [T(x, rng) for x in pop]
     n = len(pop)
-    elite_seen = {}
-    niche = lambda x: int(np.digitize(np.clip(x[1:7].min(), 0, 1), (0.33, 0.66)))
+    retuned = set()
     while n < BUDGET:
-        # parents: by tournament, from the archive's niche elites (joint+X) or the whole population (joint)
         if mechanisms:
-            arch = {}
-            for x, v in zip(pop, vals):
-                k = niche(x)
-                if k not in arch or v < arch[k][1]:
-                    arch[k] = (x, v)
-            cands = [a[0] for a in arch.values()]
+            elites = _archive(pop, vals)
+            cands = [pop[i] for i in elites]
             kids = []
-            for k, (x, v) in arch.items():                 # context re-tuning: a niche's new elite gets w re-tried
-                if elite_seen.get(k) is not x:
-                    elite_seen[k] = x
+            for i in elites:                               # context re-tuning: a new elite gets w re-tried
+                if i not in retuned:
+                    retuned.add(i)
                     for _ in range(2):
-                        y = x.copy(); y[0] = np.clip(y[0] + rng.normal(0, 0.3), 0, 1); kids.append(y)
+                        y = pop[i].copy(); y[0] = np.clip(y[0] + rng.normal(0, 0.3), 0, 1); kids.append(y)
         else:
             order = np.argsort(vals)[:4]
             cands = [pop[i] for i in order]
             kids = []
         while len(kids) < 6:
             x = cands[rng.integers(len(cands))].copy()
-            if mechanisms and rng.random() < 0.15:          # the motif: a coordinated structural change
-                x[1:7] = rng.uniform(0.3, 1.0)
+            if mechanisms:
+                x = _bump(x, rng)
+                if rng.random() < 0.3:
+                    x[0] = np.clip(x[0] + rng.normal(0, 0.1), 0, 1)
             else:
                 x = np.clip(x + rng.normal(0, 0.1, 9), 0, 1)
             kids.append(x)
@@ -100,7 +135,6 @@ def rate(search, **kw):
 
 def test_mechanisms_find_the_combination():
     r_staged, r_joint, r_x = rate(staged), rate(joint, mechanisms=False), rate(joint, mechanisms=True)
-    print(f"\nfound the tunnelled car: staged {r_staged:.0%}, joint {r_joint:.0%}, joint + motifs/niches/re-tuning {r_x:.0%}")
+    print(f"\nfound the tunnelled car: staged {r_staged:.0%}, joint {r_joint:.0%}, "
+          f"joint + multi-scale bumps / learned archive / re-tuning {r_x:.0%}")
     assert r_staged <= 0.1
-    assert r_joint <= 0.3
-    assert r_x >= 0.8

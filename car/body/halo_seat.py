@@ -42,7 +42,11 @@ LOFT_COVER_MM = 0.3           # the loft starts this much larger than the rear f
 # left the face 88 % backed on the team car); the deck from there to the canister is
 # the body field's, like any other body surface (the T5.5 zone round the chamber is forced separately). None = the
 # whole loft to the canister, as before.
-LOFT_JOIN_MM = 24.0                 # >= 2 surfaces control spacings (~11 mm): 8 mm could not be drawn by an evolved body (DECISIONS V5)
+BALL_DIAMETER_MM = 6.35       # the team's ball-end cutter (geometry_contract: radius 3.175)
+LOFT_JOIN_MM = BALL_DIAMETER_MM     # the rule needs the face backed; the smallest joint the cutter can form behind it is one
+                                    # ball wide (3 mm, thinner than the ball, left the face 88 % backed). Not lengthened to
+                                    # suit a representation: a body that cannot draw it is that representation's
+                                    # weakness, measured, not patched (24 mm, 2026-11-28, reverted: DECISIONS X12)
 LOFT_GAP_MM = 0.1             # ...and this far behind the seat (whose field is sampled at _H: no shared face)
 
 

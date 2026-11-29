@@ -90,16 +90,19 @@ used: §5.
 
 **Selection under noise** (the seed evolution's lessons: a single lucky frame chose all three of its finalists, and
 the frame noise on unfamiliar shapes was 2.1 mN, not 0.57):
-- A car's value is its posterior mean race time over its frames. The frame scatter is pooled, with a prior of
-  2.1 mN half car.
-- An elite needs at least 2 frames. A newcomer takes a cell only if it beats the holder by at least 2 SE.
+- A car's value is its posterior mean race time over its frames: the CFD and the race model are the only judges. The
+  frame scatter is pooled, with a prior of 0.69 ms on 20 dof (DECISIONS E15).
+- An elite needs at least 2 frames.
 - Tournaments compare posterior means.
 
-**Archive:** MAP-Elites over two build-time descriptors, so diversity does not depend on CFD:
-- the car's own mass without lead (it decides lead versus overweight: the race time's kink);
-- frontal area.
+**Archive:** quality-diversity on **learned** descriptors (DECISIONS X12; no descriptor is chosen by a person):
+- each scored body's own shape, its signed field on a fixed 7 mm grid in the car frame;
+- projected onto the 2 leading principal components of the representation's scored bodies, refitted every generation;
+- the fastest car is an elite, then every car farther than d in that space from every faster elite, d the smallest
+  that keeps 12 elites.
 
-The archive is per representation.
+The archive is per representation. Variation names no feature either: body bumps have random widths per axis, from
+one control spacing to the whole body, so grooves, ridges or pods can arise without being proposed.
 
 **Representation share:**
 - 50/50 for the first 4 generations.
@@ -133,8 +136,8 @@ The archive is per representation.
 | projection, surfaces (optional, `"project": "lp"`) | one HiGHS LP (`constraints.project_l1`): violation first, then the L1 movement, plus a curvature penalty on the correction; 2 mm masks; 7–11 s per seed |
 | projection, level set (optional) | damped least squares on the violated points, enclosed voids filled; 4–85 s |
 | seeds → projection → build legal? | level set, streamline seed: **legal**, one closed piece, adapted to CFD. Surfaces, streamline seed (built before the halo-joint fix): illegal (rear wing found no landing; halo face). Measured at scale by `org_noise` (24 jobs, GitHub) |
-| Interaction mechanisms (DECISIONS 6b): motif vocabulary (tunnel, catamaran, side channel, duct), motif seeds and mutation, channel-depth niches, context re-tuning | built; synthetic test 0 % / 0 % / 100 % (staged / joint / joint with them); real motif cars being built |
-| `make_car.py --genome`, workflow case type `evo` (project, build, frontal area, mass screen, score or gradient) | built |
+| Interaction mechanisms (DECISIONS X12): multi-scale bumps, the learned-descriptor archive, re-tuning (opt-in) | built; synthetic test: staged 0 %, joint 0 %, bumps + learned archive 70 %, all three 50 % (20 seeds). The hand-made motif vocabulary, channel niches, axle fade and mass screen were removed |
+| `make_car.py --genome`, workflow case type `evo` (rule CSG, build, fitback, descriptors recorded for analysis, score or gradient) | built |
 | `carhybrid/genome_grad.py` (level-set adjoint map + metric) | built; exact test passed (`tests/levelset_grad_exact.py`: predicted against finite-difference volume change, ratios 0.978–1.011 on six coefficients); not yet run on a DAFoam result |
 | `carhybrid/evolve.py` (driver: archive, pooled noise, adjoint children, shares) | built; dry run on synthetic results (`tests/test_evolve.py`) |
 | Rear wing NACA 0015 lock | built; sections checked: t/c = 0.150, symmetric |

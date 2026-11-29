@@ -166,61 +166,7 @@ def gen_team(rng, d):
     return lambda X, Y, Z: fr.field(ff, X, Y, Z, ff.x_tip_mm, ff.x_rear_mm)
 
 
-def _smooth_box(t, a, b, e):
-    """1 inside [a, b], 0 outside, smooth over e (any units)."""
-    s = lambda u: np.clip(u, 0, 1) ** 2 * (3 - 2 * np.clip(u, 0, 1))
-    return s((t - a) / e + 0.5) * s((b - t) / e + 0.5)
-
-
-def motif_params(rng, kind=None):
-    """One structural motif with random size and place (docs/DECISIONS.md X3). Fractions of the car's length for x."""
-    kinds = ["tunnel", "catamaran", "side_channel"] + (["duct"] if kind == "levelset" else [])
-    m = str(rng.choice(kinds))
-    x0 = rng.uniform(0.15, 0.6)
-    return {"motif": m, "x0": x0, "x1": min(0.98, x0 + rng.uniform(0.2, 0.6)), "w": rng.uniform(3, 18),
-            "h": rng.uniform(2, 14) * (1.6 if m == "catamaran" else 1.0), "z0": rng.uniform(4, 30), "e": rng.uniform(3, 12)}
-
-
-def motif_field(fn, d, mp):
-    """An implicit body with a motif carved into it (air where the motif is): smooth maximum with the motif's
-    negative-inside air region."""
-    x_tip, x_rear = frame(d)
-    L = x_rear - x_tip
-    m = mp["motif"]
-
-    def f(X, Y, Z):
-        base = fn(X, Y, Z)
-        t = (X - x_tip) / L
-        inx = _smooth_box(t, mp["x0"], mp["x1"], mp["e"] / L)
-        ay = np.abs(Y)
-        if m in ("tunnel", "catamaran"):
-            # a channel open below: air under z = (lowest body point) + h, |y| < w
-            air = np.maximum(ay - mp["w"], Z - (2.0 + mp["h"]))
-        elif m == "side_channel":
-            air = np.maximum(np.abs(Z - mp["z0"]) - 0.5 * mp["h"], mp["w"] + 8.0 - ay)
-        else:                                               # duct: a closed tube along x, mirrored
-            air = np.hypot(ay - mp["w"], Z - mp["z0"]) - 0.5 * mp["h"]
-        air = np.where(inx > 0.5, air, np.maximum(air, 5.0))
-        return np.maximum(base, -air)
-    return f
-
-
-def gen_tunnel(rng, d):
-    """A streamlined body with an underbody tunnel or catamaran channel (the motif vocabulary, X3)."""
-    mp = motif_params(rng)
-    mp["motif"] = str(rng.choice(["tunnel", "catamaran"]))
-    return motif_field(gen_streamline(rng, d), d, mp)
-
-
-def gen_catamaran(rng, d):
-    """Twin hulls: a fuselage with side pods and a deep channel open below between them."""
-    mp = motif_params(rng)
-    mp.update(motif="catamaran", w=rng.uniform(6, 16), h=rng.uniform(8, 20))
-    return motif_field(gen_pods(rng, d), d, mp)
-
-
-GENERATORS = {"streamline": gen_streamline, "blobs": gen_blobs, "pods": gen_pods, "cppn": gen_cppn, "team": gen_team,
-              "tunnel": gen_tunnel, "catamaran": gen_catamaran}
+GENERATORS = {"streamline": gen_streamline, "blobs": gen_blobs, "pods": gen_pods, "cppn": gen_cppn, "team": gen_team}
 
 
 # ------------------------------------------------------------------ an implicit body -> either representation
@@ -268,21 +214,10 @@ def seed(kind, gen, rng, genes=None, evo=None, gid=None):
     import layout_genes as LG
     genes = np.asarray(LG.x_default() if genes is None else genes, float)
     d = decode(genes, evo)
-    # the motif seeds: a plain body in the genome's own representation, then the motif as the mutation operator
-    # inserts it (relative to the body's own underside: an implicit carve at a fixed height missed bodies that do not
-    # reach the ground: the first tunnel seed came out with a 0.03 mm channel)
-    base_gen = {"tunnel": "streamline", "catamaran": "pods"}.get(gen, gen)
-    fn = GENERATORS[base_gen](rng, d)
+    fn = GENERATORS[gen](rng, d)
     body = to_surfaces(fn, d) if kind == "surfaces" else to_levelset(fn, d)
-    g = {"id": gid, "kind": kind, "genes": [round(float(v), 6) for v in genes], "wing": {},
-         "body": body.as_dict(), "op": f"seed:{gen}", "parents": []}
-    if gen in ("tunnel", "catamaran"):
-        mp = motif_params(rng, kind)
-        mp["motif"] = gen
-        if gen == "catamaran":
-            mp.update(w=rng.uniform(6, 16), h=rng.uniform(8, 20))
-        _motif_move(g, mp, evo)
-    return g
+    return {"id": gid, "kind": kind, "genes": [round(float(v), 6) for v in genes], "wing": {},
+            "body": body.as_dict(), "op": f"seed:{gen}", "parents": []}
 
 
 # ------------------------------------------------------------------ variation
@@ -292,9 +227,10 @@ def _reframe(g, d):
     g["body"]["x_tip_mm"], g["body"]["x_rear_mm"] = x_tip, x_rear
 
 
-def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=None, p_motif=0.15):
-    """A child of g: 1-3 body moves (a local bump in or out, a smooth whole-body ripple, a grow / shrink), and with
-    some probability the layout numbers (+-0.05 in the unit cube, the switches flipped with p 0.1) and the wing."""
+def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=None):
+    """A child of g: 1-3 body moves (a bump in or out at a random scale, a smooth whole-body ripple, a grow / shrink),
+    and with some probability the layout numbers (+-0.05 in the unit cube, the switches flipped with p 0.1) and the
+    wing. Nothing in it names a feature: no shape is proposed because a person thinks it is good (owner, 2026-11-29)."""
     builder(evo)
     import layout_genes as LG
     import race
@@ -316,72 +252,24 @@ def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=
             if rng.random() < 0.3:
                 c["wing"][k] = float(c["wing"][k]) * float(1 + rng.normal(0, 0.1 * strength))
         ops.append("wing")
-    if body_moves is None and rng.random() < p_motif:      # a structural motif (X3) instead of the small moves
-        mp = motif_params(rng, c["kind"])
-        _motif_move(c, mp, evo)
-        ops.append("motif:" + mp["motif"])
-    else:
-        for _ in range(int(rng.integers(1, 4)) if body_moves is None else int(body_moves)):
-            op = rng.choice(["bump", "bump", "ripple", "offset"])
-            _body_move(c, op, rng, strength)
-            ops.append(op)
+    for _ in range(int(rng.integers(1, 4)) if body_moves is None else int(body_moves)):
+        op = rng.choice(["bump", "bump", "ripple", "offset"])
+        _body_move(c, op, rng, strength)
+        ops.append(op)
     c["op"], c["parents"] = "mutate:" + "+".join(ops), [g["id"]]
     return c
 
 
-AXLE_KEEP_MM = 15.0      # channel motifs fade out within this of each axle station (DECISIONS X11)
+BUMP_MM = 2.0      # a bump's amplitude (mm, s.d.) at one control spacing; it grows as the square root of its size
+                   # (geometric mean of its widths): ~1.8 mm for the smallest bump, ~8 mm for one spanning most of the body
 
 
-def _axle_fade(x, genes, evo=None):
-    """1 away from the axles, 0 at them (smooth): the wheel supports land on the body there (support_engine).
-    (Ref A as a third station was tried and reverted: the nose joint's glued face did not change; DECISIONS X11b.)"""
-    d = decode(genes, evo)
-    f = np.ones(np.shape(x))
-    for xa in (d["x_front"], d["x_front"] + d["W"]):
-        f = f * (1.0 - _smooth_box(np.asarray(x, float), xa - AXLE_KEEP_MM, xa + AXLE_KEEP_MM, 8.0))
-    return f
-
-
-def _motif_move(c, mp, evo=None):
-    """Insert a motif into a genome's own numbers: on the surfaces' grids (raise the bottom for a channel open below,
-    pull the side in for a side channel) or on the level set's coefficients (carve the motif's air)."""
-    b = c["body"]
-    if c["kind"] == "surfaces":
-        import freeform as fr
-        nu, nv, nw = b["nu"], b["nv"], b["nw"]
-        t = np.linspace(0, 1, nu)[:, None]
-        inx = _smooth_box(t, mp["x0"], mp["x1"], mp["e"] / (b["x_rear_mm"] - b["x_tip_mm"]))
-        if mp["motif"] in ("tunnel", "catamaran"):
-            inx = inx * _axle_fade(b["x_tip_mm"] + t * (b["x_rear_mm"] - b["x_tip_mm"]), c["genes"], evo)
-        B = np.asarray(b["bottom"], float).reshape(nu, nv)
-        S = np.asarray(b["side"], float).reshape(nu, nw)
-        if mp["motif"] in ("tunnel", "catamaran"):
-            y = np.linspace(0, fr.Y_MAX_MM, nv)[None, :]
-            B += mp["h"] * inx * _smooth_box(y, -1.0, mp["w"], mp["e"])
-        elif mp["motif"] == "side_channel":
-            z = np.linspace(0, fr.Z_MAX_MM, nw)[None, :]
-            S -= min(mp["w"], 10.0) * inx * _smooth_box(z, mp["z0"] - 0.5 * mp["h"], mp["z0"] + 0.5 * mp["h"], mp["e"])
-        b["bottom"], b["side"] = B.ravel().tolist(), np.maximum(S, 0).ravel().tolist()
-    else:
-        import levelset_body as lsb
-        L = lsb.LevelSetBody.from_dict(b)
-        n = L.shape
-        X, Y, Z = np.meshgrid(*[L.origin[a] + L.h * np.arange(n[a]) for a in range(3)], indexing="ij")
-        C = L.c()
-        if mp["motif"] in ("tunnel", "catamaran"):
-            # a channel open below, cut up from the body's own underside at each station (the lowest inside node of
-            # that x slice), not from a fixed height: a body that does not reach the ground still gets its channel
-            inside = C < 0
-            zb = np.where(inside.any((1, 2)), np.where(inside, Z, np.inf).min((1, 2)), np.inf)[:, None, None]
-            t = (X - L.x_tip_mm) / (L.x_rear_mm - L.x_tip_mm)
-            inx = _smooth_box(t, mp["x0"], mp["x1"], mp["e"] / (L.x_rear_mm - L.x_tip_mm)) * _axle_fade(X, c["genes"], evo)
-            air = np.minimum(mp["w"] - np.abs(Y), zb + mp["h"] - Z)           # > 0 inside the channel
-            C = np.where(inx > 0.5, np.maximum(C, air), C)
-        else:
-            body = lambda X_, Y_, Z_: C                          # carve on the node values (the coefficients)
-            d = {"freeform": {"x_tip_mm": L.x_tip_mm, "x_rear_mm": L.x_rear_mm}}
-            C = motif_field(body, d, mp)(X, Y, Z)
-        c["body"] = L.with_coef(C).as_dict()
+def _scale(rng, n):
+    """A bump's width along one axis, in control spacings: log-uniform from 0.8 spacings to the whole axis, drawn
+    separately per axis. A draw long along one axis and narrow across another is a groove or a ridge, so channels,
+    pods or waists can arise without any being named. (Before 2026-11-29: widths of 0.8-5 spacings, plus a hand-named
+    motif vocabulary of tunnels and catamarans: removed, DECISIONS X12.)"""
+    return float(np.exp(rng.uniform(np.log(0.8), np.log(max(n, 1.0)))))
 
 
 def _body_move(c, op, rng, strength):
@@ -395,8 +283,8 @@ def _body_move(c, op, rng, strength):
             G = (T, B, S)[which]
             a0, a1 = np.meshgrid(np.arange(G.shape[0]), np.arange(G.shape[1]), indexing="ij")
             ci, cj = rng.uniform(0, G.shape[0] - 1), rng.uniform(0, G.shape[1] - 1)
-            si, sj = rng.uniform(0.8, 5.0), rng.uniform(0.8, 3.0)
-            amp = rng.normal(0, 2.5 * strength)
+            si, sj = _scale(rng, G.shape[0]), _scale(rng, G.shape[1])
+            amp = rng.normal(0, BUMP_MM * strength * (si * sj) ** 0.25)
             bump = amp * np.exp(-0.5 * (((a0 - ci) / si) ** 2 + ((a1 - cj) / sj) ** 2))
             G += -bump if which == 1 else bump               # + is outward on every surface
         elif op == "ripple":
@@ -416,9 +304,9 @@ def _body_move(c, op, rng, strength):
             # a node near the surface: a bump grows or shrinks the body there
             near = np.argwhere(np.abs(C) < 2.5 * LS_H)
             ci = near[rng.integers(len(near))] if len(near) else np.array(C.shape) // 2
-            s = rng.uniform(1.0, 5.0)
-            amp = rng.normal(0, 2.5 * strength)
-            C -= amp * np.exp(-0.5 * ((I - ci[0]) ** 2 + (J - ci[1]) ** 2 + (K - ci[2]) ** 2) / s ** 2)
+            s3 = [_scale(rng, n) for n in C.shape]
+            amp = rng.normal(0, BUMP_MM * strength * float(np.prod(s3)) ** (1 / 6))
+            C -= amp * np.exp(-0.5 * (((I - ci[0]) / s3[0]) ** 2 + ((J - ci[1]) / s3[1]) ** 2 + ((K - ci[2]) / s3[2]) ** 2))
         elif op == "ripple":
             from scipy import ndimage
             C += ndimage.gaussian_filter(rng.normal(0, 1.0 * strength, C.shape), 1.2) * 3.0

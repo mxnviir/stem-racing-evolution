@@ -1,7 +1,7 @@
 """Evolution + adjoint over whole cars, two body representations side by side (carhybrid/EVOLUTION.md).
 
     python carhybrid/evolve.py init <campaign> [--kinds surfaces,levelset] [--seeds 8] [--gens 12] [--jobs 20]
-                                    [--seed 20261128] [--gens-adjoint-from 1]
+                                    [--seed 20261128] [--gens-adjoint-from 1] [--retune]
                                     [--grad-backend github|aws]
     python carhybrid/evolve.py advance <results dir> <run id>      (exit 0 next generation written: NEXT_BATCH= and,
                                     with the aws backend, NEXT_AWS_BATCH=; 5 waiting for the generation's other half;
@@ -9,19 +9,22 @@
     python carhybrid/evolve.py status <campaign>
     python carhybrid/evolve.py polish <campaign> [--top 2] [--grad-backend aws] [--max-iter 10]   (architecture A)
     init --arch A | B | D (carhybrid/ARCHITECTURES.md; default B)
-    python carhybrid/evolve.py screen <rec.json> <case json> <out result.json>   (in the job: the mass screen)
+    python carhybrid/evolve.py screen <rec.json> <case json> <out result.json>   (in the job; a no-op unless a case
+                                    carries "screen", which no batch writes any more: DECISIONS X12)
 
 State: carhybrid/evolve/<campaign>/state.json; genomes in carhybrid/evolve/<campaign>/genomes/<id>.json (written back
 after the job's projection: Lamarckian); batches in carhybrid/evolve/batches/<batch>.json (the workflow reads them).
-A case: {"name", "type": "evo", "mode": "score" | "grad", "genome": <path>, "kind", "k", "bg_div" (grad),
-"screen": {"T_best", "D20", "L20", "margin_s"} (score: skip CFD when the mass alone makes the car slower)}.
+A case: {"name", "type": "evo", "mode": "score" | "grad", "genome": <path>, "kind", "k", "bg_div" (grad)}.
 
 Per generation and representation (its share of the jobs): more frames for the most promising single-frame cars, two
 adjoint children of the best elite along its last gradient (LOOP.md's metric direction, its own trust radius), one
 gradient for the elite that steps next, and new children (crossover p 0.4, else mutation) of tournament parents.
-A car's value: its mean race time over its frames, SE from the pooled frame scatter (prior 0.78 ms: 2.1 mN half car,
-the seed evolution's pooled figure on unfamiliar shapes, x 2 x 0.185 ms/mN). Archive: MAP-Elites per representation
-over the car's own mass (no lead) and its frontal area; an elite needs >= 2 frames.
+A car's value: its mean race time over its frames (the CFD and the race model: nothing else judges a car), SE from
+the pooled frame scatter (prior 0.69 ms on 20 dof, DECISIONS E15). Archive: quality-diversity on LEARNED descriptors
+(DECISIONS X12): each scored body's own shape (its signed field on a fixed grid) projected onto the principal
+components of the representation's scored bodies; the fastest car, then every car farther than d in that space from
+every faster elite, d set so the archive holds N_ELITES. No descriptor is chosen by a person; an elite needs >= 2
+frames.
 """
 from __future__ import annotations
 
@@ -40,10 +43,10 @@ import genome as GN  # noqa: E402
 # seedevo's team-derived seeds, 0.78 ms on 6 dof, and gate G4 on organic seeds (org_noise, GitHub run 46190219907:
 # 5 seeds x 3-4 frames), 0.65 ms on 14 dof. The pooled value is 0.69 ms on 20 dof (DECISIONS E15).
 NOISE_PRIOR_S, NOISE_PRIOR_DOF = 0.69e-3, 20
-MASS_BINS = (44.0, 46.0, 48.2, 50.0, 52.5)          # g, the car without lead or cartridge (48.2: the lead floor)
-AREA_BINS = (1400.0, 1700.0, 2000.0, 2300.0)        # mm^2, whole-car frontal area
-CHANNEL_BINS = (1.5, 4.0)                           # mm, underbody channel depth (structural niches: DECISIONS X4)
-GENERATORS = ("streamline", "blobs", "pods", "cppn", "team", "tunnel", "catamaran")
+GENERATORS = ("streamline", "blobs", "pods", "cppn", "team")
+N_ELITES = 12                                       # archive size per representation (the search's own diversity)
+LATENT_DIM = 2                                      # learned descriptor dimensions (AURORA-style)
+SHAPE_GRID_MM = 7.0                                 # the fixed grid each body's field is sampled on (car frame)
 BG_DIV_GRAD = 4.2                                   # github backend: the coarse adjoint a 16 GB runner fits
 BG_DIV_PROD = 12.889                                # aws backend: the production mesh
 EXIT_NEXT, EXIT_REFUSED, EXIT_DONE, EXIT_WAIT = 0, 2, 3, 5
@@ -83,28 +86,65 @@ def value(S, r):
     return float(np.mean(T)), noise_s(S) / np.sqrt(len(T))
 
 
-def cell(r):
-    """Archive cell: mass without lead x frontal area x underbody channel depth (X4: structural niches)."""
-    m, a = r.get("car_g"), r.get("frontal_mm2")
-    if m is None or a is None:
-        return None
-    ch = int(np.digitize(r.get("channel_mm") or 0.0, CHANNEL_BINS))
-    return f"{int(np.digitize(m, MASS_BINS))}:{int(np.digitize(a, AREA_BINS))}:{ch}"
+def shape_vector(S, gid):
+    """The body's own shape: its signed field (mm, clipped to +-4) on a fixed grid in the car frame, cached per design.
+    The same grid for both representations and every layout, so shapes are comparable."""
+    p = camp_dir(S["campaign"]) / "shapes" / f"{gid}.npy"
+    if p.exists():
+        return np.load(p)
+    GN.builder()
+    import freeform as fr
+    g = GN.load(ROOT / S["designs"][gid]["genome"])
+    ff = GN.body_of(g)
+    xs = np.arange(0.0, 290.0, SHAPE_GRID_MM)
+    ys = np.arange(0.0, 42.0, SHAPE_GRID_MM)
+    zs = np.arange(0.0, 63.0, SHAPE_GRID_MM)
+    X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
+    f = fr.field(ff, X, Y, Z, g["body"]["x_tip_mm"], g["body"]["x_rear_mm"])
+    v = np.clip(np.nan_to_num(np.asarray(f, float), nan=4.0, posinf=4.0, neginf=-4.0), -4.0, 4.0).ravel().astype(np.float32)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    np.save(p, v)
+    return v
+
+
+def latent(S, ids):
+    """The learned descriptors of these designs: their shapes projected onto the leading principal components of the
+    same designs' shapes (refitted every time: the space follows what the search has produced)."""
+    X = np.stack([shape_vector(S, i) for i in ids]).astype(float)
+    Xc = X - X.mean(0)
+    if len(ids) < 2 or not np.any(Xc):
+        return np.zeros((len(ids), LATENT_DIM))
+    U, sv, _ = np.linalg.svd(Xc, full_matrices=False)
+    Z = U[:, :LATENT_DIM] * sv[:LATENT_DIM]
+    return np.pad(Z, ((0, 0), (0, LATENT_DIM - Z.shape[1])))
+
+
+def _greedy(Z, order, d):
+    keep = []
+    for j in order:
+        if all(np.linalg.norm(Z[j] - Z[k]) >= d for k in keep):
+            keep.append(j)
+    return keep
 
 
 def archive(S, kind):
-    """{cell: design id} of the elites (>= 2 frames, lowest mean per cell) of one representation."""
-    out = {}
-    for i, r in S["designs"].items():
-        if r["kind"] != kind or r.get("status") != "scored" or len(r["frames"]) < 2:
-            continue
-        c = cell(r)
-        if c is None:
-            continue
-        v, _ = value(S, r)
-        if c not in out or v < value(S, S["designs"][out[c]])[0]:
-            out[c] = i
-    return out
+    """{design id: design id} of the elites of one representation: unstructured quality-diversity on learned
+    descriptors. Fastest first; a car joins if it is at least d from every faster elite in the learned shape space,
+    d the smallest that keeps the archive to N_ELITES (bisection). Eligible: scored on >= 2 frames."""
+    ids = [i for i, r in S["designs"].items()
+           if r["kind"] == kind and r.get("status") == "scored" and len(r["frames"]) >= 2 and value(S, r)[0] is not None]
+    if len(ids) <= N_ELITES:
+        return {i: i for i in ids}
+    Z = latent(S, ids)
+    order = sorted(range(len(ids)), key=lambda j: value(S, S["designs"][ids[j]])[0])
+    lo, hi = 0.0, float(np.max(np.linalg.norm(Z[:, None] - Z[None], axis=-1))) + 1e-9
+    for _ in range(40):
+        mid = 0.5 * (lo + hi)
+        if len(_greedy(Z, order, mid)) > N_ELITES:
+            lo = mid
+        else:
+            hi = mid
+    return {ids[j]: ids[j] for j in _greedy(Z, order, hi)}
 
 
 def ranked(S, kind, min_frames=1):
@@ -133,11 +173,8 @@ def score_case(S, batch, gid, k, screen=True):
     r = S["designs"][gid]
     c = {"name": f"{batch}_{gid}_k{k}", "type": "evo", "mode": "score", "kind": r["kind"], "genome": r["genome"],
          "k": int(k), "id": gid}
-    best = ranked(S, r["kind"], 2) or ranked(S, r["kind"], 1)
-    if screen and best:
-        b = S["designs"][best[0]]
-        f0 = next(iter(b["frames"].values()))
-        c["screen"] = {"T_best": value(S, b)[0], "D20": f0["D20"], "L20": f0["L20"], "margin_s": 3 * noise_s(S)}
+    # (no mass screen any more: it skipped the CFD of a heavier car by assuming its drag and lift were the best car's,
+    # a judgement the CFD should make; DECISIONS X12)
     return c
 
 
@@ -267,13 +304,14 @@ def next_batch(S):
             gid = add_design(S, c, S["gen"], kind)
             for k in sorted(S["designs"][best]["frames"], key=int)[:2]:
                 mine.append(score_case(S, batch, gid, int(k), screen=False))
-        # context re-tuning (DECISIONS X5): a niche's NEW elite gets 2 children that change only the layout and wing
-        # numbers, so they are re-judged around the body that won the niche
-        seen = S.setdefault("elites_seen", {})
-        for c_, gid_e in archive(S, kind).items():
-            key = f"{kind}:{c_}"
-            if seen.get(key) != gid_e and len(mine) < J - 1:
-                seen[key] = gid_e
+        # context re-tuning (DECISIONS X5): a NEW elite gets 2 children that change only the layout and wing numbers,
+        # so the layout is re-judged around the body that earned its place (generic: any new elite, no cells)
+        # off by default: on the synthetic interaction problem it did not help (bumps + learned archive 70 %, with
+        # re-tuning 50 %, 20 seeds each: DECISIONS X12); --retune turns it on for the bake-off to measure
+        seen = S.setdefault("retuned", [])
+        for gid_e in (archive(S, kind).values() if S.get("retune") else []):
+            if gid_e not in seen and len(mine) < J - 1:
+                seen.append(gid_e)
                 ge = GN.load(ROOT / S["designs"][gid_e]["genome"])
                 for _ in range(2):
                     ch_ = GN.mutate(ge, rng, p_layout=1.0, p_wing=1.0, strength=1.5, body_moves=0)
@@ -345,7 +383,7 @@ def ingest(S, Rs, evo):
             r.update(legal=bool(rec.get("legal")) and not rec.get("failed"), car_g=m.get("car_g"),
                      race_mass_g=m.get("race_mass_g"), why=(rec.get("failed") or rec.get("why")))
         ds = load(D / "descr.json")
-        if ds:
+        if ds:                                                # recorded for analysis only: nothing selects on them
             r["frontal_mm2"] = ds.get("frontal_mm2")
             if ds.get("channel_mm") is not None:
                 r["channel_mm"] = ds["channel_mm"]
@@ -428,7 +466,7 @@ def update_shares(S):
 
 # ------------------------------------------------------------------ commands
 def init(campaign, kinds=("surfaces", "levelset"), seeds=8, gens=12, jobs=20, seed=20261128, adjoint_from=1,
-         grad_backend="github", arch="B"):
+         grad_backend="github", arch="B", retune=False):
     """arch (carhybrid/ARCHITECTURES.md): A = evolution without the adjoint (then `polish`), B = memetic, D = memetic
     with the adjoint screening most new children. C runs as loop arms per individual (`bilevel`)."""
     assert arch in ("A", "B", "D"), arch
@@ -437,7 +475,7 @@ def init(campaign, kinds=("surfaces", "levelset"), seeds=8, gens=12, jobs=20, se
         print(f"campaign {campaign} exists", file=sys.stderr)
         return EXIT_REFUSED
     S = {"campaign": campaign, "kinds": list(kinds), "seeds": seeds, "gens": gens, "jobs": jobs, "seed": seed,
-         "adjoint_from": adjoint_from, "grad_backend": grad_backend, "arch": arch, "gen": 0, "designs": {}, "share": {k: 1.0 / len(kinds) for k in kinds},
+         "adjoint_from": adjoint_from, "grad_backend": grad_backend, "arch": arch, "retune": bool(retune), "gen": 0, "designs": {}, "share": {k: 1.0 / len(kinds) for k in kinds},
          "noise": {"prior_s": NOISE_PRIOR_S, "prior_dof": NOISE_PRIOR_DOF, "ss": 0.0, "dof": 0}, "runs": []}
     rng = np.random.default_rng(seed)
     batch = f"evo_{campaign}_g0"
@@ -550,7 +588,8 @@ def main(argv):
     if cmd == "init":
         return init(argv[1], tuple(opt("--kinds", "surfaces,levelset").split(",")), int(opt("--seeds", 8)),
                     int(opt("--gens", 12)), int(opt("--jobs", 20)), int(opt("--seed", 20261128)),
-                    int(opt("--gens-adjoint-from", 1)), opt("--grad-backend", "github"), opt("--arch", "B"))
+                    int(opt("--gens-adjoint-from", 1)), opt("--grad-backend", "github"), opt("--arch", "B"),
+                    retune="--retune" in argv)
     if cmd == "advance":
         return advance(argv[1], argv[2], opt("--evo"))
     if cmd == "status":

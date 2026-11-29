@@ -21,8 +21,7 @@ Section 5 is the protocol that picks one with data once AWS is up.
 | Seeds | organic bodies (streamline, blobs, pods, cppn, team) | anywhere (seconds) | `genome.seed` |
 | Variation | bumps, ripples, grow/shrink, crossover, layout and wing changes | anywhere | `genome.mutate/crossover` |
 | Rules | rule CSG: the regulations' required solid and required air applied to the body field before the build (default; projection optional); then the builder's masks and referee; the built car written back (fitback) | the job (seconds) | `genome.rule_csg`, `genome.fitback` |
-| Build | legal or refused; exact mass, frontal area | GitHub job (~10 min) | `make_car.py --genome` |
-| Mass screen | no CFD for a car its own mass already makes too slow | GitHub job | `evolve.py screen` |
+| Build | legal or refused; exact mass | GitHub job (~10 min) | `make_car.py --genome` |
 | Score | audit protocol (2.1 M cells, 1000 its, mean 200–1000), frame k | GitHub job (~2.2 h, free, 20 at once) | workflow `score` |
 | Production gradient | score with state kept + DAFoam D and L (gates F1–F3) + map to the numbers + metric | **AWS** (~315 GB) | `fine_adjoint.sh`, `grad.py`, `genome_grad.py`, `wing_grad.py` |
 | Coarse gradient | **not viable** on a 16 GB runner: out of memory at 120 k cells; GMRES stalls at 65 k (DECISIONS O11). Plumbing tests only | – | – |
@@ -40,15 +39,15 @@ Section 5 is the protocol that picks one with data once AWS is up.
 
 ### What every architecture inherits for interactions (DECISIONS 6b, the "catamaran" concern)
 
-Every architecture runs on one genome (layout, body and wing together), never on a frozen body. It inherits:
-- the motif vocabulary: tunnel, catamaran, side channel, duct; as seeds and as a mutation operator;
-- structural niches on the underbody channel depth;
-- context re-tuning of a niche's new elite (layout and wing re-tried around the new body);
+Every architecture runs on one genome (layout, body and wing together), never on a frozen body. It inherits only
+generic mechanisms; nothing names a feature (DECISIONS X12, owner 2026-11-29):
+- multi-scale body bumps (random widths per axis, up to the whole body);
+- a quality-diversity archive on learned descriptors (principal components of the scored bodies' own shapes);
+- context re-tuning of a new elite's layout and wing (opt-in: `--retune`);
 - surrogates that do not decide outside their data.
 
-On a synthetic problem with the concern's structure, only the joint search with these mechanisms found the combined
-optimum: staged 0 %, joint 0 %, joint with them 100 % (`tests/test_interaction.py`). Without motifs or without niches
-it fails.
+On a synthetic problem with the concern's structure (`tests/test_interaction.py`, 20 seeds): staged 0 %, plain joint
+0 %, bumps + learned archive 70 %, with re-tuning 50 %. Each of the two is necessary: either alone finds 0 %.
 
 ### Where the cloud part runs
 
@@ -81,7 +80,7 @@ G3 is the single most important unknown. Every architecture below says what it d
 ### A. Explore, then polish (sequential)
 
 ```
-GitHub:  evolution, no adjoint (MAP-Elites, both representations) --- N generations --->  top K per representation
+GitHub:  evolution, no adjoint (learned-descriptor QD, both representations) --- N generations --->  top K per representation
 AWS:                                                                                   loop.py per finalist (TR + production adjoint)
 ```
 
