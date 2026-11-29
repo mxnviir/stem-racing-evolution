@@ -21,7 +21,7 @@ fetch.sh           <-- per case       runs/<run_id>/out/<case>/  <--   results t
 ## 1. Once: AWS setup
 
 Requirements on your computer: AWS CLI v2 configured with an account that can create S3 buckets, IAM roles and EC2
-instances; git; python3; a clone of this repository on branch `claude/wizardly-brahmagupta-1edalc`. Nothing else: the
+instances; git; python3; a clone of this repository on branch `claude/focused-turing-sk9uhe`. Nothing else: the
 adjoint code is vendored in it (`vendor/adjoint`, see its `VENDORED.md`).
 
 ```bash
@@ -46,6 +46,12 @@ launch: 128 for m7a.32xlarge, 192 for m7a.48xlarge. hpc7a has its own quota ("Ru
 Request any increase a day ahead.
 
 ## 2. The tests, in order
+
+**The whole campaign, in order, with each stage's status and the next command: `python carhybrid/aws/plan.py status`.**
+Before every AWS launch: `python carhybrid/aws/plan.py preflight` (the fast unit tests, then every AWS batch packaged
+with DRY_RUN=1; no AWS call). Stages: S0 preflight; S1 org_build (GitHub: the G3 seeds and the team car build legal);
+S2 aws_smoke (G1); S3 aws_scaling and S4 f0 (G2); S5 org_adj, S6 org_p1, S7 judge (G3); S8 p1f (the team car's frames
+1-3); S9 R (representation); S10 the bake-off. The first four AWS batches are detailed below.
 
 Each step is one command. Wait for its result, and launch the next only if its gates pass. The batches are defined in
 `carhybrid/request.json`. The default is spot, trying the region's list of types (section 6) until one starts.
