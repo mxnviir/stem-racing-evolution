@@ -2,7 +2,7 @@
 
 Written by `analyze.py` after every stage. Marks: [PROTOCOL.md](PROTOCOL.md). **Inside-loop numbers are the steady model on each lineage's morphed base mesh: the loop's yardstick, not a claim** (claims: E3-E6, after the confirm stage).
 
-State: stage `confirm`, generation 6, setup run 46113354235.
+State: stage `stopped`, generation 6, setup run 46113354235.
 
 ## E0. Setup
 
@@ -85,6 +85,19 @@ State: stage `confirm`, generation 6, setup run 46113354235.
 
 Setup: one base state (fresh mesh, ~4.5 h) per seed, shared by an ablation arm and its guided twin.
 
-## Claims (E2-E6)
+## Claims (fresh meshes, production scheme; the audit protocol)
 
-Not yet: the confirm stage runs when every lineage has stopped.
+| lineage | final vs seed, unlegalised (frames 0-3) | final vs seed, legal (F1) | legalisation's own change | gain kept (E4, mark >= 70 %) | F1 |
+|---|---|---|---|---|---|
+| team | -3.85 | - +- - | - | - | not met |
+| d7 | -3.39 | - +- - | - | - | not met |
+| window | -4.63 | - +- - | - | - | not met |
+| team_noadj | +0.00 | +0.00 +- +0.00 | +0.48 | - | not met |
+| d7_noadj | - | - +- - | - | - | not met |
+
+- **E3a** Spearman (inside-loop cumulative change vs fresh-mesh change, 7 parents): -0.07 (mark >= 0.8): **fail**.
+- **E3b** accepted steps <= -1.0 mN inside the loop that keep their sign on fresh meshes: 3/3 (mark >= 80 %): **pass**.
+- **E2** team (guided) minus team_noadj (no adjoint), legal finals, frames 0-3: - +- - mN: **not met**.
+- **E2** d7 (guided) minus d7_noadj (no adjoint), legal finals, frames 0-3: - +- - mN: **not met**.
+- **F2** best legal design: team_noadj (174.81 mN mean). Against d7's legal seed re-scored here: +3.26 +- +0.59 mN; against 171.44 (before): +3.37. **not met**.
+- **Flow-state flags** (body drag > 1.0 mN from the design's median): d7/morphed/seed frame 2, d7/morphed/_lineages/d7/dafoam_g0.npz@0.5 frame 2, window/morphed/ages/window/dafoam_g4.npz@0.25 frame 3.
