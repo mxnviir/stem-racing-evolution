@@ -102,13 +102,13 @@ def _field_support(u, axes, ref_x, lo, hi, wing_mm, base_mm, seed_meshes, zone_e
                  u, ctrl, g)
     sup = AP.support_solid(P, zone, wing, base, g)
     plastic0 = sup & ~base & ~keep
-    _field_support.diag = {"wing_cells": int(wing.sum()), "base_cells": int(base.sum()), "seed_cells": int(seed.sum()),
+    diag = {"wing_cells": int(wing.sum()), "base_cells": int(base.sum()), "seed_cells": int(seed.sum()),
                            "zone_cells": int(zone.sum()), "field_cells": int(((P < 0) & zone).sum()),
                            "kept_cells": int(sup.sum())}
     closed = AP.closing(base | plastic0, AP.R_MM, g.h)
     near = AP.dilate(plastic0, AP.R_MM + g.h, g.h) & AP.dilate(base, AP.R_MM + g.h, g.h)
     fillet = closed & ~(base | plastic0) & near & zone
-    return g, wing, base, keep, zone, plastic0, fillet
+    return g, wing, base, keep, zone, plastic0, fillet, diag
 
 
 def _anchors(wing_mm, base_mm, box_lo, box_hi, n=48, up_only=True):
@@ -156,11 +156,11 @@ def build_rear(res, body_m, x_front_mm, W_mm, wheel_rear_m, u, seed="engine"):
         return z
 
     keep = lambda g: AP.chamber_keep(g, rim, depth, r_b, axis_z)                # noqa: E731  T5.5: 3 mm foam, always
-    g, wing, base, keepm, zonem, plastic0, fillet = _field_support(u, REAR_LATTICE, ref_b, lo, hi, wing_mm, body_mm,
+    g, wing, base, keepm, zonem, plastic0, fillet, diag = _field_support(u, REAR_LATTICE, ref_b, lo, hi, wing_mm, body_mm,
                                                                     seeds, zone, keep)
     plastic = plastic0 | fillet
     gates, info = {}, {"mode": "field", "seed": seed, "cells": int(plastic.sum()), "grid_mm": g.h,
-                       "diag": dict(_field_support.diag), "anchors": anchors,
+                       "diag": diag, "anchors": anchors,
                        "support_mm3": float(plastic0.sum()) * g.h ** 3, "fillet_mm3": float(fillet.sum()) * g.h ** 3}
     gates["field_support_joined"] = 0.0 if plastic0.any() else -1.0
     if not plastic0.any():
@@ -207,11 +207,11 @@ def build_front(res, nose_m, body_m, x_front_mm, u, seed="engine"):
         near_wing = AP.dilate(_occ(wing_mm, g), 2.0 * g.h, g.h)            # touching the wing: only in the middle
         return z & ~(near_wing & (Y > y_touch))
 
-    g, wing, base, keepm, zonem, plastic0, fillet = _field_support(u, FRONT_LATTICE, ref_a, lo, hi, wing_mm, base_mm,
+    g, wing, base, keepm, zonem, plastic0, fillet, diag = _field_support(u, FRONT_LATTICE, ref_a, lo, hi, wing_mm, base_mm,
                                                                     seeds, zone, None)
     plastic = plastic0 | fillet
     gates, info = {}, {"mode": "field", "seed": seed, "cells": int(plastic.sum()), "grid_mm": g.h,
-                       "diag": dict(_field_support.diag), "anchors": anchors,
+                       "diag": diag, "anchors": anchors,
                        "support_mm3": float(plastic0.sum()) * g.h ** 3}
     gates["field_front_support_joined"] = 0.0 if plastic0.any() else -1.0
     if not plastic0.any():
