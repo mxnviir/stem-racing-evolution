@@ -114,7 +114,7 @@ jobs:
           mkdir -p out/${{ matrix.case.name }}
           rm -rf /tmp/car                                     # a self-hosted machine keeps /tmp between jobs
           set +e
-          if [ "${{ matrix.case.type }}" = "evo" ]; then
+          if [ "${{ matrix.case.type }}" = "evo" ] || [ -n "${{ matrix.case.genome }}" ]; then   # a genome (evo, or a build-only genome case)
             # carhybrid/EVOLUTION.md, DECISIONS G6: the genome is built as given (the builder's masks add or cut only what a
             # rule requires), then rewritten as the car that was built (genome.json: what is inherited). "project": "lp"
             # projects onto the rule rows first instead

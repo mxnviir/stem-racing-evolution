@@ -197,7 +197,8 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
           rotate_wheels: bool = True, nose: "ns.NoseCone | None" = None,
           support: "bsm.BeamSupport | None" = None, support_modes: dict | None = None,
           supports: bool = True, tethers: bool = True, rear_face_mm: float | None = None,
-          tether_offsets_mm: tuple = (5.0, 5.0), freeform=None, nose_split=None) -> dict:
+          tether_offsets_mm: tuple = (5.0, 5.0), freeform=None, nose_split=None,
+          front_field=None, rear_field=None) -> dict:
     """support: None = the team's v2 CAD supports (reference), or a BeamSupport.
     supports / tethers False: no wheel supports / tether guides at all (the layout search,
     search/layout/layout_car.py, adds them later); the wheels then float in the CFD.
@@ -345,6 +346,13 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
         if nm is None:
             raise ValueError("the generated front wing needs a nose to hold it")
         res = fwe.build(front, (nm_drawn or nm)["nose"], x_front_mm, (x_front_mm, FY, R), body)   # (nose_material)
+        if front_field is not None:                       # support_field.py: the pylons as a field the searches design
+            import support_field as sf
+            pyl, fg, finf = sf.build_front(res, (nm_drawn or nm)["nose"], body, x_front_mm, front_field)
+            info["front_support_field"] = finf
+            if finf.get("mode") == "field":
+                res = dict(res, pylons=pyl, gates={k: v for k, v in res["gates"].items() if "pylon" not in k and "strut" not in k})
+                gates.update({f"P4.{k}": v for k, v in fg.items()})
         gates.update({f"P4.{k}" if not k.startswith("P4.") else k: v for k, v in res["gates"].items()})
         info["front_wing_engine"] = {k: v for k, v in res["info"].items()}
         if res["pylons"] is not None:
@@ -381,6 +389,14 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
                                  clear_of=[halo] + sup + [wheel_meshes["wheelR"]], forward_parts=forward), _fh)
         except Exception as _e:                           # noqa: BLE001  (never fails the build)
             info["rwing_ctx_error"] = repr(_e)
+        if rear_field is not None:                        # support_field.py: the supports as a field the searches design
+            import support_field as sf
+            struts, fg, finf = sf.build_rear(res, body, x_front_mm, W_mm, wheel_meshes["wheelR"], rear_field)
+            info["rear_support_field"] = finf
+            if finf.get("mode") == "field":               # the engine's strut gates are about its own struts
+                eg = {k: v for k, v in res["gates"].items() if not k.startswith(("rw_support", "rw_supported"))}
+                eg["rw_supported"] = 1.0 if fg.get("field_support_joined", -1.0) >= 0 else -1.0
+                res = dict(res, struts=struts, gates={**eg, **fg})
         gates.update({f"P4.{k}": v for k, v in res["gates"].items()})
         info["rear_wing_engine"] = res["info"]
         rparts = [res["wing"]] + res["struts"]

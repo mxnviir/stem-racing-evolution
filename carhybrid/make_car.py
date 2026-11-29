@@ -144,7 +144,14 @@ def main_genome(evo, genome_path, out):
     d = LG.decode(x, shape)
     car = out / "evo"
     over = g.get("wing") or None                 # a loop arm's rear-wing numbers, over the shape numbers
-    rec = LC.build(x, car, freeform=g["body"], rwing=rear_wing_of(d, over) if over else None, shape=shape)
+    rw = rear_wing_of(d, over) if over else None
+    fw = None
+    sfield = g.get("support_field") or {}        # the wings' supports as fields (car/parts/support_field.py)
+    if sfield.get("rear") is not None:
+        rw = dict(rw or d["rwing"], support_field=sfield["rear"])
+    if sfield.get("front") is not None:
+        fw = {"support_field": sfield["front"]}
+    rec = LC.build(x, car, freeform=g["body"], rwing=rw, shape=shape, fwing=fw)
     rec.update(wing=over, u=None, grid=None, layout_name="genome", genome_id=g.get("id"), genome_kind=g.get("kind"))
     if rec.get("legal") and "cfd" not in rec:   # judge() already exports a legal car's CFD solid (audit: done twice)
         try:

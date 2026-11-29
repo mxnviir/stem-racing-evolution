@@ -250,6 +250,8 @@ def part4_kwargs(a) -> dict:
         if "pieces" in fj:                    # the searches' wing (car/parts/front_wing_engine.py)
             import front_wing_engine as fwe
             kw["front"] = fwe.from_dict(fj)
+            if fj.get("support_field") is not None:          # support_field.py: the pylons as a designed field
+                kw["front_field"] = fj["support_field"]
         else:
             import wings as wg
             kw["front"] = wg.FrontWing(**fj)
@@ -258,6 +260,8 @@ def part4_kwargs(a) -> dict:
         if "support" in rj:                   # the searches' wing (car/parts/rear_wing_engine.py)
             import rear_wing_engine as rwe
             kw["rear"] = rwe.from_dict(rj)
+            if rj.get("support_field") is not None:          # support_field.py: the supports as a designed field
+                kw["rear_field"] = rj["support_field"]
         else:
             import wings as wg
             kw["rear"] = wg.RearWing(**rj)

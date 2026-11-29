@@ -220,6 +220,59 @@ def seed_shape(gen, rng, evo=None):
     return {k: round(float(rng.uniform(lo, hi)), 6) for k, (lo, hi, v) in S.items()}
 
 
+def seed_support_field(evo=None):
+    """The wings' support fields (car/parts/support_field.py), all zero: the strut engines' own supports. Evolution's
+    support moves grow, cut and reshape them from there (owner 2026-11-29: supports with their own geometry)."""
+    builder(evo)
+    import support_field as SF
+    return {"rear": [0.0] * SF.N_REAR, "front": [0.0] * SF.N_FRONT}
+
+
+def _body_top(g, x, y, evo=None):
+    """The body's top (mm) at (x, y) from the genome's own field; None where there is no body."""
+    import freeform as fr
+    zs = np.arange(0.0, 64.0, 0.5)
+    X, Y, Z = np.full_like(zs, x), np.full_like(zs, y), zs
+    f = np.asarray(fr.field(body_of(g, evo), X[:, None, None], Y[:, None, None], Z[:, None, None],
+                            g["body"]["x_tip_mm"], g["body"]["x_rear_mm"])).ravel()
+    inside = zs[f < 0]
+    return float(inside.max()) if len(inside) else None
+
+
+def _support_move(c, rng, evo=None):
+    """One move on a wing's support field: grow a leg (wing to a landing point on the body or nose), cut one, or
+    reshape locally (support_field.mutate). Rear or front at random."""
+    builder(evo)
+    import support_field as SF
+    import component_contract as cc
+    d = decode(c["genes"], evo)
+    sfd = c.setdefault("support_field", seed_support_field(evo))
+    if rng.random() < 0.6:                                       # rear
+        ref = cc.ref_plane_B(d["x_front"], d["W"])
+        rw = d["rwing"]
+        x0 = ref + float(rw["x_le_mm"]); x1 = x0 + float(rw["chord_mm"])
+        top = _body_top(c, 0.5 * (x0 + x1), 3.0, evo) or 30.0
+        zw = top + 5.0 + float(rw.get("lift_mm", 0.0))           # T9.6's 5 mm of clear air above the body, roughly
+        box = ((x0, SF.CENTRE_CLEAR_MM, zw - 2.0), (x1, float(rw["half_span_mm"]), zw + 5.0))
+
+        def land(r):
+            x = r.uniform(ref + 1.0, min(ref + 38.0, c["body"]["x_rear_mm"] - 1.0)); y = r.uniform(3.0, 20.0)
+            return (x, y, (_body_top(c, x, y, evo) or zw - 8.0) - 0.5)
+        sfd["rear"] = [round(float(v), 4) for v in SF.mutate(sfd["rear"], rng, SF.REAR_LATTICE, ref, box, land)]
+        return "support:rear"
+    ref = cc.ref_plane_A(d["x_front"])
+    fw = d["fwing"]
+    x1 = ref - float(fw["te_gap_mm"]); x0 = x1 - float(fw["chord_mm"])
+    z = float(fw["z_mm"])
+    box = ((x0, float(fw.get("root_y_mm", 2.0)), z - 1.0), (x1, 14.0, z + 3.0))
+
+    def land(r):
+        x = r.uniform(ref - 12.0, ref - 1.0); y = r.uniform(0.5, 6.0)
+        return (x, y, (_body_top(c, x, y, evo) or 15.0) - 0.5)
+    sfd["front"] = [round(float(v), 4) for v in SF.mutate(sfd["front"], rng, SF.FRONT_LATTICE, ref, box, land)]
+    return "support:front"
+
+
 def body_of(g, evo=None):
     builder(evo)
     import freeform as fr
@@ -235,7 +288,8 @@ def seed(kind, gen, rng, genes=None, evo=None, gid=None):
     fn = GENERATORS[gen](rng, d)
     body = to_surfaces(fn, d) if kind == "surfaces" else to_levelset(fn, d)
     return {"id": gid, "kind": kind, "genes": [round(float(v), 6) for v in genes], "wing": {},
-            "shape": seed_shape(gen, rng, evo), "body": body.as_dict(), "op": f"seed:{gen}", "parents": []}
+            "shape": seed_shape(gen, rng, evo), "support_field": seed_support_field(evo),
+            "body": body.as_dict(), "op": f"seed:{gen}", "parents": []}
 
 
 # ------------------------------------------------------------------ variation
@@ -245,7 +299,7 @@ def _reframe(g, d):
     g["body"]["x_tip_mm"], g["body"]["x_rear_mm"] = x_tip, x_rear
 
 
-def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=None):
+def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=None, p_support=0.3):
     """A child of g: 1-3 body moves (a bump in or out at a random scale, a smooth whole-body ripple, a grow / shrink),
     and with some probability the layout numbers (+-0.05 in the unit cube, the switches flipped with p 0.1) and the
     wing. Nothing in it names a feature: no shape is proposed because a person thinks it is good (owner, 2026-11-29)."""
@@ -275,6 +329,8 @@ def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=
                 c["shape"][k] = round(float(np.clip(float(c["shape"][k]) + rng.normal(0, 0.1 * strength * (hi - lo)),
                                                     lo, hi)), 6)
         ops.append("shape")
+    if rng.random() < p_support:                               # the wings' supports as fields
+        ops.append(_support_move(c, rng, evo))
     for _ in range(int(rng.integers(1, 4)) if body_moves is None else int(body_moves)):
         op = rng.choice(["bump", "bump", "ripple", "offset"])
         _body_move(c, op, rng, strength)
@@ -346,6 +402,9 @@ def crossover(a, b, rng, evo=None):
     c = copy.deepcopy(a)
     x = np.where(rng.random(len(a["genes"])) < 0.5, a["genes"], b["genes"])
     c["genes"] = [float(v) for v in x]
+    if a.get("support_field") and b.get("support_field"):   # each wing's support field from either parent
+        c["support_field"] = {k: copy.deepcopy((a if rng.random() < 0.5 else b)["support_field"].get(k))
+                              for k in ("rear", "front")}
     if a.get("shape") and b.get("shape"):                   # each shape number from either parent
         c["shape"] = {k: (a["shape"][k] if (rng.random() < 0.5 or k not in b["shape"]) else b["shape"][k])
                       for k in a["shape"]}
