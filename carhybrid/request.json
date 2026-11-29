@@ -1958,6 +1958,29 @@
     "runner": "hosted",
     "grid": ""
    }
+  ],
+  "plumb4": [
+   {
+    "name": "plumb4_team_fa_bg3.4_k0",
+    "type": "fine_adjoint",
+    "layout": "team",
+    "u": "zero",
+    "k": 0,
+    "bg_div": 3.4,
+    "runner": "hosted"
+   },
+   {
+    "name": "plumb4_LS_streamline_g",
+    "type": "evo",
+    "mode": "grad",
+    "kind": "levelset",
+    "genome": "carhybrid/evolve/plumb/LS_streamline.json",
+    "k": 0,
+    "bg_div": 3.4,
+    "id": "LS_streamline",
+    "runner": "hosted",
+    "grid": ""
+   }
   ]
  },
  "_sweep1_note": "readiness sweep, build only (no CFD): 24 scrambled-Sobol layouts over the 12 stage-1 genes (seed 20261128) and 8 stage-2 perturbations of the team layout (45 free-form numbers ~ N(0, 0.5), clipped +-2, as CMA's sigma 0.5)",
@@ -1984,5 +2007,6 @@
  "_vend1_note": "2026-11-28: the first runs on the vendored adjoint code (vendor/adjoint): the audit score, the coarse DAFoam gradient with grad.py's held surface, and a hosted fine_adjoint plumbing case with wing_grad.py on wing1's L01 (129 k cells, 3 wing numbers). A missing vendored file fails loudly.",
  "_plumb1_note": "2026-11-28 (adjoint repair session): re-run of the hosted fine_adjoint plumbing test (team car; L01 with 3 wing numbers), bg_div 4.5 (~129 k cells), after patch_daf D4 (DAFoam mesh-quality limits); f0_hosted stopped at 'Mesh quality error!' and vend1 was cancelled before it ran. Dispatched by hand on claude/focused-turing-sk9uhe.",
  "_plumb2_note": "2026-11-28: plumb1 lost both runners ~85 min into DAFoam (bg_div 4.5 ~129 k cells outgrew 16 GB). plumb2: bg_div 4.2 (~110 k cells), the DAFoam container capped at 13 GB RAM + 8 GB swap (patch_daf R1), and a level-set genome's gradient (the projected streamline seed, legal locally) through genome_grad.py.",
- "_plumb3_note": "plumb2's three cases again (2026-11-29) on the current code: decomposePar SIGFPE retried in both wordings; DAFoam on hosted runners capped at 12 GB with no swap (plumb2's L01 case lost its runner); rule CSG, the 24 mm halo joint and the support sizing fix in the builder; wing_grad holding non-smooth numbers and clipped sides as faces"
+ "_plumb3_note": "plumb2's three cases again (2026-11-29) on the current code: decomposePar SIGFPE retried in both wordings; DAFoam on hosted runners capped at 12 GB with no swap (plumb2's L01 case lost its runner); rule CSG, the 24 mm halo joint and the support sizing fix in the builder; wing_grad holding non-smooth numbers and clipped sides as faces",
+ "_plumb4_note": "plumb3 found: the Krylov adjoint's Jacobian colouring needs more than the 12 GB cap at 120 k cells (both killed cleanly, logs kept); DAFoam's primal agrees with the pipeline's score to 0.04 % (drag and lift); the level-set car's decomposePar SIGFPE is deterministic (4 of 4). plumb4: the team car and the level-set genome at bg_div 3.4 (~70 k cells, to fit at ~150 kB per cell), with decomposePar falling back to a hierarchical cut"
 }

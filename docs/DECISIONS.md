@@ -285,6 +285,18 @@ make the search itself able to find, keep and re-judge such combinations:
     an adjoint that outgrows the machine swaps to disk until the runner's agent stops answering. Hosted runners now
     give the container 12 GB and no swap, so such an adjoint is killed inside its container and the job still
     reports. Relaunched as `plumb3` with the current code.
+- **plumb3 (GitHub run 46207085251, 2026-11-29: the current code).**
+  - Team car and L01 (bg 4.2, about 120 k cells): scored, steady (F2 0.08 and 0.04 mN). DAFoam's primal on the kept
+    state agrees with the pipeline's score: drag 266.63 against 266.74 mN and 260.86 against 260.88 mN, lift 173.28
+    against 173.18 and 105.67 against 105.69. F1 would pass; the job stopped before it was computed.
+  - Both adjoints were then killed by the 12 GB cap, cleanly, with every log kept. They died at "Checking if Coloring
+    file exists": the Jacobian colouring of the Krylov adjoint, at about 150 kB per cell (about 18 GB for 120 k cells).
+    The fixed-point adjoint, which needs no colouring, does not support k-ω SST in DAFoam v5.1.1 (vendored ROUTES,
+    2026-11-20). So a hosted adjoint needs a mesh of about 70 k cells: plumb4 tries bg_div 3.4.
+  - Level-set streamline genome: built **legal** (rule CSG, the 24 mm joint; illegal in plumb2). Its decomposePar
+    SIGFPE was deterministic: 4 of 4 meshings died, each at processor 3, on a mesh checkMesh passed. The scotch cut,
+    not the mesh, triggers it. `seedhybrid/patch_adj.py` now cuts the same mesh again by hierarchical (along x)
+    when decomposePar dies; this changes only which core owns which cell.
 - **org_noise (GitHub run 46190219907, same commit):** OS0 failed its build on all 4 frames (`rw_supported`,
   `attached_rwing`: the rear wing found no landing on the LP-projected body). It is the same failure as the first
   surfaces seed, so the wing landing is now a repeated failure, not a one-off. OL2 frame 0 scored; the other 19

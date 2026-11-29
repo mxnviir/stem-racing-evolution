@@ -59,6 +59,23 @@ t = oc.read_text()
 for a in ("max(lx / 12.0, 1e-4)", "max(ref_len / 12.0, 1e-4)"):
     assert t.count(a) == 1, a
     t = t.replace(a, a.replace("12.0", 'float(os.environ.get("P2_BG_DIV", "12"))'))
+# decomposePar's SIGFPE (in boundBox, building one processor's mesh) follows the scotch cut: for a given mesh it is
+# deterministic (plumb3's level-set car, 2026-11-29: 4 of 4 meshings died, each at processor 3; the mesh "Mesh OK").
+# When it dies, the same mesh is cut again by hierarchical (along x; openfoam_case's own alternative). The cut only
+# changes which core owns which cell: the result is the same to round-off. Active only after a failure.
+a = '            _run("decomposePar -force", run, bashrc, "decomposePar.log", timeout_s)\n'
+assert t.count(a) == 1, "decomposePar call"
+t = t.replace(a, """            try:
+                _run("decomposePar -force", run, bashrc, "decomposePar.log", timeout_s)
+            except subprocess.CalledProcessError as _e:          # carhybrid: seedhybrid/patch_adj.py
+                if _e.returncode not in (-8, 136):
+                    raise
+                print("[openfoam_case] decomposePar died with SIGFPE on the scotch cut: cutting by hierarchical",
+                      flush=True)
+                (run / "logs" / "decomposePar_scotch.log").write_text(_e.output or "", encoding="utf-8")
+                _write(run / "system" / "decomposeParDict", _decompose_dict(cfg.n_subdomains, "hierarchical"))
+                _run("decomposePar -force", run, bashrc, "decomposePar.log", timeout_s)
+""", 1)
 oc.write_text(t)
 pk = sp / "prodcheck.py"
 t = pk.read_text()
