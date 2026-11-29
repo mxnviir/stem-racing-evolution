@@ -126,6 +126,18 @@ def model_rows(evo):
                 r.update({k: v for k, v in car_mass_fields(json.loads(recp.read_text())).items() if v is not None})
         if r.get("car_g") is None and r.get("mass_g") is not None and r["mass_g"] > BM.FLOOR_G + BM.CART_G + 1e-6:
             r["car_g"] = r["mass_g"] - BM.CART_G             # above the floor the race mass gives it exactly
+        # T from the CURRENT race model (the car's own record, its measured D20 / L20): a stored T is from the model
+        # of its day (the rows before the COM-to-thrust factor, R12, were 0.002-0.025 s off, and not uniformly, so the
+        # change was fitted as a layout effect; audit 2026-11-29)
+        if r.get("T") is not None and r.get("D20_N") is not None and r.get("batch"):
+            recp = HERE / "results" / r["batch"] / f"bo_{r['id']}_k{r['k']}" / "rec.json"
+            if recp.exists():
+                try:
+                    import grad as G
+                    _, SL, _ = G.evo_import(evo)
+                    r["T_stored"], r["T"] = r["T"], G.race_fn(SL, json.loads(recp.read_text()))(r["D20_N"], r["L20_N"])
+                except Exception as e:                       # noqa: BLE001  keep the stored T, say why
+                    r["T_recompute_error"] = repr(e)[-200:]
         out.append(r)
     return out
 
@@ -341,7 +353,7 @@ def advance(results, run_id, evo=None):
     write_batch(st, name, cases, meta)
     save(ROOT / "state.json", st)
     print(f"bo: next {name} ({len(cases)} cars, {info.get('mode')}"
-          + (f", model best {info['model_best_T']:.4f} s, noise {info.get('noise_ms')} ms" if "model_best_T" in info else "") + ")")
+          + (f", model best {info['model_best_T']:.4f} s, noise {info.get('noise_D_mN')} mN of D20" if "model_best_T" in info else "") + ")")
     return EXIT_OK
 
 

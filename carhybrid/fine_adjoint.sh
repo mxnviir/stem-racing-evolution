@@ -184,6 +184,30 @@ res = {"adjoint_states": int(m.group(1)) if m else None,
 json.dump(res, open(w / "daf_log.json", "w"))
 PY
 
+# F3 is the DRAG solve's convergence: dT/dL is ~-2 ms/N against dT/dD's +185, so a lift-only miss drops the lift
+# sensitivities (kept aside) and the gradient is made from drag and mass alone (audit 2026-11-29: a lift-only miss
+# discarded a converged drag adjoint)
+if [ -f "$OUT/dafoam_sens.npz" ]; then
+$PY - "$OUT" <<'PY' || true
+import json, sys
+from pathlib import Path
+import numpy as np
+o = Path(sys.argv[1])
+sj = o / "dafoam_sens.json"
+d = json.loads(sj.read_text()) if sj.exists() else {}
+gm = d.get("gmres") or d.get("gmres_log") or {}
+conv = lambda f: (gm.get(f) or {}).get("converged")
+if conv("D") is True and conv("L") is False:
+    z = dict(np.load(o / "dafoam_sens.npz"))
+    if "dL_dXs" in z:
+        (o / "dafoam_sens.npz").rename(o / "dafoam_sens_lift_unconverged.npz")
+        np.savez(o / "dafoam_sens.npz", **{k: v for k, v in z.items() if k != "dL_dXs"})
+        d["lift_dropped"] = "the lift adjoint did not converge: gradient from drag and mass only"
+        sj.write_text(json.dumps(d, indent=1))
+        print("F3: lift GMRES missed, drag converged: lift sensitivities dropped")
+PY
+fi
+
 if [ -z "${STOP:-}" ] && [ -f "$OUT/dafoam_sens.npz" ]; then
   read D20 L20 < <($PY -c "import json; r=json.load(open('$OUT/result.json')); print(2*r['drag_mN']/1e3, 2*(r.get('lift_mN') or 0)/1e3)")
   GA=(--body "$CAR/evo" --d20 "$D20")
@@ -262,7 +286,8 @@ summ = {"name": (r.get("case") or {}).get("name"), "cells": cells, "y_plus_max":
         "F1_dafoam_vs_pipeline_drag": f1, "F1_pass": abs(f1) <= 0.02 if f1 is not None else None,
         "lift_dafoam_vs_pipeline": (l_daf * 1e3 / l_pipe - 1) if l_daf and l_pipe else None,
         "F2_span_mN": st.get("span_mN"), "F2_pass": st.get("pass"),
-        "F3_gmres_converged": f3, "F3_pass": (all(f3.values()) if f3 else None),
+        "F3_gmres_converged": f3, "F3_pass": (f3.get("D", all(f3.values())) if f3 else None),
+        "F3_lift_converged": f3.get("L"), "lift_dropped": sens.get("lift_dropped"),
         "gmres": gm or lg.get("gmres_log"), "gradients": sens.get("gradients"), "primal_only": primal_only,
         "grad_json": bool(gr), "norm_dT_du_s": gr.get("norm_dT_du_s"), "resources": res}
 (o / "fine_adjoint.json").write_text(json.dumps(summ, indent=1, default=str))

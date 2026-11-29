@@ -320,36 +320,50 @@ def bo_children(S, kind, rng, n):
                and value(S, r)[0] is not None]
     if S.get("bo_mode") != "champion" and len(ids) < 8:
         return []
-    G = {i: np.asarray(GN.load(ROOT / S["designs"][i]["genome"])["genes"], float) for i in ids + [best]}
+    G = {i: np.asarray(GN.load(ROOT / S["designs"][i]["genome"])["genes"], float) for i in dict.fromkeys(ids + [best])}
     X = np.stack([G[i] for i in ids])
     zb = None
     if S.get("bo_mode") != "champion":
-        Z = latent(S, ids + [best])
+        lid = list(dict.fromkeys(ids + [best]))               # best once (it was listed twice in the PCA; audit)
+        Z = latent(S, lid)
         span = np.maximum(Z.max(0) - Z.min(0), 1e-9)
         Z = (Z - Z.min(0)) / span                             # the descriptors on the layout numbers' unit scale
-        X, zb = np.c_[X, Z[:-1]], Z[-1]
+        X, zb = np.c_[X, Z[[lid.index(i) for i in ids]]], Z[lid.index(best)]
     y = np.array([value(S, S["designs"][i])[0] for i in ids])
     d = len(G[best])
-    C = np.vstack([np.clip(G[best][None] + r * rng.standard_normal((400, d)), 0, 1) for r in (0.05, 0.2)]
-                  + [rng.random((400, d))])
     sw = [q for q in race.SWITCHES if q in LG.NAMES]
+    # candidates: near the elite, and LEGAL layouts across the space (bo.base_candidates: every legal W / rear /
+    # halo_rear; uniform draws were not filtered and EI could pick cars that can not be built; audit)
+    import bo as BO
+    far = BO.base_candidates(LG, rng, per=1)
+    far = far[rng.choice(len(far), min(400, len(far)), replace=False)]
+    C = np.vstack([np.clip(G[best][None] + r * rng.standard_normal((400, d)), 0, 1) for r in (0.05, 0.2)] + [far])
     C = BM.snap(C, list(LG.NAMES), sw)
+    picks = []
     if len(ids) < 3:                                          # champion mode's initial design: spread-out local layouts
-        ei = rng.random(len(C))
+        for j in np.argsort(-rng.random(len(C))):
+            if len(picks) >= n:
+                break
+            if all(np.linalg.norm(C[j] - C[k]) >= BM.MIN_SEP for k in picks):
+                picks.append(j)
     else:
+        from scipy.stats import norm
         gp = BM.MapGP().fit(X, y, seed=int(S["gen"]))
         Cin = C if zb is None else np.c_[C, np.tile(zb, (len(C), 1))]
-        mu, sd = gp.predict(Cin)
-        from scipy.stats import norm
-        sd = np.maximum(sd, 1e-12)
-        zz = (y.min() - mu) / sd
-        ei = (y.min() - mu) * norm.cdf(zz) + sd * norm.pdf(zz)
-    picks = []
-    for j in np.argsort(-ei):
-        if len(picks) >= n:
-            break
-        if all(np.linalg.norm(C[j] - C[k]) >= BM.MIN_SEP for k in picks):
+        for _ in range(n):
+            mu, sd = gp.predict(Cin)
+            inc = float(gp.predict(gp.X)[0].min())            # posterior-mean incumbent, not the noisy y.min()
+            sd = np.maximum(sd, 1e-12)
+            zz = (inc - mu) / sd
+            ei = (inc - mu) * norm.cdf(zz) + sd * norm.pdf(zz)
+            for k in picks:
+                ei[np.linalg.norm(C - C[k], axis=1) < BM.MIN_SEP] = -1.0
+            j = int(np.argmax(ei))
+            if ei[j] < 0:
+                break
             picks.append(j)
+            # kriging believer: the pick at its own mean before the next one (one static EI vector before)
+            gp.condition(np.vstack([gp.X, Cin[j][None]]), np.r_[gp.y, mu[j]])
     par = GN.load(ROOT / S["designs"][best]["genome"])
     out = []
     for j in picks:
@@ -414,7 +428,8 @@ def next_batch(S):
             S["designs"][gid]["body_from"] = S["designs"][pid].get("body_from") or pid
             k = int(sorted(S["designs"][pid]["frames"], key=int)[0])
             mine.append(score_case(S, batch, gid, k, screen=False))
-        # new children
+        # new children (nothing is registered beyond the cap: a design added but not dispatched stayed "pending"
+        # forever; audit)
         while len(mine) < J:
             pa = tournament(S, kind, rng)
             if pa is None:
@@ -429,6 +444,11 @@ def next_batch(S):
             child["id"] = None
             gid = add_design(S, child, S["gen"], kind)
             mine.append(score_case(S, batch, gid, int(rng.integers(4))))
+        sent = {c.get("id") for c in mine[:max(J, 1)]}
+        for c in mine[max(J, 1):]:                            # past the cap: not dispatched, so not left "pending"
+            r = S["designs"].get(c.get("id"))
+            if r is not None and c.get("id") not in sent and not r.get("frames"):
+                r["status"] = "dropped"
         cases += mine[:max(J, 1)]
     # the aws backend: gradients go to their own batch (an EC2 instance), the rest to GitHub; the generation is
     # complete when both are back (advance waits: EXIT_WAIT)
@@ -459,6 +479,7 @@ def ingest(S, Rs, evo):
         pg = D / "genome.json"
         if pg.exists():                                       # the projected genome: what was built (Lamarckian)
             GN.save(GN.load(pg), ROOT / r["genome"])
+            (camp_dir(S["campaign"]) / "shapes" / f"{gid}.npy").unlink(missing_ok=True)   # its cached shape is stale
         rec = load(D / "rec.json")
         if rec is not None:
             m = rec.get("mass") or {}
@@ -471,7 +492,10 @@ def ingest(S, Rs, evo):
                 r["channel_mm"] = ds["channel_mm"]
         if cs["mode"] == "grad":
             g = load(D / "grad.json")
-            if g and g.get("metric_file") and (D / g["metric_file"]).exists():
+            miss = LP.gates_missed(D)                         # F1-F3: a gradient that missed a gate is not used
+            if miss:
+                r["grad_refused"] = {"why": miss, "gen": S["gen"]}
+            elif g and g.get("metric_file") and (D / g["metric_file"]).exists():
                 r["grad"] = {"grad_json": rel(D / "grad.json"), "metric": rel(D / g["metric_file"]),
                              "gen": S["gen"]}
             continue
@@ -497,7 +521,10 @@ def ingest(S, Rs, evo):
         if len(Ts) >= 2:
             ss += float(np.sum((np.asarray(Ts) - np.mean(Ts)) ** 2)); dof += len(Ts) - 1
     S["noise"]["ss"], S["noise"]["dof"] = ss, dof
-    # adjoint children: did the step beat its parent (paired by frame, >= 3 SE)? the parent's radius follows
+    # adjoint children: did the step beat its parent (paired by frame, >= 3 SE)? the parent's radius follows, ONCE
+    # per generation: grown if any of its children won, shrunk if all lost (it moved once per child: two losses
+    # gave 0.56; audit)
+    outcome = {}
     for gid, r in S["designs"].items():
         if r.get("op", "").startswith("adjoint") and r.get("status") == "scored" and not r.get("judged"):
             p = S["designs"][r["parents"][0]]
@@ -507,8 +534,10 @@ def ingest(S, Rs, evo):
             dlt = np.array([r["frames"][k]["T"] - p["frames"][k]["T"] for k in ks])
             se = noise_s(S) / np.sqrt(len(ks))
             r["judged"] = {"delta_s": float(dlt.mean()), "se_s": se, "won": bool(dlt.mean() <= -3 * se)}
-            rad = p.get("radius_mm", 0.5)
-            p["radius_mm"] = float(np.clip(rad * (1.5 if r["judged"]["won"] else 0.75), 0.1, 4.0))
+            outcome.setdefault(r["parents"][0], []).append(r["judged"]["won"])
+    for pid, wins in outcome.items():
+        p = S["designs"][pid]
+        p["radius_mm"] = float(np.clip(p.get("radius_mm", 0.5) * (1.5 if any(wins) else 0.75), 0.1, 4.0))
     # architecture D's calibration: predicted against measured (paired with the parent on the same frame)
     cal = []
     for r in S["designs"].values():

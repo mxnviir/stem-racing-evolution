@@ -344,8 +344,16 @@ def body_metric_now(A, evo):
 
 
 # ------------------------------------------------------------------ ingest
+def gates_missed(D):
+    """F1-F3 (FINE_ADJOINT.md) of a grad case's folder: the reason a gate was missed, or None. Shared with evolve.py
+    (its adjoint children took any grad.json, gates missed or not; audit 2026-11-29)."""
+    p = gate_problem(D, None)
+    return p[1] if p and p[0] == "gate" else None
+
+
 def gate_problem(D, A):
-    """Why this grad case can not be used (None if it can): a gate known to be missed, or a missing product."""
+    """Why this grad case can not be used (None if it can): a gate known to be missed, or a missing product.
+    A None: the gates only (gates_missed)."""
     g = load(D / "grad.json")
     st, ds = load(D / "steady.json"), load(D / "dafoam_sens.json")
     fa = load(D / "fine_adjoint.json") or {}
@@ -354,12 +362,15 @@ def gate_problem(D, A):
     if fa.get("F2_pass") is False or (st is not None and st.get("pass") is False):
         return "gate", f"F2 (steadiness) missed: span {fa.get('F2_span_mN', (st or {}).get('span_mN'))} mN"
     gm = {f: v.get("converged") for f, v in ((ds or {}).get("gmres") or {}).items() if isinstance(v, dict)}
-    if fa.get("F3_pass") is False or any(v is False for v in gm.values()):
+    # F3 is the drag solve (a lift-only miss is handled in fine_adjoint.sh: lift dropped from the gradient)
+    if fa.get("F3_pass") is False or (gm.get("D", True) is False if "D" in gm else any(v is False for v in gm.values())):
         return "gate", f"F3 (adjoint convergence) missed: {fa.get('F3_gmres_converged') or gm}"
     if g is None:
         return "gate", "no grad.json (the fine_adjoint job or its map failed)"
     if not g.get("metric_file") or not (D / g["metric_file"]).exists():
         return "gate", "no body metric (grad.py run without its metric)"
+    if A is None:
+        return None
     dT = np.asarray(g.get("dT_du_s") or [], float)
     if len(dT) != A["n"] or not np.all(np.isfinite(dT)):
         return "fatal", f"unusable gradient (length {len(dT)}, grid {A['n']})"
@@ -516,6 +527,7 @@ def ingest_line(A, R, evo):
         g = (A.get("direction_info") or {}).get("g")
         base = rows["base"]["frames"]
         cl = []
+        pool = []                                            # (ss, dof) of each candidate's paired scatter
         for tag, a in STEPS:
             r = rows[tag]
             c = {"a": a, "ok": r["ok"], "illegal": r["illegal"], "x": A["candidates"][tag]}
@@ -523,11 +535,16 @@ def ingest_line(A, R, evo):
                 c["predicted_s"] = float(np.dot(g, np.asarray(A["candidates"][tag]) - xvec(A)))
             if r["ok"]:
                 Dk = np.asarray([r["frames"][k]["T"] - base[k]["T"] for k in frames])
-                if len(Dk) > 1:                              # the pooled frame scatter learns from every pair
-                    A["noise"]["ss"] += float(np.sum((Dk - Dk.mean()) ** 2))
-                    A["noise"]["dof"] += len(Dk) - 1
+                if len(Dk) > 1:
+                    pool.append((float(np.sum((Dk - Dk.mean()) ** 2)), len(Dk) - 1))
                 c.update(delta_k_s=Dk.tolist(), delta_s=float(Dk.mean()))
             cl.append(c)
+        if pool:
+            # the pooled frame scatter learns from this stage ONCE: the candidates share the same base frames, so
+            # their scatters are correlated (counted three times, the dof were overstated up to 3x; audit)
+            A["noise"]["ss"] += float(np.mean([q for q, _ in pool])) * min(f for _, f in pool) / \
+                float(np.mean([f for _, f in pool]))
+            A["noise"]["dof"] += min(f for _, f in pool)
         s = noise_s(A)
         best = None
         for c, (tag, a) in zip(cl, STEPS):

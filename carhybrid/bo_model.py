@@ -70,9 +70,16 @@ class MapGP:
         d = X.shape[1]
         k = d + 1 + (self.fixed_noise is None)
         rng = np.random.default_rng(seed)
-        starts = [np.r_[np.full(d, np.sqrt(2) + 0.5 * np.log(d)), 0.0, [self.noise_prior[0]] if self.fixed_noise is None else []]]
+        nz = [self.noise_prior[0]] if self.fixed_noise is None else []
+        # bounded (exp() overflowed / 0/0 in matern52 at the extremes; audit 2026-11-29). Starts stay near the prior's
+        # long length scales ON PURPOSE: starts from short ones reach a lower NLP (11.0 against 15.6 on
+        # test_bo_model's 20 cars in 12-D) that interpolates the noise (noise 1.3 mN against the true 4; correlation
+        # with the truth 0.23 against 0.47): with few cars the deeper optimum is the overfit one
+        bounds = [(np.log(1e-2), np.log(1e2))] * d + [(-6.0, 6.0)] + ([(-18.0, 2.0)] if self.fixed_noise is None else [])
+        starts = [np.r_[np.full(d, np.sqrt(2) + 0.5 * np.log(d)), 0.0, nz]]
         starts += [starts[0] + rng.normal(0, 0.7, k) for _ in range(restarts)]
-        best = min((minimize(self._nlp, s, args=(X, ys), method="L-BFGS-B") for s in starts), key=lambda r: r.fun)
+        best = min((minimize(self._nlp, np.clip(s, [b[0] for b in bounds], [b[1] for b in bounds]), args=(X, ys),
+                             method="L-BFGS-B", bounds=bounds) for s in starts), key=lambda r: r.fun)
         self.th = best.x
         self.ls, self.s2, self.n2 = self._unpack(self.th, d)
         self.condition(X, y)
@@ -120,8 +127,11 @@ class Model:
         self.gR = MapGP(noise_prior=(np.log(1e-3), 1.0)).fit(np.array([r["genes"] for r in rr], float),
                                                              [r["T"] - l for r, l in zip(rr, res)], seed=seed + 3) \
             if len(rr) >= 4 else None
-        Xf = np.array([r["genes"] for r in rows if r.get("genes") is not None], float)
-        yf = np.array([1.0 if r.get("T") is not None else 0.0 for r in rows if r.get("genes") is not None])
+        # P(usable): a timed car 1, a car the builder or referee refused 0; a job / infrastructure failure (legal None,
+        # no T) says nothing about the layout and is left out (audit 2026-11-29)
+        fr_ = [r for r in rows if r.get("genes") is not None and (r.get("T") is not None or r.get("legal") is not None)]
+        Xf = np.array([r["genes"] for r in fr_], float).reshape(len(fr_), -1)
+        yf = np.array([1.0 if r.get("T") is not None else 0.0 for r in fr_])
         self.gF = MapGP(noise_prior=(np.log(0.1), 1.0)).fit(Xf, yf, seed=seed + 4) if 0 < yf.sum() < len(yf) else None
         self.rows = rows
 
@@ -170,7 +180,7 @@ class Model:
     def believe(self, x):
         """Kriging believer: add x at its latent means (hyper-parameters kept)."""
         x = np.asarray(x, float)[None]
-        for g in (self.gD, self.gL, self.gM, self.gR):
+        for g in (self.gD, self.gL, self.gM, self.gR, self.gF):
             if g is not None:
                 g.condition(np.vstack([g.X, x]), np.r_[g.y, g.predict(x)[0]])
 
@@ -208,14 +218,15 @@ def propose(model, base_candidates, names, switches, n, seed=0, S=256):
             a = np.where(dmin < MIN_SEP, -1.0, a)
         order = np.argsort(-a)[:8]
         bestx, besta = C[order[0]], a[order[0]]
+        cont = [j for j in range(d) if j not in sw]
         for i0 in order:                                      # coordinate hill-climb on the continuous numbers
             x, ax = C[i0].copy(), a[i0]
-            step = 0.05
-            for _ in range(30):
-                j = rng.integers(d)
-                if j in sw:
-                    continue
-                trial = np.repeat(x[None], 2, 0); trial[0, j] += step; trial[1, j] -= step
+            step = np.full(d, 0.05)                           # each coordinate its own step (one failure shrank all)
+            for _ in range(5 * max(len(cont), 1)):            # ~5 tries per coordinate; switches never drawn
+                j = cont[rng.integers(len(cont))] if cont else None
+                if j is None:
+                    break
+                trial = np.repeat(x[None], 2, 0); trial[0, j] += step[j]; trial[1, j] -= step[j]
                 trial = snap(trial, names, switches)
                 at = model.ei(trial, Z, best)
                 if picks:
@@ -224,7 +235,7 @@ def propose(model, base_candidates, names, switches, n, seed=0, S=256):
                 if at[k] > ax:
                     x, ax = trial[k], at[k]
                 else:
-                    step = max(step * 0.7, 0.005)
+                    step[j] = max(step[j] * 0.7, 0.005)
             if ax > besta:
                 bestx, besta = x, ax
         mT = float(model.mean_T(bestx[None])[0])
