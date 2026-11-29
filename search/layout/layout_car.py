@@ -182,8 +182,12 @@ def mass(out: Path, d) -> dict:
     import ballast
     cap = ballast.capacity_kg("lead") * 1e3
     lead = max(0.0, FLOOR_G - car_g)
-    # lead sits in the container under the halo pocket (centre 34 mm behind the pocket front, 6.35 deep)
-    items.append(("lead", lead, d["x_front"] - 16.0 + d["d_halo"] + 34.0, 24.0 - 6.35 / 2))
+    # lead sits in the container under the halo pocket (App. ix, DECISIONS V10: centre 35 mm behind the pocket front),
+    # filled from its floor: its centre is the fill's centroid (it was put at 34 mm and at mid-depth; the COM's height
+    # is worth ~15 ms per mm, R12)
+    import halo_pocket as hp
+    z_lead = 24.0 + ballast.lead_fill_mm(min(lead, cap))[0]
+    items.append(("lead", lead, d["x_front"] - 16.0 + d["d_halo"] + hp.BALLAST_CENTRE_FROM_POCKET_FRONT_MM, z_lead))
     rear_face = d["x_front"] + d["W"] + d["rear"]
     items.append(("cartridge", CARTRIDGE_SHELL_G, rear_face + CARTRIDGE_OUT_MM - 32.5, CHAMBER_Z_MM))
     tot = sum(i[1] for i in items)

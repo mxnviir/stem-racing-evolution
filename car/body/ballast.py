@@ -74,6 +74,32 @@ DEFAULT_MATERIAL: str = "lead"
 _BARRIER_WEIGHT: float = 100.0
 
 
+def lead_fill_mm(lead_g: float, material: str = DEFAULT_MATERIAL) -> tuple:
+    """(centroid height, top height) above the pocket floor's datum, mm BELOW the floor as negative numbers: lead_g
+    filled into the App. ix container from its floor (ball-nosed: the floor's edges R3.175). Callers add the floor's
+    height (24.0 mm). The lead sits LOW: its centre at mid-depth (as before 2026-11-29) put a light fill ~2.7 mm high,
+    worth ~0.5 ms per gram aboard through the COM-to-thrust factor (R12)."""
+    dens = DENSITY_KGM3[material] * 1e-6                    # g per mm^3
+    r0, rb = SLOT_WIDTH_MM / 2.0, SLOT_BOTTOM_R_MM
+    straight = SLOT_LENGTH_MM - SLOT_WIDTH_MM
+    z = [(-SLOT_DEPTH_MM) + SLOT_DEPTH_MM * i / 2000.0 for i in range(2001)]
+    def area(zz):
+        h = zz + SLOT_DEPTH_MM                              # above the bottom
+        r = r0 if h >= rb else (r0 - rb) + math.sqrt(max(rb * rb - (rb - h) ** 2, 0.0))
+        return straight * 2.0 * r + math.pi * r * r
+    want = max(lead_g, 0.0) / dens if dens > 0 else 0.0
+    vol = mom = 0.0
+    for z0, z1 in zip(z[:-1], z[1:]):
+        dv = 0.5 * (area(z0) + area(z1)) * (z1 - z0)
+        if vol + dv >= want:
+            f = (want - vol) / dv if dv > 0 else 0.0
+            zt = z0 + f * (z1 - z0)
+            mom += f * dv * 0.5 * (z0 + zt); vol = want
+            return (mom / vol if vol > 0 else -SLOT_DEPTH_MM), zt
+        vol += dv; mom += dv * 0.5 * (z0 + z1)
+    return mom / vol, 0.0
+
+
 def capsule_volume_m3() -> float:
     r, rb = SLOT_WIDTH_MM / 2.0, SLOT_BOTTOM_R_MM
     straight = SLOT_LENGTH_MM - 2.0 * r
@@ -105,12 +131,15 @@ def ballast_kg(total_without_ballast_kg: float,
     return min(max(need, 0.0), capacity_kg(material))
 
 
-def slot_centroid_m(ref_plane_A_m: float, d_halo_mm: float) -> tuple[float, float]:
-    """(x, z) of the capsule centroid for a given halo placement."""
+def slot_centroid_m(ref_plane_A_m: float, d_halo_mm: float, lead_g: float | None = None,
+                    material: str = DEFAULT_MATERIAL) -> tuple[float, float]:
+    """(x, z) of the lead in the capsule for a given halo placement: the centroid of lead_g filled from the floor
+    (lead_fill_mm), or of the full capsule when lead_g is None."""
     import halo_pocket as hp
     box = hp.compute_halo_pocket_box_m(ref_plane_A_m, d_halo_mm)
     x = box["x_min_m"] + mm_to_m(hp.BALLAST_CENTRE_FROM_POCKET_FRONT_MM)
-    z = box["z_min_m"] - mm_to_m(hp.BALLAST_DEPTH_MM) / 2.0
+    g = capacity_kg(material) * 1e3 if lead_g is None else min(lead_g, capacity_kg(material) * 1e3)
+    z = box["z_min_m"] + mm_to_m(lead_fill_mm(g, material)[0])
     return x, z
 
 
@@ -127,7 +156,7 @@ def add_to_state(state: dict, ref_plane_A_m: float, d_halo_mm: float,
     out["mass_without_ballast_kg"] = state["total_mass_kg"]
     if b <= 0.0:
         return out
-    bx, bz = slot_centroid_m(ref_plane_A_m, d_halo_mm)
+    bx, bz = slot_centroid_m(ref_plane_A_m, d_halo_mm, b * 1e3, material)
     M = state["total_mass_kg"] + b
     out["total_mass_kg"] = M
     out["com_x_m"] = (state["com_x_m"] * state["total_mass_kg"] + bx * b) / M

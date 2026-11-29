@@ -302,6 +302,10 @@ Each claim was checked against the code (BO, loop and evolution claims by a sepa
     cars the residual GP's noise fell from 0.278 to 0.009 ms: the COM no longer hides in the "small" residual.
   - Tests: carhybrid/tests/test_com_grad.py (against the COM recomputed, with and without lead) and
     test_bo_model.py::test_com_height_enters_the_model.
+  - The lead's own place, now that the COM's height counts: the record put it 34 mm behind the pocket front at the
+    container's mid-depth (20.825 mm). It is now at 35 mm (V10) and at the centroid of its fill from the floor
+    (`ballast.lead_fill_mm`: 0.85 g at 17.92 mm, 10 g at 19.79 mm), in layout_car's mass and in Part 1's
+    `ballast.add_to_state`. bo.py corrects older records as it reads them (`bo.lead_corrected`).
 
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
 

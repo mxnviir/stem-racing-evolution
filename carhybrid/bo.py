@@ -110,6 +110,23 @@ def car_mass_fields(rec):
             "com_x_car_mm": m.get("com_x_car_mm"), "com_z_mm": m.get("com_z_mm")}
 
 
+def lead_corrected(rec):
+    """A record whose lead was placed at the container's mid-depth, 34 mm behind the pocket front (before 2026-11-29,
+    DECISIONS V10 / R12): its race mass's COM moved to where the lead really sits (filled from the floor, 35 mm)."""
+    m = rec.get("mass") or {}
+    it = (m.get("items") or {}).get("lead")
+    if not it or not it[0] or abs(float(it[2]) - (24.0 - 6.35 / 2)) > 1e-6 or m.get("com_z_mm") is None:
+        return rec
+    sys.path.insert(0, str(HERE.parent / "car" / "body"))
+    import ballast
+    z_new = 24.0 + ballast.lead_fill_mm(min(float(it[0]), float(m.get("lead_cap_g") or 1e9)))[0]
+    rec = json.loads(json.dumps(rec))
+    rec["mass"]["com_z_mm"] = float(m["com_z_mm"]) + float(it[0]) * (z_new - float(it[2])) / float(m["race_mass_g"])
+    rec["mass"]["items"]["lead"] = [it[0], it[1] + 1.0, z_new]
+    rec["mass"]["lead_corrected"] = True
+    return rec
+
+
 def model_rows(evo):
     """designs.jsonl rows in the model's terms: D20_N / L20_N (whole car, N) from drag_mN / lift_mN; car_g (the car
     without lead or cartridge) from the row, else from the car's committed rec.json, else from the race mass when it
@@ -135,7 +152,9 @@ def model_rows(evo):
                 try:
                     import grad as G
                     _, SL, _ = G.evo_import(evo)
-                    r["T_stored"], r["T"] = r["T"], G.race_fn(SL, json.loads(recp.read_text()))(r["D20_N"], r["L20_N"])
+                    rc = lead_corrected(json.loads(recp.read_text()))
+                    r["T_stored"], r["T"] = r["T"], G.race_fn(SL, rc)(r["D20_N"], r["L20_N"])
+                    r["com_z_mm"] = rc["mass"]["com_z_mm"]
                 except Exception as e:                       # noqa: BLE001  keep the stored T, say why
                     r["T_recompute_error"] = repr(e)[-200:]
         out.append(r)
@@ -151,7 +170,7 @@ def race_partials(evo, mrows):
     for r in timed:
         recp = HERE / "results" / r["batch"] / f"bo_{r['id']}_k{r['k']}" / "rec.json"
         if recp.exists():
-            rec = json.loads(recp.read_text())
+            rec = lead_corrected(json.loads(recp.read_text()))
             break
     else:
         raise RuntimeError("no rec.json of a timed car under carhybrid/results: the race model's partials need one")
