@@ -104,12 +104,44 @@ python search/adjoint/aws/batch.py fetch <job id> results/team --config search/a
 While a job runs, `progress/out.tgz` in its S3 folder holds its partial results every 10 minutes. The logs go to
 CloudWatch (`/aws/batch/fine-adjoint`).
 
+**The adjoint ladder (owner 2026-11-29: "Go to AWS directly").** A production-mesh job tries DAFoam's adjoint on
+each base in order and stops at the first whose drag adjoint converges (`fine_adjoint.AWS_LADDER`):
+1. the linearUpwind steady continuation, with the strong preconditioner;
+2. if that fails, the upwind continuation (made from the linearUpwind state), with the same preconditioner.
+
+The strong preconditioner is fill 1, level 2, restart 200, up to 3000 iterations.
+
+Each attempt has its own folder (`dafoam_case`, `dafoam_case_2`). `result.json` records every attempt
+(`adjoint_attempts`: base, convergence, iterations) and the base the gradient came from (`adjoint_base`).
+
+Why this ladder: the coarse probes (`../E2E_TEST.md`, amendments 1–3, 10 jobs):
+- the strong preconditioner converged once in 157 iterations, on an upwind base, and otherwise broke down or stalled;
+- linearUpwind ran a 16 GB runner out of memory twice and never got below 2e-2;
+- the weak preconditioner on the upwind base fell steadily but slowly.
+
+The coarse mesh may behave differently from the 2.1 M-cell mesh. These first AWS jobs are the test of that.
+
+An upwind gradient is of a flow that differs from production: on the coarse mesh its steady drag is 17 % higher. A
+third rung (upwind base, weak preconditioner, up to 6000 iterations) can be added in the job's `adjoint_ladder` if
+both rungs fail.
+
 **First jobs, in order.** Launch each only after the one before has passed:
 1. The team car on a mid-size mesh, as the smoke test on AWS. Use `--res medium` and set `memory_mib` and `vcpus`
    lower in a copy of the config.
-2. The team car on the production mesh, as above. This is the first real gradient: check `result.json`'s `steady`,
-   `dafoam.converged_D`, `dafoam.primal_vs_openfoam_pct` (within 2 %) and `gradient.core.cos_dD_link_vs_core`.
-3. Only then, a guided campaign (section 4).
+2. The team car on the production mesh, as above. This is the first real gradient. Check in `result.json`:
+   - `adjoint_attempts`: which base converged;
+   - `dafoam.converged_D`;
+   - `dafoam.primal_vs_openfoam_pct`: within 2 %;
+   - `gradient.core.cos_dD_link_vs_core`.
+3. Optional: does the gradient predict real CFD on this mesh? Make the six forward checks from the fetched gradient,
+   and submit each (they stop after the steady flow):
+
+   ```bash
+   python search/adjoint/e2e_job.py fd results/team/gradient.json fd_jobs --res resolved --wall 1
+   ```
+
+   Then judge them with `e2e_verdict.py`, as the coarse test does.
+4. Only then, a guided campaign (section 4).
 
 The whole-car hybrid's batches `aws_scaling` and `f0` measure DAFoam's memory per cell and its scaling with cores on
 this same mesh. Use their numbers for the instance size when they land.
@@ -150,6 +182,7 @@ A generation whose adjoint failed, or whose primal wasn't steady, runs as plain 
 |---|---|
 | **Memory** | DAFoam's Krylov adjoint was measured at more than 150 kB per cell on the coarse mesh. For 2.1 M cells that is about 315 GB, plus the GMRES basis. Hence 512 GB instances, with `memory_mib` 480000. |
 | **Time per job** | Car about 10 min; production run with 64 ranks about 15–30 min; steady continuation, 2000–4000 iterations, about 30–90 min; DAFoam primal plus two adjoints about 1–4 h. Total about 2–6 h. |
+| **Ladder** | A job whose first adjoint fails runs a second one: up to about 1.5–2× the time and cost above. |
 | **Cost per gradient** | `r7i.16xlarge` on demand, about 4.2 USD/h (us-east-2, 2026), times about 2–6 h: about 10–25 USD. A guided campaign of 10 generations takes about 10 gradients. |
 
 The whole-car hybrid's `pricing_2026-11-28/` folder has measured spot and on-demand prices for its instance types.

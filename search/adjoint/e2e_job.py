@@ -43,6 +43,10 @@ def car_job(jid, genes, seed: dict, v, res="coarse", wall=False, stop_after=None
          "mesh": {"res": res, "wall_resolved": bool(wall), "frame_k": 0},
          "steady": COARSE_STEADY if res == "coarse" else {"extra": 2000, "span_mN": 0.10},
          "dafoam": COARSE_DAFOAM, "link": {"tol_mm": 1.0}}
+    if res != "coarse":                       # the AWS production mesh: the owner's ladder, the core's 300 primal iterations
+        import fine_adjoint as FA
+        j["dafoam"] = {"primal_iters": 300, "env": {}}
+        j["adjoint_ladder"] = FA.AWS_LADDER
     env_v, rungs = VARIANTS[variant]
     if env_v:
         j["dafoam"] = {**COARSE_DAFOAM, "env": {**COARSE_DAFOAM["env"], **env_v}}

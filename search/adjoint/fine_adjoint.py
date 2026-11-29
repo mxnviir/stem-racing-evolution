@@ -13,6 +13,8 @@ job.json (written by requests.py from a stage-2 design; every key but the car is
    "steady": {"extra": 2000, "span_mN": 0.10},
    "dafoam": {"primal_iters": 300, "env": {"DAF_ADJ": "Krylov", "DAF_PC_FILL": "1", ...}},
    "link": {"tol_mm": 1.0},
+   "adjoint_ladder": [{"base": "linearUpwind", "env": {...}}, {"base": "upwind", "env": {...}}]   (optional: attempts
+        in order until the drag adjoint converges; default one attempt on the steady step's own state),
    "stop_after": "steady"   (optional: production + steady only -- the forward checks of the end-to-end test)}
 
 Steps (each one's output is kept in <work>, and a step whose output exists is skipped on a re-run):
@@ -53,6 +55,11 @@ EVO_ROOT = HERE.parents[1]
 # the defaults, carhybrid run 46147225148), GMRES up to 6000 iterations (coarse solves needed 1290 to > 2000)
 CORE_ENV = {"DAF_FUNCS": "D,L", "DAF_KEEP_UNCONVERGED": "1", "DAF_MAX_SKEW": "1000", "DAF_MAX_NONORTH": "89",
             "DAF_MAX_ASPECT": "1e6", "DAF_GMRES_ITERS": "6000"}
+# The AWS production-mesh adjoint (owner 2026-11-29: "Go to AWS directly"): linearUpwind first with the strong
+# preconditioner (fill 1, level 2: on the coarse mesh it converged in 157 iterations once and otherwise broke down or
+# ran its runner out of memory; memory is no limit on AWS), then the upwind base with the same settings.
+STRONG_PC = {"DAF_PC_FILL": "1", "DAF_PC_LEVEL": "2", "DAF_GMRES_RESTART": "200", "DAF_GMRES_ITERS": "3000"}
+AWS_LADDER = [{"base": "linearUpwind", "env": STRONG_PC}, {"base": "upwind", "env": STRONG_PC}]
 DAFOAM_DEFAULT_ENV = {                       # the coarse settings that converged on runners (adjoint repo, coarse_dafoam.yml)
     "DAF_ADJ": "Krylov", "DAF_PC_FILL": "0", "DAF_PC_LEVEL": "1", "DAF_GMRES_ITERS": "2000",
     "DAF_GMRES_RESTART": "200", "DAF_GMRES_TOL": "1e-6"}
@@ -126,12 +133,14 @@ def dafoam_health(logtext: str) -> dict:
     return h
 
 
-def step_dafoam(job, st: dict, work: Path, adjoint_root: Path, n_proc: int) -> dict:
-    dj = work / "dafoam.json"
+def step_dafoam(job, st: dict, work: Path, adjoint_root: Path, n_proc: int, env_extra=None, tag="") -> dict:
+    """DAFoam on the steady state st["state"]; env_extra: this attempt's settings (the adjoint ladder); tag: its own
+    case folder and record (dafoam_case<tag>, dafoam<tag>.json)."""
+    dj = work / f"dafoam{tag}.json"
     if dj.exists():
         return json.loads(dj.read_text())
     dd = adjoint_root / "research" / "sidepod_opt" / "dafoam"
-    case = work / "dafoam_case"
+    case = work / f"dafoam_case{tag}"
     d = job.get("dafoam", {})
     subprocess.run([sys.executable, str(dd / "make_case.py"), "--src", st["state"], "--out", str(case),
                     "--iters", str(int(d.get("primal_iters", 300)))], check=True)
@@ -142,6 +151,7 @@ def step_dafoam(job, st: dict, work: Path, adjoint_root: Path, n_proc: int) -> d
     env.update(DAFOAM_DEFAULT_ENV)
     env.update(CORE_ENV if core else {})
     env.update({k: str(v) for k, v in (d.get("env") or {}).items()})
+    env.update({k: str(v) for k, v in (env_extra or {}).items()})
     t0 = time.time()
     if os.environ.get("DAFOAM_RUNNER", "docker") == "native":
         shutil.copy(dd / "runScript.py", case / "runScript.py")
@@ -156,7 +166,8 @@ mpirun -np {n_proc} python runScript.py > log.dafoam 2>&1"""
             r = subprocess.run(["bash", str(dd / "run_docker.sh"), str(case), str(n_proc)], env=env, stdout=f, stderr=subprocess.STDOUT)
     txt = (case / "log.dafoam").read_text(errors="replace") if (case / "log.dafoam").exists() else ""
     rec = {"returncode": r.returncode, "dafoam_s": round(time.time() - t0),
-           "env": {k: env[k] for k in list(DAFOAM_DEFAULT_ENV) + (list(CORE_ENV) if core else [])}, **dafoam_health(txt)}
+           "env": {k: env[k] for k in list(DAFOAM_DEFAULT_ENV) + (list(CORE_ENV) if core else []) + list(env_extra or {})},
+           "case": case.name, **dafoam_health(txt)}
     sj = case / "dafoam_sens.json"
     if sj.exists():
         rec.update(json.loads(sj.read_text()))
@@ -167,6 +178,54 @@ mpirun -np {n_proc} python runScript.py > log.dafoam 2>&1"""
     rec["sens"] = str((case / "dafoam_sens.npz").resolve())
     dj.write_text(json.dumps(rec, indent=1, default=float))
     return rec
+
+
+def base_state(job, st: dict, base, work: Path, n_proc: int):
+    """The steady state an adjoint attempt runs on: base None = the steady step's own; "linearUpwind" = the
+    linearUpwind rung (None if it was not steady); "upwind" = the upwind rung, made here from the linearUpwind state
+    if the steady step stopped before it (owner 2026-11-29: linearUpwind first, upwind as the fallback)."""
+    import steady
+    if base is None or base == st["scheme"]:
+        return st
+    rung = next((r for r in st["rungs"] if r["scheme"] == base), None)
+    span = float(st.get("span_mark_mN", 0.10))
+    if rung is not None:
+        return {"state": rung["state"], "scheme": base, "D_half_mN": rung["D_half_mN_last1000"],
+                "steady": rung["span_mN"] <= span, "span_mN": rung["span_mN"]} if rung["span_mN"] <= span else None
+    if base != "upwind":
+        return None
+    dst = work / "steady" / "steady_upwind"
+    if not (dst / "UPWIND_DONE").exists():
+        div_u = dict(steady.SCHEMES)["upwind"]
+        steady.continue_run(Path(st["state"]), dst, n_proc, int((job.get("steady") or {}).get("extra", 2000)), div_u)
+        (dst / "UPWIND_DONE").write_text("1")
+    D = steady.drag_mN(dst)
+    sp, _ = steady.flatness(D)
+    return {"state": str(dst.resolve()), "scheme": "upwind", "D_half_mN": float(D[-1000:].mean()), "steady": sp <= span,
+            "span_mN": sp} if sp <= span else None
+
+
+def adjoint_ladder(job, st, work, adj, n_proc):
+    """Each attempt of job["adjoint_ladder"] ([{"base": ..., "env": {...}}], default: one attempt on the steady
+    step's own state) until DAFoam's drag adjoint converges. Returns (the attempt that worked or the last one, its
+    base, every attempt's summary)."""
+    ladder = job.get("adjoint_ladder") or [{"base": None, "env": {}}]
+    tried, daf, base = [], None, None
+    for i, rung in enumerate(ladder):
+        b = base_state(job, st, rung.get("base"), work, n_proc)
+        if b is None:
+            tried.append({"base": rung.get("base"), "skipped": "no steady state of this base"})
+            continue
+        log(f"4.{i + 1} DAFoam on the {b['scheme']} base")
+        daf = step_dafoam(job, b, work, adj, n_proc, rung.get("env"), tag="" if i == 0 else f"_{i + 1}")
+        gm = daf.get("gmres") or {}
+        tried.append({"base": b["scheme"], "env": rung.get("env"), "ok": daf.get("ok"), "case": daf.get("case"),
+                      "gmres": {f: {k: v.get(k) for k in ("converged", "iterations", "reason", "residual_norm")}
+                                for f, v in gm.items()}})
+        base = b
+        if daf.get("ok"):
+            break
+    return daf, base, tried
 
 
 def step_link(job, lc: dict, daf: dict, work: Path) -> dict:
@@ -242,16 +301,21 @@ def main():
         if job.get("stop_after") == "steady":         # a forward check of the steady model (end-to-end test)
             res["usable"] = bool(st["steady"])
             raise _Stop()
-        log("4 DAFoam"); daf = step_dafoam(job, st, work, adj, a.np)
+        daf, base, tried = adjoint_ladder(job, st, work, adj, a.np)
+        res["adjoint_attempts"] = tried
+        if daf is None:
+            raise SystemExit("no adjoint attempt could run (no steady base)")
+        res["adjoint_base"] = {k: base.get(k) for k in ("scheme", "D_half_mN", "span_mN")}
         res["dafoam"] = {k: daf.get(k) for k in ("ok", "failed", "D_half_N", "primal_D_half_N", "adjoint_s", "primal_s",
-                                                  "dafoam_s", "n_surface_points", "first_residual", "last_residual", "env")}
-        if daf.get("D_half_N") and st.get("D_half_mN"):
-            res["dafoam"]["primal_vs_openfoam_pct"] = 100 * (1e3 * daf["D_half_N"] - st["D_half_mN"]) / st["D_half_mN"]
+                                                  "dafoam_s", "n_surface_points", "first_residual", "last_residual", "env",
+                                                  "converged_D", "case")}
+        if daf.get("D_half_N") and base.get("D_half_mN"):
+            res["dafoam"]["primal_vs_openfoam_pct"] = 100 * (1e3 * daf["D_half_N"] - base["D_half_mN"]) / base["D_half_mN"]
         if not daf.get("ok"):
-            raise SystemExit("DAFoam adjoint failed (log: dafoam_case/log.dafoam)")
+            raise SystemExit(f"DAFoam adjoint failed on every attempt ({len(tried)}; logs: dafoam_case*/log.dafoam)")
         log("5 link"); g = step_link(job, lc, daf, work)
         res["gradient"] = g
-        res["usable"] = bool(st["steady"] and daf.get("ok"))
+        res["usable"] = bool(base.get("steady", st["steady"]) and daf.get("ok"))
     except _Stop:
         pass
     except SystemExit as e:

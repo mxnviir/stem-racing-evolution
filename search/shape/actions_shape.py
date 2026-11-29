@@ -28,6 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
+import fine_adjoint as FA
 import guided
 import openfoam_eval as OE
 import simscale_shape as SS
@@ -63,7 +64,8 @@ class ActionsShape(SS.ShapeCampaign):
                                     "coarse": list(self.coarse), "amp_mm": list(self.amp)},
                 "mesh": a.get("mesh", {"res": "resolved", "wall_resolved": True, "frame_k": 0}),
                 "steady": a.get("steady", {"extra": 2000, "span_mN": 0.10}),
-                "dafoam": a.get("dafoam", {}), "link": a.get("link", {"tol_mm": 1.0})}
+                "dafoam": a.get("dafoam", {}), "adjoint_ladder": a.get("adjoint_ladder", FA.AWS_LADDER),
+                "link": a.get("link", {"tol_mm": 1.0})}
 
 
 def init(root, layout_run=None, car=None, genes=None, budget=200, popsize=20, sigma=0.5, adjoint="guided", every=1,
@@ -79,8 +81,8 @@ def init(root, layout_run=None, car=None, genes=None, budget=200, popsize=20, si
                adjoint={"mode": adjoint, "every": every, "backend": "aws",
                         "mesh": {"res": "resolved", "wall_resolved": True, "frame_k": 0},
                         "steady": {"extra": 2000, "span_mN": 0.10},
-                        "dafoam": {"primal_iters": 300, "env": {"DAF_ADJ": "Krylov", "DAF_PC_FILL": "1", "DAF_PC_LEVEL": "2",
-                                                                 "DAF_GMRES_RESTART": "400", "DAF_GMRES_ITERS": "3000"}},
+                        "dafoam": {"primal_iters": 300, "env": {}},
+                        "adjoint_ladder": FA.AWS_LADDER,
                         "link": {"tol_mm": 1.0}})
     cfg["_comment"] = ("Stage 2 on GitHub Actions + OpenFOAM (actions_shape.py); adjoint.mode guided = an adjoint at "
                        "CMA's mean every `every` generations (guided.py, search/adjoint)")
