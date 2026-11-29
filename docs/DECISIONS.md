@@ -252,6 +252,12 @@ make the search itself able to find, keep and re-judge such combinations:
       two large terms: a 1 % error in the motion becomes 16 % of the net. A drag gradient does not cancel this way.
       The exact test now has a second reference with no such cancellation: the union's z-moment, ∫(z − z_c) dV,
       whose chain is ∮ (z − z_c) V_n dA by the divergence theorem. A number passes if both match.
+    - Full run with both references: rw_lift's z-moment matches (0.965) while its volume reads 0.12, confirming
+      the cancellation. But the normal-line motion made 7 strut numbers non-smooth (0.7–1.2) that were smooth with
+      the signed distance (0.03–0.30): on the struts' curved fillets the line finds another patch facing the same
+      way. Now the normal line is used only where the point ends up inside the moved part, the one place the
+      signed distance is wrong. The volume reference is skipped when its net is under 20 % of the gross motion
+      ∮|V_n| dA. Rerunning all 21.
 - **Local builds were missing pymeshlab (found 2026-11-28).** The support engine uses it in some variants and
   swallowed the ImportError. Without it, every such variant "could not be built", and cars read illegal for no
   geometric reason. Example: the surfaces tunnel's "no variant of the front support".

@@ -16,7 +16,7 @@ search's to change, not a gradient's).
 How: for each number the wing and its struts are REBUILT by the engine itself (rear_wing_engine.build, with every rule
 it applies: placement, T7.9, T9.4-T9.7, the strict span, the struts' stress sizing) at theta_j +- delta * half_j. Each
 DAFoam surface point on the wing or a strut moves along the outward normal at V_ij = d sd_i / d s_j (mm per unit),
-V = the displacement of the point's own part along the point's normal (nd): each surface point moves with its part.
+V = the motion of the point's own part: its signed distance, or, where the point ends up inside the moved part, the displacement along the point's normal (nd).
   dD/ds_j = 2 sum_i (G_i . n_i) V_ij (whole car, x 1e-3 for mm -> m), dL/ds_j the same from dL_dXs,
   dm/ds_j = d(parts volume x 2 x ABS density)/ds_j,
   dT/ds_j = dT/dD dD/ds_j + dT/dL dL/ds_j + dT/dm dm/ds_j (the race model's partials at this car, as grad.py).
@@ -190,7 +190,11 @@ class Built:
             for r_, t_ in zip(ri[ok], t[ok]):
                 if abs(t_) <= best[r_] + 1e-12:
                     tb[r_] = t_
-            hit = np.isfinite(tb)
+            # only where the point ends up INSIDE the moved part: there the signed distance reaches the nearest wall,
+            # not the face that moved. Outside, the signed distance is the normal motion, and on the struts' curved
+            # fillets the line could find another patch facing the same way (with nd everywhere, 7 strut numbers
+            # that were smooth at 0.03-0.30 read 0.7-1.2, 2026-11-29)
+            hit = np.isfinite(tb) & (out[i] > 0)
             out[i[hit]] = tb[hit]
         return out
 
@@ -334,17 +338,18 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
             continue
         hs = hp + hm
         Vcols[name] = (sP - sM) / hs                         # mm per unit s on the metric's sample
-        rD, rL = 0.0, 0.0
+        rD, rL, gross = 0.0, 0.0, 0.0
         for k, f in enumerate(frames):
             sp_ = bp.nd(f["Q"], f["nrm"], f["own"]) if hp > 0 else sd0[k]
             sm_ = bm.nd(f["Q"], f["nrm"], f["own"]) if hm > 0 else sd0[k]
             V = (sp_ - sm_) / hs                             # mm per unit s, outward
             rD += 2.0 * float(f["Wn"][:, 0] @ V) * 1e-3
+            gross += 2.0 * float(np.abs(f["Wn"][:, 0]) @ np.abs(V)) * 1e-3 / len(frames)
             if have_lift:
                 rL += 2.0 * float(f["Wn"][:, 1] @ V) * 1e-3
         dD.append(rD / len(frames)); dL.append(rL / len(frames) if have_lift else 0.0)
         dm.append(2.0 * rho * (bp.volume_mm3 - bm.volume_mm3) / hs)
-        row.update(dD_ds_N=dD[-1], dL_ds_N=dL[-1], dm_ds_g=dm[-1])
+        row.update(dD_ds_N=dD[-1], dL_ds_N=dL[-1], dm_ds_g=dm[-1], gross_D_N=gross)
         if want_union:                                       # the exact test's reference (tests/wing_grad_exact.py)
             row["dvol_union_mm3"] = 2.0 * (bp.union_volume_mm3 - bm.union_volume_mm3) / hs
             if union_zc is not None:

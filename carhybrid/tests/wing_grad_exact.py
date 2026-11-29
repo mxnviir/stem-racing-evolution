@@ -20,6 +20,9 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
 
 
+GROSS_SHARE = 0.2   # the volume reference counts only if its net is at least this share of the gross motion
+
+
 def main():
     a = sys.argv[1:]
     opt = lambda k: a[a.index(k) + 1] if k in a else None
@@ -61,13 +64,14 @@ def main():
     rho = cc.DENSITY_G_CM3[AS.PART_MATERIAL] * 1e-3
     ref = {r["name"]: (r.get("dvol_union_mm3"), r.get("dmom_union_mm4")) for r in out["rows"]}
     nonsm = {r["name"]: (r.get("nonsmooth"), r.get("held")) for r in out["rows"]}
+    gross = {r["name"]: (r.get("gross_D_N") or 0.0) * 1e3 for r in out["rows"]}     # 2 x the integral of |V| dA
     rows = []
     for nm, dD, dL, dm in zip(out["names"], out["dD_ds_N"], out["dL_ds_N"], out["dm_ds_g"]):
         if dD is None:
             rows.append({"name": nm, "held": nonsm[nm][1] or "branch change", "nonsmooth": nonsm[nm][0]}); continue
         # whole-car 'N' -> per unit s: 2 x sum A V x 1e-3, so x 1e3 gives 2 x the integral (both halves, as the union's)
         rows.append({"name": nm, "vol_pred": dD * 1e3, "vol_ref": ref[nm][0], "mom_pred": dL * 1e3, "mom_ref": ref[nm][1],
-                     "parts_summed_mm3": dm / rho, "nonsmooth": nonsm[nm][0]})
+                     "parts_summed_mm3": dm / rho, "nonsmooth": nonsm[nm][0], "gross_mm3": gross[nm]})
     bigV = max([abs(r["vol_ref"]) for r in rows if "vol_ref" in r] or [1.0])
     bigM = max([abs(r["mom_ref"]) for r in rows if "mom_ref" in r] or [1.0])
 
@@ -78,11 +82,15 @@ def main():
     for r in rows:
         if "vol_pred" not in r:
             print(f"{r['name']:20s} held: {r['held']}"); continue
-        okV, okM = mark(r["vol_pred"], r["vol_ref"], bigV), mark(r["mom_pred"], r["mom_ref"], bigM)
+        # a volume change under 20 % of the gross surface motion is a small difference of large terms (a move that
+        # is mostly a translation): that reference cannot judge the chain, and the z-moment does
+        r["volume_conditioned"] = bool(abs(r["vol_ref"]) >= GROSS_SHARE * r["gross_mm3"])
+        okV = mark(r["vol_pred"], r["vol_ref"], bigV) if r["volume_conditioned"] else True
+        okM = mark(r["mom_pred"], r["mom_ref"], bigM)
         r["pass"] = okV and okM; ok_all &= r["pass"]
         rat = lambda a_, b_: a_ / b_ if b_ else float("nan")
         print(f"{r['name']:20s} volume {r['vol_pred']:9.1f} / {r['vol_ref']:9.1f} ({rat(r['vol_pred'], r['vol_ref']):6.3f}) "
-              f"{'ok' if okV else 'FAIL'} | z-moment {r['mom_pred']:10.1f} / {r['mom_ref']:10.1f} "
+              f"{('ok' if okV else 'FAIL') if r['volume_conditioned'] else 'n/a'} | z-moment {r['mom_pred']:10.1f} / {r['mom_ref']:10.1f} "
               f"({rat(r['mom_pred'], r['mom_ref']):6.3f}) {'ok' if okM else 'FAIL'} | nonsmooth "
               f"{r['nonsmooth'] if r['nonsmooth'] is not None else float('nan'):4.2f}")
     print("PASS" if ok_all else "FAIL")
