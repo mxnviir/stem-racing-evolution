@@ -223,7 +223,13 @@ A variant inside BO-3 and BO-4: they model the race time directly (`bo_model.Map
 and mass as `bo.py` does (B1). The decomposed model needs the race model's derivatives at each evolved car; it is the
 thing to try if the direct model proves rough.
 
-**Synthetic test, done** (`tests/test_bo_placement.py`). The catamaran-structured problem (the best layout without
+> **WITHDRAWN (2026-11-29, audit; DECISIONS X12 result):** the toy did not run what `evolve.py` runs. Its archive
+> saw the layout as well as the body, its seeds had their own layouts while `evolve.py` starts all at the team
+> layout, and its EI used noisy predictions, with BO-4 picking two neighbouring layouts. With the archive on the body
+> alone, BO-0 found the combined car in 15 %, not 70 %. The numbers below are kept only as a record; the test is to
+> be redone to match the code.
+
+**Synthetic test** (`tests/test_bo_placement.py`). The catamaran-structured problem (the best layout without
 the tunnel is the wrong one with it), 20 seeds, 400 evaluations each, and nothing in any search knows the answer:
 
 | Placement | Found the combined optimum | Mean true time of the best car |

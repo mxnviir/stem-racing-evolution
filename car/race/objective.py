@@ -21,6 +21,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 import physics_contract as pc  # noqa: E402
+import com_thrust_offset  # noqa: E402
 import race_objective as R  # noqa: E402
 from pitch_balance import CarGeometry  # noqa: E402
 
@@ -41,6 +42,7 @@ class RaceModel:
         model = R.build_smooth_sheet_model(str(THRUST_CSV))._replace(
             geometry=geo, gas_xz_m=(nose(x_thrust) - R.CARTRIDGE_LENGTH_M / 2, s.thrust_z / 1e3))
         self.model = model
+        self.thrust_z_mm = float(s.thrust_z)
         self._vg = jax.jit(lambda p: jax.value_and_grad(R.race_time_seconds)(p, model))
         self._jnp = jnp
 
@@ -50,7 +52,13 @@ class RaceModel:
 
     def __call__(self, D20, L20, mass):
         T, g = self._vg(self._jnp.asarray(self.params(D20, L20, mass), dtype=self._jnp.float64))
-        return float(T), {n: float(g[i]) for i, n in enumerate(R.PARAM_NAMES)}
+        T, g = float(T), {n: float(g[i]) for i, n in enumerate(R.PARAM_NAMES)}
+        # the measured effect of the COM-to-thrust-line distance (com_thrust_offset.py; owner 2026-11-29): a relative
+        # factor the pitch balance alone does not produce; exact in its slope with respect to the COM's height
+        f, df = com_thrust_offset.factor(self.thrust_z_mm - float(mass["com_z_mm"]))
+        g = {n: v * f for n, v in g.items()}
+        g["com_height_m"] += T * df * -1e3          # dz = z_thrust - z_COM (mm); com_height_m in metres
+        return T * f, g
 
 
 def mass_cell_gradient(car, m, slopes):
