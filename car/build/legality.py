@@ -334,9 +334,14 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
         # fillet the rule allows); the rest of the wing keeps 5 mm from everything -- its own supports too, so
         # one that arcs back over or under the wing is measured
         sups = [p for p in pieces if p is not wing]
+        # each support's own joint: the wing's surface within 5.5 mm (3-D) of where the support TOUCHES it (the fillet
+        # the ball on its rod allows); a y band across the whole section (as before) also left out the top surface
+        # over an under-wing leg, and legs under 11 mm apart left nothing of the wing to measure (sfield3b)
+        from scipy.spatial import cKDTree
         for p in sups:
-            for lo, hi in support_joint_ys(wing, p):                      # each leg's own joint
-                pts = pts[(pts[:, 1] < lo - 5.5) | (pts[:, 1] > hi + 5.5)]
+            Cp = support_contact_points(wing, p)
+            if len(Cp):
+                pts = pts[cKDTree(Cp).query(pts)[0] > 5.5]
         others = {k: m for k, m in solids.items() if k != "printed_rwing"}
         others.update({f"rwing_support_{i}": p for i, p in enumerate(sups)})
         others.update(wheels)
@@ -420,6 +425,13 @@ def support_joint_y(wing, support, tol_mm: float = 0.5):
     import trimesh
     jy = support.vertices[trimesh.proximity.signed_distance(wing, support.vertices) > -tol_mm, 1]
     return (float(jy.min()), float(jy.max())) if len(jy) else (float(support.bounds[0, 1]), float(support.bounds[1, 1]))
+
+
+def support_contact_points(wing, support, tol_mm: float = 0.5):
+    """Points (mm) of a support's surface where it touches or enters a wing (signed distance > -tol_mm): its joint."""
+    import trimesh
+    P = np.vstack([support.vertices, support.sample(int(min(40000, max(4000, support.area * 4))), seed=17)])
+    return P[trimesh.proximity.signed_distance(wing, P) > -tol_mm]
 
 
 def support_joint_ys(wing, support, tol_mm: float = 0.5, gap_mm: float = 1.0):
