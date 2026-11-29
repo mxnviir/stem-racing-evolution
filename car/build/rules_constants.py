@@ -46,10 +46,12 @@ HALO_POCKET_WIDTH_MM = 25.0        # widest; the outline narrows to an R9 front 
 HALO_POCKET_DEPTH_MM = 3.175
 BALLAST_WIDTH_MM = 12.7            # 2 x R6.35
 BALLAST_DEPTH_MM = 6.35            # below the pocket floor
-# Not dimensioned directly on p56: measured off the drawing at scale (the pocket's 50 mm
-# is 160 px there; the slot runs about 23.4-43.8 mm from the pocket's front).
-BALLAST_LENGTH_MM = 20.0
-BALLAST_CENTRE_FROM_POCKET_FRONT_MM = 34.0
+# p56 dimensions them: side view "22.70" long; plan: the slot's arc centres at 30.0 and 40.0 from the pocket's
+# front (the 30.0 / 10.0 / 10.0 chain). Section: the floor's edges R3.175 (the 6.35 mm ball). Read off the 400 dpi
+# drawing 2026-11-29 (it had been "measured at scale" as 20.0 long, centred 34.0, square-bottomed).
+BALLAST_LENGTH_MM = 22.7
+BALLAST_CENTRE_FROM_POCKET_FRONT_MM = 35.0
+BALLAST_BOTTOM_R_MM = 3.175
 
 # Wheel safety test claw (T7.13, p34 figure): the lip that hooks the wheel's inner corner.
 CLAW_LIP_MM = 1.5

@@ -59,8 +59,9 @@ BUILD_RESERVE_KG: float = 0.0005
 # Appendix ix capsule. Duplicated from halo_pocket so this module has no grid
 # dependency; test_ballast asserts they agree.
 SLOT_WIDTH_MM: float = 12.7
-SLOT_LENGTH_MM: float = 20.0
+SLOT_LENGTH_MM: float = 22.7
 SLOT_DEPTH_MM: float = 6.35
+SLOT_BOTTOM_R_MM: float = 3.175     # the ball-nose's R3.175 round the floor's edge
 
 DENSITY_KGM3: dict[str, float] = {
     "none": 0.0,
@@ -74,10 +75,14 @@ _BARRIER_WEIGHT: float = 100.0
 
 
 def capsule_volume_m3() -> float:
-    r = SLOT_WIDTH_MM / 2.0
+    r, rb = SLOT_WIDTH_MM / 2.0, SLOT_BOTTOM_R_MM
     straight = SLOT_LENGTH_MM - 2.0 * r
-    mm3 = (straight * SLOT_WIDTH_MM + math.pi * r * r) * SLOT_DEPTH_MM
-    return mm3 * 1e-9
+    upper = (straight * SLOT_WIDTH_MM + math.pi * r * r) * (SLOT_DEPTH_MM - rb)
+    # the ball-nosed part: half the Steiner volume of the flat inner slot (radius r - rb) grown by the ball rb
+    a = r - rb
+    area, perim = straight * 2.0 * a + math.pi * a * a, 2.0 * straight + 2.0 * math.pi * a
+    lower = area * rb + 0.25 * math.pi * perim * rb * rb + 2.0 / 3.0 * math.pi * rb ** 3
+    return (upper + lower) * 1e-9
 
 
 def capacity_kg(material: str = DEFAULT_MATERIAL) -> float:

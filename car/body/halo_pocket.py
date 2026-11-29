@@ -43,9 +43,26 @@ HALO_POCKET_DEPTH_MM: float = 3.175    # z extent, matches the ball-nose-tool cu
 # the pocket floor, so it opens UP through the (already-void) halo pocket to the
 # top surface -- an open recess, never a sealed internal bubble.
 BALLAST_SLOT_WIDTH_MM: float = 12.7            # y, = 2 x R6.35
-BALLAST_SLOT_LENGTH_MM: float = 20.0           # x, total incl. the two R6.35 caps (drawing estimate)
+BALLAST_SLOT_LENGTH_MM: float = 22.7           # x, total incl. the two R6.35 caps: App. ix side view "22.70"
 BALLAST_DEPTH_MM: float = 6.35                 # z, below the pocket floor
-BALLAST_CENTRE_FROM_POCKET_FRONT_MM: float = 34.0  # oval centre aft of pocket front edge
+BALLAST_CENTRE_FROM_POCKET_FRONT_MM: float = 35.0  # App. ix plan: the arcs' centres are dimensioned 30.0 and 40.0 aft
+                                               # of the pocket's front (was 34.0 / 20.0 "measured at scale": wrong)
+BALLAST_BOTTOM_R_MM: float = 3.175             # App. ix side view: the floor's edges are the 6.35 mm ball's R3.175
+
+
+def ballast_inside_mm(X, aY, Z, cx_mm, z_floor_mm, grow_mm=0.0):
+    """Signed distance-like field (mm, negative inside) of the App. ix container: an R6.35-ended slot, 22.7 long,
+    6.35 deep below the pocket floor, cut with a 6.35 mm ball-nose (its floor's edges R3.175). Exact distance inside
+    the rounded part, a box-like bound elsewhere (only its sign and the zero set are used)."""
+    r, rb = BALLAST_SLOT_WIDTH_MM / 2.0 + grow_mm, BALLAST_BOTTOM_R_MM + grow_mm
+    hs = max(BALLAST_SLOT_LENGTH_MM / 2.0 - BALLAST_SLOT_WIDTH_MM / 2.0, 0.0)
+    q = np.hypot(np.maximum(np.abs(X - cx_mm) - hs, 0.0), aY)          # plan distance to the slot's centre segment
+    z_bot = z_floor_mm - BALLAST_DEPTH_MM - grow_mm
+    zc = z_bot + rb                                                     # the ball's centre on the floor pass
+    upper = np.maximum(q - r, z_bot - Z)                                # the slot's walls
+    lower = np.hypot(np.maximum(q - (r - rb), 0.0), np.minimum(Z - zc, 0.0)) - rb
+    body = np.where(Z >= zc, q - r, lower)
+    return np.maximum(np.maximum(body, upper), Z - z_floor_mm - 1e3)
 
 
 def compute_halo_pocket_box_m(ref_plane_A_m: float, d_halo_mm: float) -> dict:
@@ -147,13 +164,9 @@ def build_ballast_container_forbidden_mask(
     r -= inset_cells * dx
     z_bot += inset_cells * dx
 
-    # Distance from each (x,y) to the capsule's centreline segment [cx±half_straight, y=0].
-    dx_to_seg = np.abs(xs - cx) - half_straight
-    dx_to_seg = np.clip(dx_to_seg, 0.0, None)           # 0 within the straight run
-    dist2 = dx_to_seg[:, None] ** 2 + ys[None, :] ** 2  # (nx, ny)
-    in_xy = dist2 <= r * r
-    in_z = (zs >= z_bot) & (zs <= z_top)
-    return in_xy[:, :, None] & in_z[None, None, :]
+    X, Y, Z = np.meshgrid(xs * 1e3, np.abs(ys) * 1e3, zs * 1e3, indexing="ij")
+    f = ballast_inside_mm(X, Y, Z, cx * 1e3, z_top * 1e3, grow_mm=-inset_cells * dx * 1e3)
+    return (f <= 0.0) & (Z <= z_top * 1e3 + 1e-9)
 
 
 def ballast_capsule_mesh_m(ref_plane_A_m: float, d_halo_mm: float, above_floor_mm: float = 1.0,
@@ -164,11 +177,28 @@ def ballast_capsule_mesh_m(ref_plane_A_m: float, d_halo_mm: float, above_floor_m
     import trimesh
     from shapely.geometry import LineString
     box = compute_halo_pocket_box_m(ref_plane_A_m, d_halo_mm)
-    cx = box["x_min_m"] * 1e3 + BALLAST_CENTRE_FROM_POCKET_FRONT_MM
-    half = (BALLAST_SLOT_LENGTH_MM - BALLAST_SLOT_WIDTH_MM) / 2.0
-    m = trimesh.creation.extrude_polygon(
-        LineString([(cx - half, 0.0), (cx + half, 0.0)]).buffer(BALLAST_SLOT_WIDTH_MM / 2.0 + grow_mm, 32),
-        BALLAST_DEPTH_MM + grow_mm + above_floor_mm)
-    m.apply_translation([0.0, 0.0, box["z_min_m"] * 1e3 - BALLAST_DEPTH_MM - grow_mm])
+    m = ballast_container_mesh_mm(box["x_min_m"] * 1e3 + BALLAST_CENTRE_FROM_POCKET_FRONT_MM, box["z_min_m"] * 1e3,
+                                  above_floor_mm, grow_mm)
     m.apply_scale(1e-3)
     return m
+
+
+def ballast_container_mesh_mm(cx_mm, z_floor_mm, above_floor_mm=1.0, grow_mm=0.0, n=96):
+    """The App. ix container as a closed convex solid (mm): the hull of the slot's outline at the top (above_floor_mm
+    over the floor, so a cut leaves it open) and down to the ball's centre, and the ball (R3.175) swept round the
+    floor's edge. Convex, so the hull is exact up to the n-gon."""
+    import trimesh
+    r, rb = BALLAST_SLOT_WIDTH_MM / 2.0 + grow_mm, BALLAST_BOTTOM_R_MM + grow_mm
+    hs = max(BALLAST_SLOT_LENGTH_MM / 2.0 - BALLAST_SLOT_WIDTH_MM / 2.0, 0.0)
+    z_bot = z_floor_mm - BALLAST_DEPTH_MM - grow_mm
+    zc = z_bot + rb
+    t = np.linspace(0.0, 2.0 * np.pi, n, endpoint=False)
+
+    def outline(rad):
+        P = np.c_[rad * np.cos(t), rad * np.sin(t)]
+        P[:, 0] += np.where(np.cos(t) >= 0.0, hs, -hs)
+        return P + [cx_mm, 0.0]
+    pts = [np.c_[outline(r), np.full(n, z)] for z in (z_floor_mm + above_floor_mm, zc)]
+    for a in np.linspace(0.0, 0.5 * np.pi, 13)[1:]:                    # the ball's quarter round the floor's edge
+        pts.append(np.c_[outline(r - rb + rb * np.cos(a)), np.full(n, zc - rb * np.sin(a))])
+    return trimesh.convex.convex_hull(np.vstack(pts))

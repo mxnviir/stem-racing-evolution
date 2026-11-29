@@ -1030,12 +1030,18 @@ def ballast_capsule_mm(pocket: dict, above_floor_mm: float = 1.0):
     import trimesh
     from shapely.geometry import LineString
     cx = pocket["x0"] + rc.BALLAST_CENTRE_FROM_POCKET_FRONT_MM
-    half = (rc.BALLAST_LENGTH_MM - rc.BALLAST_WIDTH_MM) / 2.0
-    m = trimesh.creation.extrude_polygon(
-        LineString([(cx - half, 0.0), (cx + half, 0.0)]).buffer(rc.BALLAST_WIDTH_MM / 2.0, 32),
-        rc.BALLAST_DEPTH_MM + above_floor_mm)
-    m.apply_translation([0.0, 0.0, pocket["z0"] - rc.BALLAST_DEPTH_MM])
-    return m
+    r, rb = rc.BALLAST_WIDTH_MM / 2.0, rc.BALLAST_BOTTOM_R_MM
+    hs = (rc.BALLAST_LENGTH_MM - rc.BALLAST_WIDTH_MM) / 2.0
+    z_bot = pocket["z0"] - rc.BALLAST_DEPTH_MM
+    zc = z_bot + rb
+    t = np.linspace(0.0, 2.0 * np.pi, 96, endpoint=False)
+
+    def outline(rad):                                   # the slot's plan outline at radius rad (R ends)
+        return np.c_[rad * np.cos(t) + np.where(np.cos(t) >= 0.0, hs, -hs) + cx, rad * np.sin(t)]
+    pts = [np.c_[outline(r), np.full(len(t), z)] for z in (pocket["z0"] + above_floor_mm, zc)]
+    for a in np.linspace(0.0, 0.5 * np.pi, 13)[1:]:    # the ball-nose round the floor's edge (convex: the hull is exact)
+        pts.append(np.c_[outline(r - rb + rb * np.cos(a)), np.full(len(t), zc - rb * np.sin(a))])
+    return trimesh.convex.convex_hull(np.vstack(pts))
 
 
 LEAD_G_CM3 = 11.34     # T1.22 names fishing lead; the densest common choice, so the most that fits

@@ -16,8 +16,8 @@ def test_ballast_capsule_and_regimes():
     assert (b.SLOT_WIDTH_MM, b.SLOT_LENGTH_MM, b.SLOT_DEPTH_MM) == (
         hp.BALLAST_SLOT_WIDTH_MM, hp.BALLAST_SLOT_LENGTH_MM, hp.BALLAST_DEPTH_MM)
     v = b.capsule_volume_m3() * 1e6
-    assert 1.38 < v < 1.40, v                       # cm3
-    assert 15.5 < b.capacity_kg("lead") * 1e3 < 16.0
+    assert 1.48 < v < 1.50, v                       # cm3: App. ix, ball-nosed (2026-11-29)
+    assert 16.7 < b.capacity_kg("lead") * 1e3 < 17.1
     cart = b.CARTRIDGE_KG
     heavy = 0.052 + cart
     assert b.ballast_kg(heavy) == 0.0

@@ -131,12 +131,9 @@ def halo_pocket_and_ballast(X, aY, Z, ref_A_mm, d_halo_mm, d_mm=1.0, ballast=Tru
     b = {k: v * 1e3 for k, v in box.items()}
     # the ball-cut seat round the official halo, below its rim (halo_seat.py)
     pocket = np.minimum(hs.seat_air(X, aY, Z, b["x_min_m"]), hs.RIM_Z_MM - Z)
-    r = hp.BALLAST_SLOT_WIDTH_MM / 2.0
-    hs = max(hp.BALLAST_SLOT_LENGTH_MM / 2.0 - r, 0.0)
     cx = b["x_min_m"] + hp.BALLAST_CENTRE_FROM_POCKET_FRONT_MM
-    z_top, z_bot = b["z_min_m"], b["z_min_m"] - hp.BALLAST_DEPTH_MM
-    plan = r - np.hypot(np.maximum(np.abs(X - cx) - hs, 0.0), aY)
-    capsule = np.minimum(plan, np.minimum(Z - z_bot, z_top - Z))
+    z_top = b["z_min_m"]
+    capsule = np.minimum(-hp.ballast_inside_mm(X, aY, Z, cx, z_top), z_top - Z)   # App. ix: ball-nosed slot
     if not ballast:
         return pocket
     return union([pocket, capsule], d_mm) if d_mm else np.maximum(pocket, capsule)
