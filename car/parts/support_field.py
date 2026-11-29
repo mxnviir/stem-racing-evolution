@@ -194,13 +194,18 @@ def build_front(res, nose_m, body_m, x_front_mm, u, seed="engine"):
     ref_a = cc.ref_plane_A(x_front_mm)
     lo = (float(wing_mm.bounds[0, 0]) - 2.0, 0.0, 0.0)
     hi = (ref_a, 15.0 - MARGIN_MM, 25.0 - MARGIN_MM)                           # T8.5.1
-    anchors = _anchors(wing_mm, base_mm, lo, (ref_a - MARGIN_MM, hi[1], hi[2]), up_only=False)
+    # T8.6.1 (owner, DECISIONS R13): a support may break the front span only in the middle, leaving >= 25 mm outboard,
+    # so it may touch the wing only inboard of (the wing's tip - 25 mm); legs start there
+    y_touch = float(wing_mm.bounds[1, 1]) - 25.0 - MARGIN_MM
+    anchors = _anchors(wing_mm, base_mm, lo, (ref_a - MARGIN_MM, min(hi[1], max(y_touch, 0.0)), hi[2]), up_only=False)
     if not np.any(u):
         return res.get("pylons"), {}, {"mode": "engine (u = 0)", "anchors": anchors}
     seeds = [mm(res["pylons"])] if (seed == "engine" and res.get("pylons") is not None) else []
 
     def zone(g, X, Y, Z):
-        return X <= ref_a - MARGIN_MM
+        z = X <= ref_a - MARGIN_MM
+        near_wing = AP.dilate(_occ(wing_mm, g), 2.0 * g.h, g.h)            # touching the wing: only in the middle
+        return z & ~(near_wing & (Y > y_touch))
 
     g, wing, base, keepm, zonem, plastic0, fillet = _field_support(u, FRONT_LATTICE, ref_a, lo, hi, wing_mm, base_mm,
                                                                     seeds, zone, None)
