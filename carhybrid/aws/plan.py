@@ -94,7 +94,7 @@ def check_aws(batch, min_ok=None):
 def check_selected():
     """S1: org_cand built and 6 legal seeds selected into org_adj (org_gates.py select)."""
     st = ROOT / "carhybrid/evolve/org/state.json"
-    n, legal = _legal("org_cand")
+    n, legal = [a + b for a, b in zip(_legal("org_cand"), _legal("org_cand_more"))]
     if not n:
         return "pending", "no results yet"
     s = json.loads(st.read_text()) if st.exists() else {}

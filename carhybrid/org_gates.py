@@ -58,10 +58,11 @@ def select(build_results, per_kind=3):
     st = load(ORG / "state.json") or {}
     cands = st.get("candidates") or [[g, "surfaces" if g.startswith("OS") else "levelset"] for g in st.get("ids", [])]
     legal = {}
-    for d in Path(build_results).iterdir():
-        r = load(d / "rec.json")
-        if r is not None:
-            legal[d.name.rsplit("_", 1)[-1]] = bool(r.get("legal"))
+    for br in str(build_results).split(","):                  # several build batches: comma-separated
+        for d in Path(br).iterdir():
+            r = load(d / "rec.json")
+            if r is not None:
+                legal[d.name.rsplit("_", 1)[-1]] = bool(r.get("legal"))
     chosen = []
     for kind in ("surfaces", "levelset"):
         ok = [g for g, k in cands if k == kind and legal.get(g)]
@@ -72,6 +73,27 @@ def select(build_results, per_kind=3):
     save(ORG / "state.json", st)
     print(f"org_adj: {len(adj)} AWS cases; org_noise: {len(noise)} GitHub cases")
     return 0 if len(chosen) == 2 * per_kind else 3
+
+
+def more(kind, n, seed):
+    """n more candidates of one representation (new ids after the existing ones, their own seed): batch org_cand_more."""
+    st = load(ORG / "state.json") or {}
+    cands = st.get("candidates") or []
+    have = [int(g[2:]) for g, k in cands if k == kind]
+    rng = np.random.default_rng(seed)
+    build = []
+    for j in range(max(have, default=-1) + 1, max(have, default=-1) + 1 + n):
+        gid = f"O{'S' if kind == 'surfaces' else 'L'}{j}"
+        g = GN.seed(kind, GENS[j % len(GENS)], rng, gid=gid)
+        p = ORG / "genomes" / f"{gid}.json"
+        GN.save(g, p)
+        cands.append([gid, kind])
+        build.append({"name": f"org_cand_{gid}", "type": "build", "genome": rel(p)})
+    save(EVO / "batches" / "org_cand_more.json", build)
+    st["candidates"] = cands
+    save(ORG / "state.json", st)
+    print(f"org_cand_more: {len(build)} build-only GitHub cases ({kind})")
+    return 0
 
 
 def prepare(per_kind=3, seed=20261128, candidates=None):
@@ -211,6 +233,8 @@ def main(argv):
     opt = lambda k, d=None: argv[argv.index(k) + 1] if k in argv else d
     if not argv:
         print(__doc__); return 2
+    if argv[0] == "more":
+        return more(argv[1], int(opt("--n", 6)), int(opt("--seed", 20261129)))
     if argv[0] == "select":
         return select(argv[1], int(opt("--per-kind", 3)))
     if argv[0] == "prepare" and "--candidates" in argv:
