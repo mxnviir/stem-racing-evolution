@@ -20,14 +20,14 @@ Section 5 is the protocol that picks one with data once AWS is up.
 | Genome | the whole car: layout numbers, body, rear wing (NACA 0015, 0° AoA); body as millable **surfaces** or a 3-D **levelset** | – | `genome.py` |
 | Seeds | organic bodies (streamline, blobs, pods, cppn, team) | anywhere (seconds) | `genome.seed` |
 | Variation | bumps, ripples, grow/shrink, crossover, layout and wing changes | anywhere | `genome.mutate/crossover` |
-| Rules | projection onto every rule row the representation can meet; then the builder's masks and referee | the job (7–85 s) | `genome.project` |
+| Rules | rule CSG: the regulations' required solid and required air applied to the body field before the build (default; projection optional); then the builder's masks and referee; the built car written back (fitback) | the job (seconds) | `genome.rule_csg`, `genome.fitback` |
 | Build | legal or refused; exact mass, frontal area | GitHub job (~10 min) | `make_car.py --genome` |
 | Mass screen | no CFD for a car its own mass already makes too slow | GitHub job | `evolve.py screen` |
 | Score | audit protocol (2.1 M cells, 1000 its, mean 200–1000), frame k | GitHub job (~2.2 h, free, 20 at once) | workflow `score` |
 | Production gradient | score with state kept + DAFoam D and L (gates F1–F3) + map to the numbers + metric | **AWS** (~315 GB) | `fine_adjoint.sh`, `grad.py`, `genome_grad.py`, `wing_grad.py` |
-| Coarse gradient | the same at ~130 k cells | GitHub job (16 GB) | the same, bg_div 4.5 |
+| Coarse gradient | **not viable** on a 16 GB runner: out of memory at 120 k cells; GMRES stalls at 65 k (DECISIONS O11). Plumbing tests only | – | – |
 | Step rule | δ = −(M + λI)⁻¹g at 1 mm RMS; radius in mm; paired, pooled-noise acceptance | – | `loop.py` (LOOP.md) |
-| Noise | pooled frame scatter: 0.46 ms between near shapes (P1); 0.78 ms prior between unfamiliar shapes (seed evolution) | – | `loop.py`, `evolve.py` |
+| Noise | pooled frame scatter: 0.46 ms between near shapes (P1); 0.69 ms on 20 dof between unfamiliar shapes (seed evolution pooled with G4, DECISIONS E15) | – | `loop.py`, `evolve.py` |
 
 ### Unit costs (estimates; marked where they are still to be measured)
 
@@ -36,7 +36,7 @@ Section 5 is the protocol that picks one with data once AWS is up.
 | Score (GitHub) | ~2.5 h with the build | free | ~150 a day (20 slots, shared with other work) |
 | Production gradient (AWS m7a.32xlarge spot) | 1–3 h; to be measured by `aws_scaling` / `f0` | ~1.4 $/h (aws/README.md §6), so ~2–5 $ each | ~8–12 a day per instance |
 | AWS instance start and setup | ~25 min | ~0.6 $ | per launch, see I1 |
-| Coarse gradient (GitHub) | 1–3 h | free | as scores; DAFoam must fit in 16 GB: plumb1 is testing it |
+| Coarse gradient (GitHub) | – | – | not viable (DECISIONS O11) |
 
 ### What every architecture inherits for interactions (DECISIONS 6b, the "catamaran" concern)
 
@@ -62,7 +62,7 @@ The gates and batches below are the same on all three. "AWS" in this page means 
 | G1 | `aws_smoke` | does the AWS chain work end to end? | grad.json comes back from S3 | fix the infrastructure |
 | G2 | `aws_scaling`, `f0` | memory and time at 2.1 M cells | peak < 450 GB; time per gradient measured | smaller mesh or larger instance |
 | **G3** | `org_adj` (§6) | **does the adjoint converge and predict on organic, evolved shapes?** The seed evolution's DAFoam converged on 1 of 6 unfamiliar sidepods | ≥ 5 of 6 seeds converge (3 per representation); along-gradient steps beat against-gradient steps by ≥ 3 SE on ≥ 4 of 6 | architectures that need the production adjoint on new shapes (B, C, E) are off; A and D remain, with the coarse or team-shape adjoint |
-| G4 | `org_noise` (§6) | frame noise on organic shapes | pooled σ measured on 4 frames of 6 seeds | the noise priors are replaced by the measurement |
+| G4 | `org_noise` (§6) | frame noise on organic shapes | pooled σ measured on 4 frames of 6 seeds | **done 2026-11-29:** 0.65 ms on 14 dof; the prior is pooled with it (DECISIONS E15) |
 
 G3 is the single most important unknown. Every architecture below says what it does if G3 fails.
 
@@ -73,7 +73,7 @@ G3 is the single most important unknown. Every architecture below says what it d
 | I1 | **AWS worker mode**: one instance stays up and takes runs from an S3 queue until idle for 30 min | a launch per generation costs ~25 min of setup each time | **built** (tested with a fake S3) |
 | I2 | **Two-part generations**: `evo_<c>_g<n>` (GitHub) and `evo_<c>_g<n>_aws` (AWS); `evolve.py advance` waits for both | the gradient half must go to EC2 | **built** (dry-run tested) |
 | I3 | **`loop.py` on a genome**: layout `genome:<path>`, numbers on its own grid | A and C refine evolved cars with the loop | **built** for surfaces; level set OPEN (DECISIONS E14) |
-| I4 | **The level-set path verified**: seeds project and build legal | a bug fixed on 2026-11-28 (the lattice box clamped φ ≥ 0, an empty body) | in progress |
+| I4 | **The level-set path verified**: seeds build legal and score | the lattice-box bug fixed 2026-11-28 | **done**: level-set seeds built legal and scored on GitHub (org_noise, plumb4) |
 | – | Architecture switches: `evolve.py --arch A / B / D`, `evolve.py polish` (A's second phase), `bilevel.py` (C) | the bake-off | **built** (dry-run tested); E not built |
 
 ## 3. The candidate architectures
@@ -98,7 +98,7 @@ AWS:                                                                            
   - each half can fail alone.
 - **Weakness:** selection never sees what a shape could become. A mediocre raw shape with a steep, clean gradient is
   dropped before it is refined.
-- **If G3 fails:** polish with the coarse adjoint on GitHub, or by evolution alone.
+- **If G3 fails:** polish by evolution alone (no hosted coarse adjoint: DECISIONS O11).
 - **Code:** evolution exists (`evolve.py --gens-adjoint-from 99`, i.e. never); needs I3.
 
 ### B. Memetic, Lamarckian (built: `evolve.py`)
@@ -121,8 +121,7 @@ the refined body is what is inherited
   - the radius adapts per elite.
 - **Weakness:** one gradient per representation per generation refines only the best car. Everything else moves by
   chance.
-- **If G3 fails:** gradients on GitHub's coarse mesh (`BG_DIV_GRAD = 4.5`). P1 found coarse gradients predictive on
-  the team car; it is unknown for organic shapes, and the bake-off measures it.
+- **If G3 fails:** B is off. A hosted coarse adjoint is not available (DECISIONS O11).
 - **Code:** built and dry-run tested; needs I1, I2, I4.
 
 ### C. Bilevel: evolution of topology and layout, adjoint optimisation of shape
@@ -148,8 +147,7 @@ outer (evolution): layout numbers, wing topology, body topology / coarse form, s
 - **Weaknesses:**
   - few individuals (small populations);
   - an inner loop that stalls (a gate fails) wastes its outer slot.
-- **If G3 fails:** not viable with the production adjoint. C-coarse (inner loops on GitHub's coarse adjoint) halves
-  the cost, at the coarse gradient's fidelity.
+- **If G3 fails:** not viable (no hosted coarse adjoint either: DECISIONS O11).
 - **Code:** needs I3 and an outer driver over loop arms (~1 day).
 
 ### D. Adjoint-screened evolution (the gradient as a free surrogate)
@@ -177,7 +175,7 @@ until it is replaced
 - **Weaknesses:**
   - the first-order prediction is only good inside the trust radius, so children must stay near their parent;
   - large exploratory moves need the unscreened share (25 %).
-- **If G3 fails:** screen with the coarse gradient, or with mass alone (mass is exact; a gross-error screen).
+- **If G3 fails:** screen with mass alone (mass is exact; a gross-error screen).
 - **Code:** a screening function (child − parent in the parent's numbers; for surfaces the grid difference, for the
   level set the coefficient difference) and a selection hook in `evolve.next_batch`, ~1 day.
 
