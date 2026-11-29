@@ -149,3 +149,14 @@ wall), fixed, and the check re-run on a 0.25 mm grid. Until then the requirement
 4. Evolution's support moves (grow_path, thicken / thin, merge) in the loop and the layout search.
 5. The nose tenon and the loft feet through `joint()` (section 4).
 6. The front zone (T8.5.1) run as the rear has been.
+
+## Integration (2026-11-29)
+
+Built into the vendored builder as `car/parts/support_field.py` (this directory's `appendage.py` vendored to
+`car/parts/appendage.py`, with the FE check fixed: no coarsening, Gauss-point stresses extrapolated to the corners,
+the solver's convergence checked; on a 2 x 2 x 20 mm cantilever under 1 N it reads 15.5 MPa at h 0.25 and 13.2 MPa
+at h 0.5 against beam theory's 15.0, hence the 1.15 factor at h 0.5). Wiring: the genome's `support_field` ->
+`make_car` (rear: in the rear wing dict; front: `fwing`) -> `run_car.part4_kwargs` (`rear_field` / `front_field`) ->
+`assembly.build`, which replaces the engine's supports and their gates with the field's (`field_support_joined`,
+`field_support_stress`, `field_chamber_keep`, and the front's). docs/DECISIONS.md V9. Tests:
+car/parts/tests/test_support_field.py; whole-car builds: carhybrid/results/sfield1 (GitHub batch).
