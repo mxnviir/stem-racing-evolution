@@ -268,6 +268,7 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
         s0 = (th0 - 0.5 * (lo + hi)) / half if half > 0 else 0.0
         hp = min(delta, 1.0 - s0) if not one_sided else min(delta, 1.0 - s0)
         hm = 0.0 if one_sided else min(delta, 1.0 + s0)
+        hp, hm = (hp if hp > 1e-6 else 0.0), (hm if hm > 1e-6 else 0.0)    # round-off at a range edge is no step
         if hp <= 1e-6 and hm <= 1e-6:
             rows.append({"name": name, "s": s0, "skipped": "range of zero width"}); dD.append(None); dL.append(None); dm.append(None)
             continue

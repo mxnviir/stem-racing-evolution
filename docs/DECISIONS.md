@@ -234,7 +234,7 @@ make the search itself able to find, keep and re-judge such combinations:
     on about 1 run in 10 (hash seeds 13, 25, 26 of 40).
 
   Both now use `zlib.crc32`.
-  - *W3 (under test, 2026-11-29): motion measured along each point's normal.* The full test on the new code: the
+  - *W3 (2026-11-29): motion measured along each point's normal where the signed distance fails.* The full test on the new code: the
     strut numbers pass (ratios 0.95–1.11, plus 1.51 on rwsup_mid_z's 10 mm³). But rw_lift is linear (0.09 on the
     half-step check) and still reads 0.15 of the truth. So the measurement is biased. When a strut lengthens, its
     old top lies inside the new strut, and a signed distance from inside a thin part reaches the nearest side wall,
@@ -258,6 +258,16 @@ make the search itself able to find, keep and re-judge such combinations:
       way. Now the normal line is used only where the point ends up inside the moved part, the one place the
       signed distance is wrong. The volume reference is skipped when its net is under 20 % of the gross motion
       ∮|V_n| dA. Rerunning all 21.
+    - **Result (2026-11-29): 14 of 21 numbers get a derivative that matches the rebuilt union.**
+      - Wing: rw_chord (z-moment 0.995, volume 0.93), rw_half_span (0.98), rw_lift (0.96), rw_tip_chord_ratio (1.04).
+      - Struts: 10 of 13. The z-moments of rwsup_leave, arrive, chord, thick, flare, round, mid_y, mid_z and swell
+        are 0.99–1.04; rwsup_mid_x is 0.70, the weakest. Its change is small, so it passes only on the 2 % allowance.
+      - Held as not linear over the step (they move by the line search's measured steps and by evolution):
+        rw_x_le, rw_rise, rw_rise_p, rw_sweep and rw_sweep_p (where the wing sits, and its sweep), and rwsup_out and
+        rwsup_fwd (where the strut root sits). The builder redesigns the supports for these, in jumps.
+      - The run also caught a bug: at a range edge, round-off left a step of 3e-16 instead of 0, and it was divided
+        by (rw_chord read about 10^15). A step under 1e-6 is now no step.
+
 - **Local builds were missing pymeshlab (found 2026-11-28).** The support engine uses it in some variants and
   swallowed the ImportError. Without it, every such variant "could not be built", and cars read illegal for no
   geometric reason. Example: the surfaces tunnel's "no variant of the front support".
