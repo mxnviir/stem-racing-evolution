@@ -234,6 +234,14 @@ make the search itself able to find, keep and re-judge such combinations:
     on about 1 run in 10 (hash seeds 13, 25, 26 of 40).
 
   Both now use `zlib.crc32`.
+  - *W3 (under test, 2026-11-29): motion measured along each point's normal.* The full test on the new code: the
+    strut numbers pass (ratios 0.95–1.11, plus 1.51 on rwsup_mid_z's 10 mm³). But rw_lift is linear (0.09 on the
+    half-step check) and still reads 0.15 of the truth. So the measurement is biased. When a strut lengthens, its
+    old top lies inside the new strut, and a signed distance from inside a thin part reaches the nearest side wall,
+    not the moved top. `Built.nd` measures each part's displacement along the point's base normal, out to ±3 mm,
+    and falls back to the signed distance where the line misses. A rerun on rw_lift, rw_rise, rw_half_span,
+    rwsup_out, rw_chord and rwsup_chord (control) decides; rw_rise's earlier non-smooth reading may be partly
+    this bias too.
 - **Local builds were missing pymeshlab (found 2026-11-28).** The support engine uses it in some variants and
   swallowed the ImportError. Without it, every such variant "could not be built", and cars read illegal for no
   geometric reason. Example: the surfaces tunnel's "no variant of the front support".

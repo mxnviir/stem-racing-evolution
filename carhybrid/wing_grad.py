@@ -16,7 +16,7 @@ search's to change, not a gradient's).
 How: for each number the wing and its struts are REBUILT by the engine itself (rear_wing_engine.build, with every rule
 it applies: placement, T7.9, T9.4-T9.7, the strict span, the struts' stress sizing) at theta_j +- delta * half_j. Each
 DAFoam surface point on the wing or a strut moves along the outward normal at V_ij = d sd_i / d s_j (mm per unit),
-sd = the signed distance to the point's own part (positive inside): each surface point moves with the part it lies on.
+V = the displacement of the point's own part along the point's normal (nd): each surface point moves with its part.
   dD/ds_j = 2 sum_i (G_i . n_i) V_ij (whole car, x 1e-3 for mm -> m), dL/ds_j the same from dL_dXs,
   dm/ds_j = d(parts volume x 2 x ABS density)/ds_j,
   dT/ds_j = dT/dD dD/ds_j + dT/dL dL/ds_j + dT/dm dm/ds_j (the race model's partials at this car, as grad.py).
@@ -50,6 +50,7 @@ ON_WING_MM = 0.3          # a DAFoam point within this of the wing or a strut (a
 # and +1605 mm^3 per unit against a smooth +966 / +1058 for the volume (2026-11-28). No linear map is right there,
 # and the central difference landed at 0.66 of the truth. Smooth numbers read ~0.0-0.2 (to be confirmed per car).
 NONSMOOTH_MAX = 0.5
+ND_MAX_MM = 3.0           # the normal-line search for a part's moved surface reaches this far either way (mm)
 CLIP_SHARE = 0.05         # a side moving the surface less than this share of the other side's motion is a clip
 
 
@@ -146,6 +147,35 @@ class Built:
         return out
 
 
+    def nd(self, P, Nn, own):
+        """The displacement of each point's own part along the point's base normal (mm, + outward): where the line
+        x + t n meets that part's surface, the hit nearest to x (|t| <= ND_MAX_MM). Falls back to the signed distance
+        where the line misses. Why not the signed distance: from inside a thin part it measures to the nearest wall.
+        When a strut lengthens, its old top face lies inside the new strut, and the distance reads the strut's side
+        a fraction of a mm away, not the top it moved to: rw_lift read 0.15 of the true volume change, with a
+        linear map (2026-11-29)."""
+        out = self.sd(P, own)
+        for k, q in enumerate(self.parts):
+            i = np.flatnonzero(own == k)
+            if not len(i):
+                continue
+            O = P[i] - Nn[i] * ND_MAX_MM
+            loc, ri, _ = q.ray.intersects_location(O, Nn[i], multiple_hits=True)
+            if not len(ri):
+                continue
+            t = np.einsum("ij,ij->i", loc - P[i][ri], Nn[i][ri])
+            best = np.full(len(i), np.inf)
+            ok = np.abs(t) <= ND_MAX_MM
+            np.minimum.at(best, ri[ok], np.abs(t[ok]))
+            tb = np.full(len(i), np.nan)
+            for r_, t_ in zip(ri[ok], t[ok]):
+                if abs(t_) <= best[r_] + 1e-12:
+                    tb[r_] = t_
+            hit = np.isfinite(tb)
+            out[i[hit]] = tb[hit]
+        return out
+
+
 def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, one_sided=False, quiet=False,
          want_union=False):
     t_start = time.time()
@@ -186,19 +216,20 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
             k = dist < best
             best[k], nrm[k], own[k] = dist[k], q.face_normals[tri[k]], j
         Wn = np.stack([(g[on] * nrm).sum(1) for g in Gs], 1)       # N/m along the outward normal
-        frames.append({"npz": str(p), "Q": Q, "Wn": Wn, "own": own, "n_on_wing": int(on.sum()), "n_total": int(len(X)),
+        frames.append({"npz": str(p), "Q": Q, "Wn": Wn, "own": own, "nrm": nrm, "n_on_wing": int(on.sum()), "n_total": int(len(X)),
                        "D_N": float(S["D_N"]) if "D_N" in S.files else None,
                        "L_N": float(S["L_N"]) if "L_N" in S.files else None, "has_lift": len(Gs) > 1})
     have_lift = all(f["has_lift"] for f in frames)
-    sd0 = [base.sd(f["Q"], f["own"]) for f in frames]
+    sd0 = [base.nd(f["Q"], f["nrm"], f["own"]) for f in frames]
     # the metric's surface: an area-weighted sample of the parts' own triangles (fixed seed: the same sample per car)
     allc = np.concatenate([q.triangles_center for q in base.parts]); allA = np.concatenate([q.area_faces for q in base.parts])
     rng = np.random.default_rng(20261128)
     pick = rng.choice(len(allc), size=min(METRIC_SAMPLES, len(allc)), replace=False, p=allA / allA.sum())
     Sc = allc[pick]
     Sown = np.concatenate([np.full(len(q.faces), j) for j, q in enumerate(base.parts)])[pick]
+    Snrm = np.concatenate([q.face_normals for q in base.parts])[pick]
     Sw = np.full(len(Sc), allA.sum() / len(Sc))               # each sample stands for an equal share of the area
-    Ssd0 = base.sd(Sc, Sown)
+    Ssd0 = base.nd(Sc, Snrm, Sown)
     # the exposed part of the sample, for the smoothness check: not on or in another part, not on the body
     expo = signed(body, Sc) < -0.05
     for j, q in enumerate(base.parts):
@@ -237,8 +268,8 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
                 bp, hp = base, 0.0
             else:
                 bm, hm = base, 0.0
-        sP = bp.sd(Sc, Sown) if hp > 0 else Ssd0
-        sM = bm.sd(Sc, Sown) if hm > 0 else Ssd0
+        sP = bp.nd(Sc, Snrm, Sown) if hp > 0 else Ssd0
+        sM = bm.nd(Sc, Snrm, Sown) if hm > 0 else Ssd0
         w_ = Sw[expo]
         nrm_ = lambda v: float(np.sqrt(np.sum(w_ * v * v)))
         if hp > 0 and hm > 0 and expo.any():
@@ -267,7 +298,7 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
                 row["held"] = "topology changes within half a step"
             else:
                 full = sP if hp > 0 else sM
-                Vp_, Vm_ = sg * (full - Ssd0)[expo] / hh, sg * (bh.sd(Sc, Sown) - Ssd0)[expo] / (0.5 * hh)
+                Vp_, Vm_ = sg * (full - Ssd0)[expo] / hh, sg * (bh.nd(Sc, Snrm, Sown) - Ssd0)[expo] / (0.5 * hh)
             nl_how = "the step and half the step"
         else:
             Vp_ = Vm_ = None
@@ -286,8 +317,8 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
         Vcols[name] = (sP - sM) / hs                         # mm per unit s on the metric's sample
         rD, rL = 0.0, 0.0
         for k, f in enumerate(frames):
-            sp_ = bp.sd(f["Q"], f["own"]) if hp > 0 else sd0[k]
-            sm_ = bm.sd(f["Q"], f["own"]) if hm > 0 else sd0[k]
+            sp_ = bp.nd(f["Q"], f["nrm"], f["own"]) if hp > 0 else sd0[k]
+            sm_ = bm.nd(f["Q"], f["nrm"], f["own"]) if hm > 0 else sd0[k]
             V = (sp_ - sm_) / hs                             # mm per unit s, outward
             rD += 2.0 * float(f["Wn"][:, 0] @ V) * 1e-3
             if have_lift:
