@@ -1,0 +1,93 @@
+{
+ "case": {
+  "name": "plumb4_LS_streamline_g",
+  "design": "folder:/tmp/car/cfd",
+  "k": 0,
+  "bg_div": 3.4,
+  "np": 4,
+  "keep_state": "/home/runner/work/_temp/fine_adjoint/state",
+  "timeout_s": 60000
+ },
+ "converged": true,
+ "adjoint_repo_sha": "9ab9092debd0e0297b290d886bf45a765045448c",
+ "protocol": "fresh wall-resolved mesh, production linearUpwind, cold, 1000 its, score its 200-1000",
+ "wall_s": 225.7,
+ "prodcheck": {
+  "D20_half_N": 0.21499904407551262,
+  "wall_s": 223.3,
+  "converged": true,
+  "residual_p": 6.502198516770703e-05,
+  "force_osc": 0.0001812904740414176,
+  "force_drift": 1.089292787230523e-06,
+  "run_dir": "",
+  "force_mean_stderr": 2.4919863466963397e-06,
+  "morph_fallback": false,
+  "folder": "/tmp/car/cfd",
+  "scheme": "production linearUpwind",
+  "mesh": "fresh",
+  "resolution": "resolved",
+  "iterations": 1000,
+  "n_proc": 4,
+  "y_plus_min": 0.22981426743539995,
+  "y_plus_max": 188.75340958642505,
+  "n_cells": 65432,
+  "run_dir_kept": "/home/runner/work/stem-racing-evolution/stem-racing-evolution/out/plumb4_LS_streamline_g/state"
+ },
+ "cells": 65432,
+ "y_plus_min": 0.22981426743539995,
+ "y_plus_max": 188.75340958642505,
+ "solver_converged": true,
+ "iterations_run": 1000,
+ "drag_mN": 215.12413731816676,
+ "drag_block_se_mN": 0.1266668927143943,
+ "drag_blocks_mN": [
+  215.50413237509738,
+  214.9956888116901,
+  214.99768401036684,
+  214.99904407551273
+ ],
+ "lift_mN": 145.6840133116006,
+ "steady_drag": {
+  "iterations": 500,
+  "block": 100,
+  "block_means_mN": [
+   214.99652821440984,
+   214.99713284230057,
+   214.9982351784331,
+   214.99911570552754,
+   214.99897244549788
+  ],
+  "span_mN": 0.002587491117708396
+ },
+ "steady_lift": {
+  "iterations": 500,
+  "block": 100,
+  "block_means_mN": [
+   145.81917444431633,
+   145.81880390176767,
+   145.81629581535313,
+   145.81651382627072,
+   145.81457129056128
+  ],
+  "span_mN": 0.004603153755056155
+ },
+ "body_drag_mN": 93.26640756859388,
+ "wheels_drag_mN": 121.85772974957288,
+ "kept_state": {
+  "path": "/home/runner/work/_temp/fine_adjoint/state",
+  "time": "1000",
+  "fields": [
+   "U",
+   "k",
+   "nut",
+   "omega",
+   "p",
+   "phi"
+  ],
+  "mesh_files_from_time_dirs": [
+   "0/polyMesh/points"
+  ],
+  "n_points_owner": 80167,
+  "n_points_file": 80167
+ }
+}
