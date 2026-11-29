@@ -136,6 +136,22 @@ def seat_air(X, aY, Z, x_front_mm):
     return np.maximum(below, above)
 
 
+RING_WALL_MM = 3.0            # owner 2026-11-29: "full geometry around the halo that is manufacturable": foam at least
+                              # the thinnest machined wall (geometry_contract MIN_MACHINED_WALL_MM, 3 mm) all round the
+                              # seat, from the floor up to the rim. Before, a narrow body left the halo's base standing
+                              # over air beside its front (the plan at the pocket's level showed it).
+
+
+def seat_ring(X, aY, Z, x_front_mm, wall_mm=RING_WALL_MM):
+    """The foam the seat is milled into, positive inside (mm): within wall_mm (plan) outside the halo's outline at the
+    rim, from wall_mm under the pocket floor up to the rim, minus the seat's own air. Required solid: the body must
+    hold the halo all round, with walls a cutter can leave."""
+    x = np.asarray(X, float) - x_front_mm
+    Z = np.asarray(Z, float)
+    ring = np.minimum(wall_mm - _sample("rim", x, aY), np.minimum(RIM_Z_MM - Z, Z - (HALO_MIN_Z_MM - wall_mm)))
+    return np.minimum(ring, -seat_air(X, aY, Z, x_front_mm))
+
+
 def view_air(X, aY, Z, x_front_mm, margin_mm=0.0):
     """T4.4.2, as the user asks it: nothing above the rim ahead of the halo across its width, nor beside
     it along its length, up to its top. Positive inside (mm)."""
@@ -177,6 +193,22 @@ def seat_manifold_m(x_front_mm, grow_mm=0.0, floor_grow_mm=None):
         [-500.0, -500.0, HALO_MIN_Z_MM - fg])
     seat = (swept ^ cut) + prism
     return seat.translate([x_front_mm, 0.0, 0.0]).scale([1e-3, 1e-3, 1e-3])
+
+
+def ring_manifold_m(x_front_mm, wall_mm=RING_WALL_MM):
+    """seat_ring as a closed solid (manifold3d, metres; the right half, y >= 0): the halo's outline at the rim grown
+    by wall_mm, from wall_mm under the floor to the rim. United with the body mesh exactly (exact_zones.cut_boxes),
+    then the seat is cut from it: the walls reach the rim exactly (on the 1 mm field they stopped half a cell short:
+    25 % of the wall's top 0.5 mm was air on the team car)."""
+    import manifold3d as mf
+    from shapely.geometry.polygon import orient
+    P = outlines()["rim"].buffer(wall_mm, quad_segs=32)
+    polys = [P] if P.geom_type == "Polygon" else list(P.geoms)
+    xs = mf.CrossSection([np.asarray(orient(q, 1.0).exterior.coords)[:-1] for q in polys])
+    z0 = HALO_MIN_Z_MM - wall_mm
+    ring = mf.Manifold.extrude(xs, RIM_Z_MM - z0 - 2e-4).translate([0.0, 0.0, z0 + 1e-4])
+    half = mf.Manifold.cube([1e3, 500.0, 1e3]).translate([-500.0, 2e-4, -500.0])   # y = 0 face just inside the body
+    return (ring ^ half).translate([x_front_mm, 0.0, 0.0]).scale([1e-3, 1e-3, 1e-3])
 
 
 def view_manifolds_m(x_front_mm, grow_mm=0.0):

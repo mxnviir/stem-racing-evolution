@@ -34,6 +34,9 @@ HALF_WIDTH_MAX_MM = 42.5        # T3.4: 85 mm
 CENTRE_CLEAR_MM = 2.5           # team (user 2026-11-23): nothing on the centre line -- a support's inner face this far off it
 ROOT_MIN = 0.15                # a pylon no nearer the centre line than this share of the half span
 ROOT_FALLBACK = (1.0, 0.8, 0.6, 0.4)   # where else a support is tried when the asked one cannot be built
+TIP_ONLY = True                # owner 2026-11-29: "the wing support geometry can only attach to the ends of the tips":
+                               # every support leaves through the tip's aerofoil face (root 1); the root number and the
+                               # inboard fallbacks are not used (rwsup_root stays in the genomes, unread)
 STRUT_ROOM_MM = 4.0             # the half span leaves its side struts this much of T3.4's 42.5 mm
 ZONE_MARGIN_MM = 0.6            # the wing this far clear of T7.9's zones (its struts' first section is 0.1 mm bigger)
 FOOT_REACH_MM = 60.0            # a support reaches no further than this to the body
@@ -412,7 +415,8 @@ def _build_at(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clea
         return M, sinfo, y_j
 
     sup, placed, tried = None, [], []
-    for root in [root0] + [r for r in ROOT_FALLBACK if abs(r - root0) > 1e-6]:
+    roots = [1.0] if TIP_ONLY else [root0] + [r for r in ROOT_FALLBACK if abs(r - root0) > 1e-6]
+    for root in roots:
         M, sinfo, y_j = attempt(root)
         tried.append(round(root, 2))
         info.setdefault("attempts", []).append(dict(root=round(root, 2), **{k: v for k, v in sinfo.items()

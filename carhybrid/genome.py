@@ -273,7 +273,8 @@ def _support_move(c, rng, evo=None):
         x0 = ref + float(rw["x_le_mm"]); x1 = x0 + float(rw["chord_mm"])
         top = _body_top(c, 0.5 * (x0 + x1), 3.0, evo) or 30.0
         zw = top + 5.0 + float(rw.get("lift_mm", 0.0))           # T9.6's 5 mm of clear air above the body, roughly
-        box = ((x0, SF.CENTRE_CLEAR_MM, zw - 2.0), (x1, float(rw["half_span_mm"]), zw + 5.0))
+        hs = float(rw["half_span_mm"])                       # legs start at the tip's end only (owner 2026-11-29)
+        box = ((x0, hs - SF.TIP_BAND_MM, zw - 2.0), (x1, hs + 0.5, zw + 5.0))
 
         def land(r):
             x = r.uniform(ref + 1.0, min(ref + 38.0, c["body"]["x_rear_mm"] - 1.0)); y = r.uniform(3.0, 20.0)

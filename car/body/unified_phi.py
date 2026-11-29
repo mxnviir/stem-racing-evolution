@@ -712,6 +712,14 @@ def build_unified_geometry(
         except ImportError:
             pass
 
+    # the foam round the halo's seat (halo_seat.seat_ring; owner 2026-11-29): the body holds the halo all round,
+    # 3 mm walls from under the floor to the rim (the seat itself stays air: it is in hard_air)
+    if fixed_hardware is not None:
+        from fixed_hardware import halo_seat_mask
+        import halo_seat as _hs
+        hard_solid |= halo_seat_mask(region.shape, region.origin_m, bv.ref_plane_A_m * 1e3 + d_halo_mm,
+                                     field=_hs.seat_ring, grow_mm=_hs.RING_WALL_MM + 1.0)
+
     _mirror_right_onto_left(hard_solid)
     hard_air |= model_block_slot_mask(region)
     # T4.4.4 pins the pocket floor at 24 mm: see pocket_floor_layer_mask.

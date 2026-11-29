@@ -338,10 +338,18 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
         # the ball on its rod allows); a y band across the whole section (as before) also left out the top surface
         # over an under-wing leg, and legs under 11 mm apart left nothing of the wing to measure (sfield3b)
         from scipy.spatial import cKDTree
+        y_tip = float(wing.bounds[1, 1])
+        inboard = []
         for p in sups:
             Cp = support_contact_points(wing, p)
             if len(Cp):
                 pts = pts[cKDTree(Cp).query(pts)[0] > 5.5]
+                inboard += Cp[Cp[:, 1] < y_tip - REAR_TIP_BAND_MM, 1].tolist()
+        # team rule (owner 2026-11-29): the rear wing's supports join it only at the ends of its tips
+        r["team_rear_supports_at_tips"] = _entry(
+            0.0 if not inboard else -(y_tip - REAR_TIP_BAND_MM - min(inboard)),
+            "every support joins the wing at its tips" if not inboard else
+            f"a support joins the wing inboard, at y {min(inboard):.1f}-{max(inboard):.1f} (tip at {y_tip:.1f})")
         others = {k: m for k, m in solids.items() if k != "printed_rwing"}
         others.update({f"rwing_support_{i}": p for i, p in enumerate(sups)})
         others.update(wheels)
@@ -1099,6 +1107,46 @@ def halo_pocket_mm(assembly: dict) -> dict:
             "z0": z, "z1": z + rc.HALO_POCKET_DEPTH_MM}
 
 
+REAR_TIP_BAND_MM = 2.0  # team rule (owner 2026-11-29): a rear support joins the wing only within this of the tip's end
+HALO_WALL_MM = 3.0      # team rule (owner 2026-11-29): the halo's seat milled into foam all round, walls >= the thinnest
+                        # machined wall (rules_constants.MACHINED_MIN_WALL_MM)
+
+
+def halo_walled(halo_mm, body_mm, floor_z_mm: float, wall_mm: float = HALO_WALL_MM) -> dict:
+    """Team rule: the body holds the halo all round -- foam within wall_mm outside the halo's base, from the pocket
+    floor to the rim (floor + 3.175). Measured on the built halo and body: the halo's section at mid-seat, grown by
+    0.5 .. wall - 0.5 mm outside its outline at the rim, sampled at three heights; at most 2 % of those points may be
+    air."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    rim = floor_z_mm + 3.175
+    sec = halo_mm.section(plane_origin=[0.0, 0.0, rim - 0.1], plane_normal=[0.0, 0.0, 1.0])   # its outline at the rim
+    if sec is None:
+        return {"team_halo_walled": _entry(-1.0, "no halo section at the seat's height")}
+    polys = [Polygon(p[:, :2]) for p in sec.discrete if len(p) >= 4]
+    base = unary_union([q.buffer(0) for q in polys if q.area > 0.5])
+    pts = []
+    for d in np.arange(0.5, wall_mm - 0.49, 0.5):
+        ring = base.buffer(d).exterior if base.geom_type == "Polygon" else unary_union(
+            [g.buffer(d) for g in base.geoms]).convex_hull.exterior
+        n = max(int(ring.length / 0.5), 8)
+        xy = np.array([ring.interpolate(t * ring.length / n).coords[0] for t in range(n)])
+        for z in (floor_z_mm + 0.5, 0.5 * (floor_z_mm + rim), rim - 0.5):
+            pts.append(np.c_[xy, np.full(len(xy), z)])
+    P = np.vstack(pts)
+    P = P[P[:, 1] >= 0.05]                                 # the right half (the body file is one half)
+    air = ~body_mm.contains(P)
+    share = float(air.mean()) if len(P) else 1.0
+    where = ""
+    if air.any():
+        A = P[air]
+        zs = {round(float(z), 2): round(float(np.mean(air[P[:, 2] == z])) * 100, 1) for z in np.unique(P[:, 2])}
+        where = (f"; air at x {A[:, 0].min():.1f}-{A[:, 0].max():.1f}, y {A[:, 1].min():.1f}-{A[:, 1].max():.1f}; "
+                 f"% air by height {zs}")
+    return {"team_halo_walled": _entry(0.02 - share, f"{100 * share:.1f} % of the {wall_mm:.0f} mm wall round the "
+                                                     f"halo's seat is air{where}")}
+
+
 def ballast_capsule_mm(pocket: dict, above_floor_mm: float = 1.0):
     """The legal ballast container (Appendix ix) as a solid in mm, open to the pocket."""
     import trimesh
@@ -1296,6 +1344,7 @@ def manufactured_checks(assembly: dict, solids: dict | None = None) -> dict:
                                                          f"; foam in halo, bounds mm {parts}")
     if halo:
         r.update(halo_face_joined(hm, body))
+        r.update(halo_walled(hm, body, pk["z_min_m"] * 1e3))
     r.update(ballast_checks(body, halo_pocket_mm(assembly), float(assembly.get("ballast_g") or 0.0)))
     r.update(_visibility_checks(assembly, solids))
     if as_drawn:

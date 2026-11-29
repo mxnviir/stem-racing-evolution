@@ -321,7 +321,7 @@ def _build_four_wheel_zones(
     return zones
 
 
-def halo_seat_mask(grid_shape, grid_origin_m, x_front_mm: float, field=None, views=False) -> np.ndarray:
+def halo_seat_mask(grid_shape, grid_origin_m, x_front_mm: float, field=None, views=False, grow_mm=1.0) -> np.ndarray:
     """Cells inside halo_seat's air (the halo, its seat and the air over it, or `field` -- a function of
     (X, |Y|, Z, x_front_mm) in mm, positive inside -- instead), on the body grid. Worked out only round the
     halo (it is the only place the field can be positive), whatever the grid."""
@@ -336,9 +336,10 @@ def halo_seat_mask(grid_shape, grid_origin_m, x_front_mm: float, field=None, vie
     zs = oz + np.arange(nz) * d
     out = np.zeros(grid_shape, bool)
     lo = 500.0 if views else 1.0                        # the views run ahead of the halo to the car's front
-    i = np.flatnonzero((xs >= x0 - lo) & (xs <= x1 + 1.0))
-    j = np.flatnonzero(np.abs(ys) <= hw + (600.0 if views else 1.0))
-    k = np.flatnonzero(zs >= hs.HALO_MIN_Z_MM - 1.0)
+    lo = max(lo, grow_mm)
+    i = np.flatnonzero((xs >= x0 - lo) & (xs <= x1 + grow_mm))
+    j = np.flatnonzero(np.abs(ys) <= hw + (600.0 if views else grow_mm))
+    k = np.flatnonzero(zs >= hs.HALO_MIN_Z_MM - grow_mm)
     if not (len(i) and len(j) and len(k)):
         return out
     X, Y, Z = np.meshgrid(xs[i], ys[j], zs[k], indexing="ij")

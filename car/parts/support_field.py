@@ -39,6 +39,9 @@ CENTRE_CLEAR_MM = 2.5              # team rule: nothing on a rear wing's centre 
 MARGIN_MM = 0.3 + H_MM             # the voxel surface (marching cubes, smoothed) stands up to ~half a cell proud of the
                                    # last solid cell: measured 0.25 mm over T8.5.1's 15 / 25 mm with 0.3 (sfield1), so
                                    # the zone stops a further cell short of every rule plane
+TIP_BAND_MM = 1.5                  # owner 2026-11-29: a rear support touches the wing only at the ends of its tips:
+                                   # within this of the tip's end (y), the end face and its edge
+CLEAR_AIR_MM = 5.0                 # T9.6: off the tip's joint, no support within this of the wing
 SEED_FAR_MM = 3.0                  # the seed's distance is clipped here: away from the engine's struts the field is this
                                    # far from solid everywhere, so a leg the numbers draw can appear ANYWHERE in the zone
                                    # (a leg of u = 1 along a lattice row: AMP 4 mm x 1.57 of summed bumps > 3; about
@@ -142,7 +145,9 @@ def build_rear(res, body_m, x_front_mm, W_mm, wheel_rear_m, u, seed="engine"):
     x1 = min(ref_b + cc.REAR_OVERHANG_MAX, body_back) - MARGIN_MM              # T9.4.2, and ahead of the back (T5.6)
     lo = (ref_b, 0.0, 0.0)
     hi = (x1, 42.5 - MARGIN_MM, cc.REAR_Z_MAX - MARGIN_MM)                     # T3.4 width, T9.4.3 height
+    y_tip = float(wing_mm.bounds[1, 1])
     anchors = _anchors(wing_mm, body_mm, (ref_b + MARGIN_MM, CENTRE_CLEAR_MM, 0.0), hi)
+    anchors["wing"] = [p for p in anchors["wing"] if p[1] >= y_tip - TIP_BAND_MM] or anchors["wing"]   # the tip's end
     if not np.any(u):
         return res["struts"], {}, {"mode": "engine (u = 0)", "anchors": anchors}
     seeds = [mm(s) for s in res["struts"]] if seed == "engine" else []
@@ -153,6 +158,11 @@ def build_rear(res, body_m, x_front_mm, W_mm, wheel_rear_m, u, seed="engine"):
         z = (X >= ref_b + MARGIN_MM) & (Y >= CENTRE_CLEAR_MM)                  # T9.4.1; team: off the centre line
         if wheel_mm is not None:                                               # clear of the rear wheel by 1 mm
             z &= ~AP.dilate(_occ(wheel_mm, g), 1.0, g.h)
+        wocc = _occ(wing_mm, g)
+        # owner: touching the wing only at the ends of its tips; T9.6: elsewhere 5 mm of clear air from it (the
+        # tip's joint keeps its 5.5 mm, as the referee's ball on its rod allows)
+        z &= ~(AP.dilate(wocc, 2.0 * g.h, g.h) & (Y < y_tip - TIP_BAND_MM))
+        z &= ~(AP.dilate(wocc, CLEAR_AIR_MM, g.h) & (Y < y_tip - TIP_BAND_MM - 5.5))
         return z
 
     keep = lambda g: AP.chamber_keep(g, rim, depth, r_b, axis_z)                # noqa: E731  T5.5: 3 mm foam, always

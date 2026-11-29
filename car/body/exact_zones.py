@@ -412,6 +412,18 @@ def _loft_at(x1, xc, zc, r):
     return hs.loft_manifold_m(x1, xc, zc, r)
 
 
+def _ring(g):
+    import halo_pocket as hp
+    x0 = hp.compute_halo_pocket_box_m(g.landmarks["ref_plane_A_m"], g.d_halo_mm)["x_min_m"] * 1e3
+    return _ring_at(round(x0, 6))
+
+
+@__import__("functools").lru_cache(maxsize=8)
+def _ring_at(x0):
+    import halo_seat as hs
+    return hs.ring_manifold_m(x0)
+
+
 def _seat_cut(g, e):
     import halo_pocket as hp
     import halo_seat as hs
@@ -488,6 +500,7 @@ def cut_boxes(g, mesh):
         cut = cut + _seat_cut(g, e)
         lf = _loft_join(g)
         o = ((body + lf) if lf is not None else body)
+        o = o + _ring(g)                                  # the seat's 3 mm walls to the rim (halo_seat.seat_ring)
         o = (o - cut).simplify(tol).to_mesh()
         raw = trimesh.Trimesh(np.asarray(o.vert_properties)[:, :3].astype(np.float64), np.asarray(o.tri_verts),
                               process=False)
