@@ -64,6 +64,10 @@ rule and why, and lists what the rewrite fixed.
 9. **Wing numbers at a topology boundary.**
    - `wing_grad.py` takes a one-sided derivative when only one of its ± builds changes the support topology.
    - With both sides off the branch, the number is held by the line (δ_j = 0).
+   - A number whose surface motion is not linear over the step is held (the support engine redesigns the strut on
+     each build, and some numbers move its foot in jumps; DECISIONS W1).
+   - A number the builder clips on one side takes the other side's derivative. The clipped side is an active face,
+     like x = ±1 (`direction(..., faces)`; DECISIONS W2).
    - Discrete changes belong to evolution (`carhybrid/EVOLUTION.md`).
    - *Why:* the documentation said these numbers "still move through measured steps". In fact their direction
      component was always 0.

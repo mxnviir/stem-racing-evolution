@@ -202,6 +202,15 @@ make the search itself able to find, keep and re-judge such combinations:
     - *Why not make the foot smooth instead:* the foot is the support engine's landing search, a discrete design
       (variants, sizing iterations). Making it continuous is a builder rewrite with its own legality risk. Held
       numbers still move: through the line search (measured steps) and evolution's discrete moves.
+  - *Full test on the team wing (21 numbers):* all 13 strut numbers are smooth (0.03–0.29) and pass. Of the 8 wing
+    numbers, 6 read 2.00 or near it: one side of their step did not move the surface at all. That is a clip in the
+    builder (the chord against the room behind Ref B, the lift at 0), not a jump. Two numbers on a one-sided path
+    were never checked: rw_lift at 0.14 of the truth, rw_half_span at 0.83.
+  - *Decision W2: a clipped side is a bound.* If one side moves the surface less than 5 % as much as the other, the
+    number takes the moving side's derivative. `wing_grad.json` reports the clipped side, and `loop.direction`
+    treats it as an active face (`faces`), as at x = ±1: the number is held only while the descent pushes into the
+    clip. Every one-sided number (range edge, topology change, clip) also gets one more build at half the step,
+    and is held if the two one-sided motions disagree by more than 0.5.
 - **Local builds were missing pymeshlab (found 2026-11-28).** The support engine uses it in some variants and
   swallowed the ImportError. Without it, every such variant "could not be built", and cars read illegal for no
   geometric reason. Example: the surfaces tunnel's "no variant of the front support".

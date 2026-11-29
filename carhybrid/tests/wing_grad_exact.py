@@ -80,7 +80,8 @@ def main():
               f"{'ok' if ok else 'FAIL'}")
     print("PASS" if ok_all else "FAIL")
     if opt("--out"):
-        Path(opt("--out")).write_text(json.dumps({"rows": rows, "PASS": bool(ok_all)}, indent=1, default=float))
+        Path(opt("--out")).write_text(json.dumps({"rows": rows, "PASS": bool(ok_all), "wing_grad_rows": out["rows"]},
+                                                 indent=1, default=float))
 
 
 if __name__ == "__main__":

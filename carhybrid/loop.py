@@ -174,14 +174,19 @@ _race_eval_evo = race_eval
 
 
 # ------------------------------------------------------------------ the direction (metric steepest descent)
-def direction(g, M, area, x, lam=LAM, fixed=()):
+def direction(g, M, area, x, lam=LAM, fixed=(), faces=None):
     """delta: the steepest descent of g per unit of surface motion, -(M + lam I)^-1 g, with the components that would
     leave the box at an active face (x_j = +-1) held (active set, re-solved until no held face is pushed outward),
-    scaled to 1 mm RMS of surface motion (sqrt(delta' M delta / area) = 1). None if no direction moves the surface."""
+    scaled to 1 mm RMS of surface motion (sqrt(delta' M delta / area) = 1). None if no direction moves the surface.
+    faces: {index: +1 | -1}, numbers the builder clips on that side (wing_grad's "clipped"): moving them further that
+    way changes nothing, so they are active faces like x_j = +-1."""
     g, M, x = np.asarray(g, float), np.asarray(M, float), np.asarray(x, float)
     n = len(g)
     free = np.ones(n, bool)
     free[list(fixed)] = False
+    up, down = np.zeros(n, bool), np.zeros(n, bool)
+    for j, sd_ in (faces or {}).items():
+        (up if sd_ > 0 else down)[int(j)] = True
     reg = lam * max(float(np.mean(np.diag(M)[free])) if free.any() else 0.0, 1e-12)
     for _ in range(n + 1):
         d = np.zeros(n)
@@ -189,7 +194,7 @@ def direction(g, M, area, x, lam=LAM, fixed=()):
             return None
         Mf = M[np.ix_(free, free)] + reg * np.eye(int(free.sum()))
         d[free] = -np.linalg.solve(Mf, g[free])
-        out = free & (((x >= 1 - 1e-9) & (d > 0)) | ((x <= -1 + 1e-9) & (d < 0)))
+        out = free & ((((x >= 1 - 1e-9) | up) & (d > 0)) | (((x <= -1 + 1e-9) | down) & (d < 0)))
         if not out.any():
             break
         free &= ~out
@@ -399,6 +404,8 @@ def ingest_grad(A, R):
                        "one_sided": [r["name"] for r in wg.get("rows", []) if r.get("one_sided")]}
         A["metric"]["wing"] = rel("wing_grad.json")
         A["held_numbers"] = [A["n"] + A["wing_names"].index(nm) for nm in (wg.get("branch_change") or [])]
+        A["clipped_faces"] = {str(A["n"] + A["wing_names"].index(nm)): (1 if side == "plus" else -1)
+                              for nm, side in (wg.get("clipped") or {}).items()}
         dT = np.r_[dT, ds_]
     same = [np.asarray(v, float) for v in A.get("grads_at_x", [])]
     if same:
@@ -415,7 +422,8 @@ def line_from_gradients(A, note=None):
     gm = np.mean([np.asarray(v, float) for v in A["grads_at_x"]], 0)
     M, area = metric_of(A)
     # numbers at a wing topology boundary (no derivative either side) are not moved by the line
-    d = direction(gm, M, area, xvec(A), fixed=A.get("held_numbers") or [])
+    d = direction(gm, M, area, xvec(A), fixed=A.get("held_numbers") or [],
+                  faces={int(j): v for j, v in (A.get("clipped_faces") or {}).items()})
     if d is None:
         return stop(A, f"iteration {A['i']}: no feasible descent direction in the box")
     A["direction"] = d.tolist()

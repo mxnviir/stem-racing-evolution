@@ -50,6 +50,7 @@ ON_WING_MM = 0.3          # a DAFoam point within this of the wing or a strut (a
 # and +1605 mm^3 per unit against a smooth +966 / +1058 for the volume (2026-11-28). No linear map is right there,
 # and the central difference landed at 0.66 of the truth. Smooth numbers read ~0.0-0.2 (to be confirmed per car).
 NONSMOOTH_MAX = 0.5
+CLIP_SHARE = 0.05         # a side moving the surface less than this share of the other side's motion is a clip
 
 
 def ranges(evo):
@@ -205,7 +206,7 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
         expo[o] &= signed(q, Sc[o]) < -0.05
     Vcols = {}
 
-    rows, dD, dL, dm, branch = [], [], [], [], []
+    rows, dD, dL, dm, branch, clipped = [], [], [], [], [], {}
     for name in names:
         lo, hi = R[name]
         half = 0.5 * (hi - lo)
@@ -236,21 +237,52 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
                 bp, hp = base, 0.0
             else:
                 bm, hm = base, 0.0
-        hs = hp + hm
         sP = bp.sd(Sc, Sown) if hp > 0 else Ssd0
         sM = bm.sd(Sc, Sown) if hm > 0 else Ssd0
+        w_ = Sw[expo]
+        nrm_ = lambda v: float(np.sqrt(np.sum(w_ * v * v)))
+        if hp > 0 and hm > 0 and expo.any():
+            # a side that does not move the surface is a clip in the builder (the chord against the room behind Ref B,
+            # the lift at 0): the number is AT a bound there. Its derivative is the moving side's, and the loop treats
+            # the clipped side as a face (loop.direction's faces): before, such numbers read 2.00 and were held
+            # (6 of the 8 wing numbers on the team wing, 2026-11-28)
+            mp_, mm_ = nrm_((sP - Ssd0)[expo]) / hp, nrm_((Ssd0 - sM)[expo]) / hm
+            if min(mp_, mm_) < CLIP_SHARE * max(mp_, mm_):
+                side = "plus" if mp_ < mm_ else "minus"
+                row["clipped"] = side; clipped[name] = side
+                if side == "plus":
+                    bp, hp, sP = base, 0.0, Ssd0
+                else:
+                    bm, hm, sM = base, 0.0, Ssd0
         if hp > 0 and hm > 0 and expo.any():                 # smoothness: the two one-sided motions must agree
-            w_ = Sw[expo]
             Vp_, Vm_ = (sP - Ssd0)[expo] / hp, (Ssd0 - sM)[expo] / hm
-            nrm_ = lambda v: float(np.sqrt(np.sum(w_ * v * v)))
+            nl_how = "the plus and minus steps"
+        elif expo.any():
+            # one-sided (a range edge, a topology change or a clip): one more build at half the step on the moving
+            # side, and the two one-sided motions must agree (rw_lift, one-sided at 0, read 0.14 of the truth)
+            sg, hh = (1.0, hp) if hp > 0 else (-1.0, hm)
+            bh = Built(rwe, with_theta(design0, name, th0 + sg * 0.5 * hh * half), ctx)
+            if bh.topo != base.topo:
+                Vp_ = Vm_ = None
+                row["held"] = "topology changes within half a step"
+            else:
+                full = sP if hp > 0 else sM
+                Vp_, Vm_ = sg * (full - Ssd0)[expo] / hh, sg * (bh.sd(Sc, Sown) - Ssd0)[expo] / (0.5 * hh)
+            nl_how = "the step and half the step"
+        else:
+            Vp_ = Vm_ = None
+        if Vp_ is not None:
             scale = 0.5 * (nrm_(Vp_) + nrm_(Vm_))
             row["nonsmooth"] = nl = nrm_(Vp_ - Vm_) / scale if scale > 1e-12 else 0.0
             if nl > NONSMOOTH_MAX:
-                row["held"] = f"surface motion not linear over the step ({nl:.2f} > {NONSMOOTH_MAX})"
-                branch.append(name); dD.append(None); dL.append(None); dm.append(None); rows.append(row)
-                if not quiet:
-                    print(json.dumps({"name": name, "held": row["held"]}), flush=True)
-                continue
+                row["held"] = f"surface motion not linear over the step ({nl:.2f} > {NONSMOOTH_MAX}, {nl_how})"
+        if row.get("held"):
+            clipped.pop(name, None)
+            branch.append(name); dD.append(None); dL.append(None); dm.append(None); rows.append(row)
+            if not quiet:
+                print(json.dumps({"name": name, "held": row["held"]}), flush=True)
+            continue
+        hs = hp + hm
         Vcols[name] = (sP - sM) / hs                         # mm per unit s on the metric's sample
         rD, rL = 0.0, 0.0
         for k, f in enumerate(frames):
@@ -292,7 +324,7 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
     out = {"names": names, "s": [r.get("s") for r in rows], "theta": [r.get("theta") for r in rows],
            "ranges": {n: R[n] for n in names}, "delta": delta, "one_sided": one_sided,
            "n_frames": len(frames), "n_points_on_wing": int(np.mean([f["n_on_wing"] for f in frames])),
-           "base_topology": base.topo, "branch_change": branch,
+           "base_topology": base.topo, "branch_change": branch, "clipped": clipped,
            "D20_N_used": D20, "L20_N_used": L20, "T0_s": T0, "dT_dD_s_per_N": dT_dD, "dT_dL_s_per_N": dT_dL,
            "dT_dm_s_per_g": dT_dm, "lead_g": lead,
            "dD_ds_N": dD, "dL_ds_N": dL if have_lift else None, "dm_ds_g": dm, "dT_ds_s": dT,

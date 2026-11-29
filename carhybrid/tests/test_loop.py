@@ -338,3 +338,15 @@ def test_real_race_time(tmp_path):
     res, rec = (json.loads((src / f).read_text()) for f in ("result.json", "rec.json"))
     assert T == pytest.approx(SL.race_time(rec, 2 * res["drag_mN"] / 1e3, 2 * res["lift_mN"] / 1e3), abs=1e-12)
     assert se == pytest.approx(0.185 * 2 * res["drag_block_se_mN"] / 1e3, rel=0.02)
+
+
+def test_direction_clipped_faces():
+    """A number the builder clips on one side (wing_grad's "clipped") is an active face: held when the descent pushes
+    it that way, free when the descent pulls it back."""
+    M, x = np.eye(2), np.zeros(2)
+    d = LP.direction(np.array([-1.0, 1.0]), M, 2.0, x, faces={0: +1})     # descent wants +x0: clipped side -> held
+    assert d[0] == 0 and d[1] < 0
+    d = LP.direction(np.array([1.0, 1.0]), M, 2.0, x, faces={0: +1})      # descent wants -x0: free
+    assert d[0] < 0 and d[1] < 0
+    d = LP.direction(np.array([1.0, 1.0]), M, 2.0, x, faces={1: -1})
+    assert d[1] == 0 and d[0] < 0
