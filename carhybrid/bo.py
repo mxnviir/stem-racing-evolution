@@ -15,6 +15,8 @@ its race time is the evolution race model at the car's own mass and layout, with
     python carhybrid/bo.py init [--budget 48] [--batch 8] [--initial 16] [--seed 1]
     python carhybrid/bo.py advance <results folder> <run id> [--evo <builder checkout>]   (0 next, 3 done, 2 refused)
     python carhybrid/bo.py status
+    python carhybrid/bo.py layouts <out.json> [--top 4]   (the confirm stage's best layouts, by their mean over its
+                                    frames: the input of evolve.py init --layouts, placements BO-1 / BO-2, ARCHITECTURES §4b)
 
 State: carhybrid/bo/state.json (config, the batches, what is pending), carhybrid/bo/designs.jsonl (one row per car:
 id, genes, batch, frame, legal, why, drag/lift, race time). Batches: bo_<n> ("search", one frame per car: frame =
@@ -356,6 +358,20 @@ def status():
     return EXIT_OK
 
 
+def export_layouts(out_p, top=4):
+    """The confirm stage's best layouts (not the references), fastest mean first, as a list of gene vectors."""
+    st = load(ROOT / "state.json") or {}
+    lays = (st.get("confirm") or {}).get("layouts") or {}
+    ok = sorted(((v["T_mean"], v["genes"]) for k, v in lays.items()
+                 if not k.startswith("REF_") and v.get("genes") and v.get("T_mean") is not None), key=lambda t: t[0])
+    if not ok:
+        print("bo: no confirmed layouts yet (run the search and its confirm stage first)", file=sys.stderr)
+        return EXIT_REFUSED
+    Path(out_p).write_text(json.dumps([g for _, g in ok[:top]], indent=1) + "\n")
+    print(f"bo: {min(top, len(ok))} layouts -> {out_p}")
+    return EXIT_OK
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__); return EXIT_OK
@@ -368,6 +384,8 @@ def main(argv):
         return advance(argv[1], argv[2], evo)
     if argv[0] == "status":
         return status()
+    if argv[0] == "layouts":
+        return export_layouts(argv[1], int(opt("--top", 4)))
     print(__doc__); return EXIT_REFUSED
 
 

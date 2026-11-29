@@ -109,3 +109,54 @@ def test_architecture_D_screens_children(env):
         if d["frames"]:
             assert set(d["frames"]) <= set(S["designs"][d["parents"][0]]["frames"]) | set(d["frames"])
     assert "screen_calibration" in S
+
+
+def _run(env, S, campaign, gens=6, seed=5):
+    rng = np.random.default_rng(seed)
+    drag = lambda gid, k: 233.0 + (int(gid[1:]) % 7) + rng.normal(0, 0.5)
+    for g in range(gens):
+        code = EV.advance(str(fake_results(env, S, drag)), f"{campaign}{g}")
+        S = json.loads((EV.EVO / campaign / "state.json").read_text())
+        if code == EV.EXIT_DONE:
+            break
+    return S
+
+
+def _genes(S, gid):
+    return json.loads((EV.ROOT / S["designs"][gid]["genome"]).read_text())["genes"]
+
+
+def test_bo_placement_freeze_and_warm(env):
+    """BO-1: with --freeze-layout every car carries the BO's layout. BO-2: the seeds start from the BO's layouts and
+    children may move away from them."""
+    import layout_genes as LG  # noqa: F401  (the builder is on the path through evolve's genome import)
+    lay = [[0.5] * len(_genes_default())]
+    assert EV.init("fz", seeds=3, gens=4, jobs=8, layouts=lay, freeze_layout=True) == 0
+    S = _run(env, json.loads((EV.EVO / "fz" / "state.json").read_text()), "fz", gens=3)
+    fixed = [round(v, 6) for v in lay[0]]
+    assert all(_genes(S, i) == fixed for i in S["designs"])
+    assert EV.init("wm", seeds=3, gens=4, jobs=8, layouts=lay) == 0
+    S = _run(env, json.loads((EV.EVO / "wm" / "state.json").read_text()), "wm", gens=4)
+    seeds = [i for i, r in S["designs"].items() if r["gen"] == 0]
+    assert all(_genes(S, i) == fixed for i in seeds)
+    assert any(_genes(S, i) != fixed for i in S["designs"])     # the layout is not frozen
+
+
+def _genes_default():
+    import genome as GN
+    GN.builder()
+    import layout_genes as LG
+    return list(LG.x_default())
+
+
+def test_bo_placement_operator_and_champion(env):
+    """BO-4 (operator) and BO-3 (champion): children of the best elite whose layout comes from expected improvement,
+    with the elite's body; scored on one of the elite's frames."""
+    for camp, mode in (("op", "operator"), ("ch", "champion")):
+        assert EV.init(camp, seeds=4, gens=8, jobs=10, bo_children=2, bo_mode=mode) == 0
+        S = _run(env, json.loads((EV.EVO / camp / "state.json").read_text()), camp, gens=8)
+        bo = [r for r in S["designs"].values() if r.get("op") == f"bo:{mode}"]
+        assert bo, mode
+        for r in bo:
+            p = S["designs"][r["parents"][0]]
+            assert r["kind"] == p["kind"] and r.get("body_from")

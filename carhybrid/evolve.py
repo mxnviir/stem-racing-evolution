@@ -2,6 +2,10 @@
 
     python carhybrid/evolve.py init <campaign> [--kinds surfaces,levelset] [--seeds 8] [--gens 12] [--jobs 20]
                                     [--seed 20261128] [--gens-adjoint-from 1] [--retune]
+                                    [--layouts <bo.py layouts json>] [--freeze-layout]
+                                    [--bo-children N] [--bo-mode operator|champion]
+        where the layout search sits (ARCHITECTURES §4b): none (default; BO-0), --layouts warm start (BO-2),
+        --layouts + --freeze-layout (BO-1), --bo-children N (BO-4, operator) or with --bo-mode champion (BO-3)
                                     [--grad-backend github|aws]
     python carhybrid/evolve.py advance <results dir> <run id>      (exit 0 next generation written: NEXT_BATCH= and,
                                     with the aws backend, NEXT_AWS_BATCH=; 5 waiting for the generation's other half;
@@ -160,6 +164,11 @@ def new_id(S, kind):
 
 
 def add_design(S, g, gen, kind):
+    if S.get("freeze_layout") and S.get("layouts"):          # BO-1: the layout is the BO's, for every car
+        fixed = [round(float(v), 6) for v in S["layouts"][0]]
+        if list(g.get("genes") or []) != fixed:
+            g["genes"] = fixed
+            GN._reframe(g, GN.decode(fixed))
     gid = g["id"] or new_id(S, kind)
     g["id"] = gid
     p = camp_dir(S["campaign"]) / "genomes" / f"{gid}.json"
@@ -285,6 +294,70 @@ def screened_children(S, kind, rng, n_pick, n_pool=200, strength=0.6):
     return [(c, pid, p) for c, p in pool[:n_pick]]
 
 
+def bo_children(S, kind, rng, n):
+    """BO inside evolution (ARCHITECTURES §4b). n children of the best elite that keep its body and wing; their layout
+    numbers are the n best by expected improvement (bo_model.MapGP on the mean race time; picks >= MIN_SEP apart).
+    mode "operator" (BO-4): the GP's inputs are the layout numbers AND the body's learned descriptors, trained on every
+    scored car of the representation; candidates carry the elite's descriptors. mode "champion" (BO-3): trained only on
+    the elite and the cars that carry its body (earlier BO children of it): a BO over layouts for that body alone."""
+    if n <= 0 or S.get("freeze_layout"):
+        return []
+    import bo_model as BM
+    import layout_genes as LG
+    import race
+    best = (ranked(S, kind, 2) or ranked(S, kind, 1) or [None])[0]
+    if best is None:
+        return []
+    if S.get("bo_mode") == "champion":
+        own = S["designs"][best].get("body_from") or best          # the body's first owner: its BO children share it
+        ids = [i for i, r in S["designs"].items() if (i == own or r.get("body_from") == own) and r.get("status") == "scored"
+               and value(S, r)[0] is not None]
+    else:
+        ids = [i for i, r in S["designs"].items() if r["kind"] == kind and r.get("status") == "scored"
+               and value(S, r)[0] is not None]
+    if S.get("bo_mode") != "champion" and len(ids) < 8:
+        return []
+    G = {i: np.asarray(GN.load(ROOT / S["designs"][i]["genome"])["genes"], float) for i in ids + [best]}
+    X = np.stack([G[i] for i in ids])
+    zb = None
+    if S.get("bo_mode") != "champion":
+        Z = latent(S, ids + [best])
+        span = np.maximum(Z.max(0) - Z.min(0), 1e-9)
+        Z = (Z - Z.min(0)) / span                             # the descriptors on the layout numbers' unit scale
+        X, zb = np.c_[X, Z[:-1]], Z[-1]
+    y = np.array([value(S, S["designs"][i])[0] for i in ids])
+    d = len(G[best])
+    C = np.vstack([np.clip(G[best][None] + r * rng.standard_normal((400, d)), 0, 1) for r in (0.05, 0.2)]
+                  + [rng.random((400, d))])
+    sw = [q for q in race.SWITCHES if q in LG.NAMES]
+    C = BM.snap(C, list(LG.NAMES), sw)
+    if len(ids) < 3:                                          # champion mode's initial design: spread-out local layouts
+        ei = rng.random(len(C))
+    else:
+        gp = BM.MapGP().fit(X, y, seed=int(S["gen"]))
+        Cin = C if zb is None else np.c_[C, np.tile(zb, (len(C), 1))]
+        mu, sd = gp.predict(Cin)
+        from scipy.stats import norm
+        sd = np.maximum(sd, 1e-12)
+        zz = (y.min() - mu) / sd
+        ei = (y.min() - mu) * norm.cdf(zz) + sd * norm.pdf(zz)
+    picks = []
+    for j in np.argsort(-ei):
+        if len(picks) >= n:
+            break
+        if all(np.linalg.norm(C[j] - C[k]) >= BM.MIN_SEP for k in picks):
+            picks.append(j)
+    par = GN.load(ROOT / S["designs"][best]["genome"])
+    out = []
+    for j in picks:
+        c = copy.deepcopy(par)
+        c["genes"] = [round(float(v), 6) for v in C[j]]
+        GN._reframe(c, GN.decode(C[j]))
+        c.update(id=None, op=f"bo:{S.get('bo_mode', 'operator')}", parents=[best])
+        out.append((c, best))
+    return out
+
+
 def next_batch(S):
     """The next generation's cases, both representations, by their shares of S['jobs']."""
     rng = np.random.default_rng([S["seed"], S["gen"]])
@@ -332,6 +405,12 @@ def next_batch(S):
                 S["designs"][gid]["screen_pred_s"] = pred
                 k = int(sorted(S["designs"][pid]["frames"], key=int)[0])
                 mine.append(score_case(S, batch, gid, k, screen=False))
+        # BO-3 / BO-4: children of the best elite whose layout numbers are chosen by expected improvement
+        for c, pid in bo_children(S, kind, rng, min(S.get("bo_children", 0), max(J - len(mine) - 1, 0))):
+            gid = add_design(S, c, S["gen"], kind)
+            S["designs"][gid]["body_from"] = S["designs"][pid].get("body_from") or pid
+            k = int(sorted(S["designs"][pid]["frames"], key=int)[0])
+            mine.append(score_case(S, batch, gid, k, screen=False))
         # new children
         while len(mine) < J:
             pa = tournament(S, kind, rng)
@@ -466,7 +545,8 @@ def update_shares(S):
 
 # ------------------------------------------------------------------ commands
 def init(campaign, kinds=("surfaces", "levelset"), seeds=8, gens=12, jobs=20, seed=20261128, adjoint_from=1,
-         grad_backend="github", arch="B", retune=False):
+         grad_backend="github", arch="B", retune=False, layouts=None, freeze_layout=False, bo_children=0,
+         bo_mode="operator"):
     """arch (carhybrid/ARCHITECTURES.md): A = evolution without the adjoint (then `polish`), B = memetic, D = memetic
     with the adjoint screening most new children. C runs as loop arms per individual (`bilevel`)."""
     assert arch in ("A", "B", "D"), arch
@@ -475,7 +555,9 @@ def init(campaign, kinds=("surfaces", "levelset"), seeds=8, gens=12, jobs=20, se
         print(f"campaign {campaign} exists", file=sys.stderr)
         return EXIT_REFUSED
     S = {"campaign": campaign, "kinds": list(kinds), "seeds": seeds, "gens": gens, "jobs": jobs, "seed": seed,
-         "adjoint_from": adjoint_from, "grad_backend": grad_backend, "arch": arch, "retune": bool(retune), "gen": 0, "designs": {}, "share": {k: 1.0 / len(kinds) for k in kinds},
+         "adjoint_from": adjoint_from, "grad_backend": grad_backend, "arch": arch, "retune": bool(retune),
+         "layouts": [list(map(float, x)) for x in (layouts or [])], "freeze_layout": bool(freeze_layout and layouts),
+         "bo_children": int(bo_children), "bo_mode": bo_mode, "gen": 0, "designs": {}, "share": {k: 1.0 / len(kinds) for k in kinds},
          "noise": {"prior_s": NOISE_PRIOR_S, "prior_dof": NOISE_PRIOR_DOF, "ss": 0.0, "dof": 0}, "runs": []}
     rng = np.random.default_rng(seed)
     batch = f"evo_{campaign}_g0"
@@ -483,7 +565,8 @@ def init(campaign, kinds=("surfaces", "levelset"), seeds=8, gens=12, jobs=20, se
     for kind in kinds:
         for j in range(seeds):
             gen = GENERATORS[j % len(GENERATORS)]
-            g = GN.seed(kind, gen, rng)
+            lays = S.get("layouts") or []
+            g = GN.seed(kind, gen, rng, genes=lays[j % len(lays)] if lays else None)   # BO-1 / BO-2: the BO's layouts
             gid = add_design(S, g, 0, kind)
             cases.append(score_case(S, batch, gid, j % 4, screen=False))
     save(EVO / "batches" / f"{batch}.json", cases)
@@ -589,7 +672,10 @@ def main(argv):
         return init(argv[1], tuple(opt("--kinds", "surfaces,levelset").split(",")), int(opt("--seeds", 8)),
                     int(opt("--gens", 12)), int(opt("--jobs", 20)), int(opt("--seed", 20261128)),
                     int(opt("--gens-adjoint-from", 1)), opt("--grad-backend", "github"), opt("--arch", "B"),
-                    retune="--retune" in argv)
+                    retune="--retune" in argv,
+                    layouts=json.loads(Path(opt("--layouts")).read_text()) if opt("--layouts") else None,
+                    freeze_layout="--freeze-layout" in argv, bo_children=int(opt("--bo-children", 0)),
+                    bo_mode=opt("--bo-mode", "operator"))
     if cmd == "advance":
         return advance(argv[1], argv[2], opt("--evo"))
     if cmd == "status":

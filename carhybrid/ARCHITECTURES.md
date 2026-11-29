@@ -204,6 +204,55 @@ surfaces against levelset (EVOLUTION.md §2) is a separate question from the arc
 cheaply: inside B, both representations run side by side at equal shares (`evolve.py` as built). The architecture
 bake-off then runs on the winner, or on both if they tie.
 
+## 4b. Where the layout search (Bayesian optimisation) sits: six placements, kept until tested
+
+`bo.py` searches the 12 layout numbers by Gaussian processes and expected improvement (BO.md). The cars it measures
+carry the team body stretched to each layout. So its answer is the best layout **for the team body**, and the
+question is where, if anywhere, that answer should enter (owner, 2026-11-29; DECISIONS B8).
+
+| | Placement | How it runs on real cars | Built |
+|---|---|---|---|
+| BO-0 | **None.** The layout evolves inside every genome, with the body and wing | `evolve.py init <c>` (default) | yes |
+| BO-1 | **BO first, then freeze** (the owner's question). The BO's best layout is fixed, and evolution and the adjoint work on body and wing only | `bo.py init` → BO runs to its confirm stage → `bo.py layouts L.json` → `evolve.py init <c> --layouts L.json --freeze-layout` | yes |
+| BO-2 | **BO first as a warm start.** The seeds start from the BO's best layouts, and evolution keeps changing them | as BO-1, without `--freeze-layout` | yes |
+| BO-3 | **Champion-body BO.** BO over layouts for the current best body alone: its data are that body's own cars | `evolve.py init <c> --bo-children 2 --bo-mode champion` | yes |
+| BO-4 | **BO as an operator inside evolution.** A GP over (layout numbers + the body's learned descriptors), trained on every car evolution scored, chooses the layout of 2 children of the best elite per generation | `evolve.py init <c> --bo-children 2` | yes |
+| BO-5 | **Bilevel BO.** Each layout BO proposes is valued after a short shape refinement of the body | as architecture C with an EI outer loop instead of evolution | **no**: built only if the test below favours it (about a day; the outer driver of `bilevel.py`) |
+
+A variant inside BO-3 and BO-4: they model the race time directly (`bo_model.MapGP`), not decomposed into drag, lift
+and mass as `bo.py` does (B1). The decomposed model needs the race model's derivatives at each evolved car; it is the
+thing to try if the direct model proves rough.
+
+**Synthetic test, done** (`tests/test_bo_placement.py`). The catamaran-structured problem (the best layout without
+the tunnel is the wrong one with it), 20 seeds, 400 evaluations each, and nothing in any search knows the answer:
+
+| Placement | Found the combined optimum | Mean true time of the best car |
+|---|---|---|
+| BO-0 none | **70 %** | −0.138 |
+| BO-1 freeze | 0 % | +0.008 |
+| BO-2 warm start | 0 % | +0.007 |
+| BO-3 champion, alternating | 0 % | +0.006 |
+| BO-4 operator | 35 % | −0.068 |
+| BO-5 bilevel | 15 % | −0.024 |
+
+- Freezing a layout chosen on the plain body can never reach the combined optimum, which answers the owner's question
+  on this problem.
+- Even a warm start strands the population at the plain-body optimum.
+- What the toy cannot show: its layout is one number, so BO's real strength, its sample efficiency over 12 numbers,
+  is not exercised. It measures the risk of each placement, not BO's value. That is the real-car test's job.
+
+**Real-car test L (needs only GitHub: no gradients).** It runs after gate G3 and test R, on the winning
+representation, at equal budgets:
+1. The BO stage for BO-1 and BO-2: `bo.py`, 48 cars plus its confirm stage (12 runs), about 60 scores, shared by both.
+2. BO-0, BO-1, BO-2, BO-3 and BO-4, each an evolution campaign of 6 generations × 20 jobs from the same seeds. Each
+   gets 120 scores, and BO-1 and BO-2 are charged the BO stage's 60 as well.
+3. Measured for each: the best car by posterior mean, re-scored on frames 0–3 and paired with the others' best cars;
+   the improvement against the scores used; and, for BO-3 and BO-4, the win rate of their children against ordinary
+   children.
+4. **Decision rule, fixed now:** the fastest best car wins if it beats the next by ≥ 3 SE paired on 4 frames. Within
+   that margin, the cheaper placement wins (BO-0 costs no BO stage).
+5. BO-5 is built and tested only if BO-4 beats BO-0 here, the evidence that a model of layouts adds something.
+
 ## 5. The bake-off: how one gets picked
 
 **Order:**
@@ -263,3 +312,43 @@ variables are set (aws/README.md §5).
   modifies it".
 - **A** is the control that says whether running the adjoint during evolution is worth anything at all.
 - Build order: I4 → I2 → I1 → `org_adj` / `org_noise` (G3, G4) → R → I3 → D's screen → C's outer driver → bake-off.
+
+## 8. Every open choice, its options, and the test that settles it
+
+Choices that cannot be made before data stay open, with all their options built where cheap. "Ready" means the test
+can be launched today; "after G3" means it needs a working production adjoint.
+
+| # | Choice | Options | Test | Ready |
+|---|---|---|---|---|
+| Q1 | Optimisation architecture (E1) | A explore-then-polish, B memetic, C bilevel, D adjoint-screened, E gradient-enhanced surrogate | the bake-off, §5 | after G3 (E not built) |
+| Q2 | Body representation | millable surfaces, 3-D level set | R: both inside B at equal shares, §5 | after G3 (or within A without gradients: ready) |
+| Q3 | Where the layout search sits (B8) | BO-0 … BO-5 | L, §4b | ready (BO-5 not built) |
+| Q4 | How the rules meet the genome (G6 / G6b) | rule CSG (default), LP projection (`project: lp`), as given (`project: none`) | build-only batch on GitHub, the same 24 seeds and 24 children three ways: legal share, how far the build moved the genome (fitback distance), then the scores of the legal ones | ready |
+| Q5 | Inheritance | Lamarckian (the built car is written back: default), Baldwinian (the genome is kept, scored as built) | inside B, two campaigns from the same seeds, 6 generations each | ready (Baldwinian: a flag, ~1 h of code) |
+| Q6 | Diversity mechanism (X12) | learned-descriptor archive (default), plain (μ + λ), novelty search on the learned descriptors | synthetic (done: archive needed, plain 0 %), then inside B on real cars | ready (novelty: ~2 h of code) |
+| Q7 | What the learned descriptors are learned from | the body's shape field (default), the surface pressure of its own CFD | archive coverage and best car inside B | shape: ready; pressure: needs the score to keep the surface field (~half a day) |
+| Q8 | Archive size and latent dimension | 12 elites, 2 dimensions (default); 6 / 24; 3 dimensions | inside B, as Q6 | ready (parameters) |
+| Q9 | Context re-tuning (X5) | off (default), on (`--retune`) | synthetic (done: no benefit, 70 % against 50 %), then inside B | ready |
+| Q10 | Mutation step sizes (G11) | fixed scales (default), self-adaptive (each genome carries its own step size, as an evolution strategy) | inside B | fixed: ready; self-adaptive: ~2 h of code |
+| Q11 | Frames per car (E3, E9) | 1 then more for the promising (default), 2 always | inside B: improvement per score | ready |
+| Q12 | D's screen size and step (E11) | pool 200, strength 0.6 (default); 50 / 800, 0.3 / 1.2 | the screen's measured calibration in the bake-off | after G3 |
+| Q13 | C's population and inner iterations (E13) | 4 × 3 (default), 8 × 1, 2 × 6 | inside the bake-off if C leads | after G3 |
+| Q14 | Loop re-lines (L7) | 2 (default), 1, 3 | logged per arm in the first loop arms | after G3 |
+| Q15 | Held wing numbers (W1) | moved by the line search only (default), by evolution only | first loop arms with `--wing` | after G3 |
+| Q16 | Representation share (E6) | 50/50 for 4 generations, then by improvement (default); fixed 50/50 | inside R | after G3 |
+| Q17 | Level-set lattice spacing (G2) | 4 mm (default), 3 mm, 6 mm | inside R, if the level set wins | after G3 |
+| Q18 | Seed families (G5) | streamline, blobs, pods, CPPN, team (equal shares). `pods` is a human design idea (twin side pods): the owner decides whether it stays | which families' descendants become elites, in R | ready |
+| Q19 | The layout model inside evolution | direct race time (BO-3, BO-4 as built), decomposed drag / lift / mass (as `bo.py`, B1) | inside L, if BO-4 wins | after L |
+
+## 9. What remains that is not a test
+
+| | What | Who | Size |
+|---|---|---|---|
+| R1 | Pick a cloud, run its one-time setup script, set the repository variable `CARHYBRID_CLOUD` (cloud/README.md) | owner | an hour. It unlocks G1–G3 and every gradient |
+| R2 | Decide on the `pods` seed family (Q18) | owner | – |
+| R3 | The builder's part engines are still parametric designs, not shaped by the CFD: the wheel supports (sized for their loads), the rear-wing struts' landing, the nose split and its joint, the tether guides | build, if the owner wants them free | days: each engine becomes a shape the rules and the loads constrain, like the body |
+| R4 | Front-wing freedoms the owner allows (V4: sweep, dihedral, taper, endplates, up to 3 elements, all NACA 0015 at 0°) | build | about a day for a front-wing engine extension |
+| R5 | Level-set cars as loop arms (E14), needed for A's polish and C on the level set | build | about a day |
+| R6 | Architecture E, and BO-5 | build, only if their tests are reached | 2–3 days and about a day |
+| R7 | Known build failures to fix if they recur at scale: the halo face's outer edge (OS0: 96.8 % backed), the nose joint on narrow bodies (the pods-based catamarans), rear wings with no landing on LP-projected bodies | fix from the evidence of R and L | – |
+| R8 | `genome_grad.py` and `grad.py` on real production DAFoam output (their exact tests passed; never run on a real adjoint) | the first cloud gradient, G1 | – |
