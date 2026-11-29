@@ -1197,6 +1197,11 @@ def as_drawn_solids(assembly: dict, body_half_stl: str) -> dict:
     def full(path):
         m = trimesh.load(str(path), force="mesh")
         m.apply_scale(1e3)
+        # the halves overlap by 0.2 um across the centre plane: two faces exactly on y = 0 stayed inside the union as an
+        # internal seam, and booleans / inside tests along it read a slit (T4.2 cargo "missing" 4-27 mm3 under the
+        # ballast container on 3 of 6 seeds, 2026-11-29); 1e-4 mm moves nothing measurable
+        if m.bounds[0, 1] > -1e-3:
+            m.apply_translation([0.0, -1e-4, 0.0])
         mir = m.copy()
         mir.vertices[:, 1] *= -1.0
         mir.invert()

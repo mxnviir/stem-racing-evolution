@@ -66,12 +66,21 @@ def _legal(batch):
     return n, legal
 
 
-def check_build(batch, need_all=True):
-    n, legal = _legal(batch)
-    if not n:
+def check_build(batch, need_all=True, need=None, prefix=""):
+    """need: at least this many legal among the cases whose folder starts with prefix (org_build: 5 of the 6 G3 seeds,
+    or G3's 'converged on >= 5 of 6' can not be met whatever the adjoint does)."""
+    cs = [c for c in _cases(batch) if c.name.startswith(prefix)] if prefix else _cases(batch)
+    if not cs:
         return "pending", "no results yet"
-    ok = legal == n if need_all else legal > 0
-    return ("done" if ok else "failed"), f"{legal} of {n} legal"
+    legal = 0
+    for c in cs:
+        try:
+            legal += bool(json.loads((c / "rec.json").read_text()).get("legal"))
+        except (OSError, ValueError):
+            pass
+    n = len(cs)
+    ok = legal >= need if need is not None else (legal == n if need_all else legal > 0)
+    return ("done" if ok else "failed"), f"{legal} of {n} legal" + (f" (need {need})" if need is not None else "")
 
 
 def check_aws(batch, min_ok=None):
@@ -102,10 +111,10 @@ def check_campaign(name):
 STAGES = [
     dict(id="S0", name="preflight", where="local", needs=[], cmd="python carhybrid/aws/plan.py preflight",
          proves="the unit tests pass and every AWS batch packages (no AWS call)", check=None),
-    dict(id="S1", name="org_build", where="github", needs=["S0"],
-         cmd="set \"launch\": \"org_build\" in carhybrid/request.json, commit, push",
+    dict(id="S1", name="org_build2", where="github", needs=["S0"],
+         cmd="set \"launch\": \"org_build2\" in carhybrid/request.json, commit, push",
          proves="the 6 G3 seeds and the team car build LEGAL with today's builder: no AWS money on a car that can not "
-                "be built", check=lambda: check_build("org_build", need_all=False), cost="free (GitHub)"),
+                "be built", check=lambda: check_build("org_build2", need=5, prefix="orgb2_O"), cost="free (GitHub)"),
     dict(id="S2", name="aws_smoke", where="aws", needs=["S0"], gate="G1",
          cmd="bash carhybrid/aws/launch.sh aws_smoke",
          proves="the whole chain on AWS at 129 k cells: setup, score, DAFoam D and L, F1-F3, the gradient map, S3",

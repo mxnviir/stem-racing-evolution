@@ -486,11 +486,27 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
     report["bore_axis_z_mm"] = CHAMBER_AXIS_Z_MM
     # The halo pocket too, floor at exactly 24 mm (T4.4.4). Open to the top: T4.4.3 wants
     # the halo clear in plan view.
+    # The seat as Part 1 cuts it (halo_seat.seat_manifold_m: the 6.35 mm ball swept round the halo's outline, floor at
+    # 24.0, the halo's plan outline open above the rim), not the pocket's 50 x 25 mm bounding box: the box cut away
+    # the foam walls round the halo's narrow front (DECISIONS V12, owner 2026-11-29) in the file that is milled.
     from halo_pocket import ballast_capsule_mesh_m, compute_halo_pocket_box_m
+    import halo_seat as _hs
     pk = compute_halo_pocket_box_m(x_ref_a_mm / 1e3, assembly["d_halo_mm"])
-    body_full = _bool("difference", [body_full, trimesh.creation.box(
-        bounds=[[pk["x_min_m"], pk["y_min_m"], pk["z_min_m"]], [pk["x_max_m"], pk["y_max_m"], 0.1]]),
-        ballast_capsule_mesh_m(x_ref_a_mm / 1e3, assembly["d_halo_mm"])])
+    import manifold3d as _m3
+
+    def _mf(t):
+        return _m3.Manifold(_m3.Mesh(vert_properties=np.asarray(t.vertices, np.float32),
+                                     tri_verts=np.asarray(t.faces, np.uint32)))
+    _cut = (_mf(body_full) - _hs.seat_manifold_m(pk["x_min_m"] * 1e3)
+            - _mf(ballast_capsule_mesh_m(x_ref_a_mm / 1e3, assembly["d_halo_mm"]))).to_mesh()
+    _cut = trimesh.Trimesh(np.asarray(_cut.vert_properties)[:, :3].astype(np.float64), np.asarray(_cut.tri_verts))
+    if _cut.is_volume:
+        body_full = _cut
+    else:                                         # the old cut, if the exact one does not give a volume (recorded)
+        report["seat_cut_fallback"] = True
+        body_full = _bool("difference", [body_full, trimesh.creation.box(
+            bounds=[[pk["x_min_m"], pk["y_min_m"], pk["z_min_m"]], [pk["x_max_m"], pk["y_max_m"], 0.1]]),
+            ballast_capsule_mesh_m(x_ref_a_mm / 1e3, assembly["d_halo_mm"])])
     made = {"machined_body": (body_full, FOAM_G_CM3, 1)}
     clean_body = _full(milled)
 
