@@ -111,10 +111,19 @@ def x_of(**values):
     return np.clip(x, 0.0, 1.0)
 
 
-def decode(x) -> dict:
-    """[0, 1]^DIM (clipped) -> layout + Part 1 / Part 4 parameters. Always a legal layout."""
+def decode(x, shape=None) -> dict:
+    """[0, 1]^DIM (clipped) -> layout + Part 1 / Part 4 parameters. Always a legal layout.
+    shape: {name: value} of "shape" parameters (the wings' shapes, their supports, the wheel supports) that override
+    the catalogue's values, each clipped to its range (carhybrid/genome.py carries them; owner 2026-11-29)."""
     x = np.clip(np.asarray(x, float), 0.0, 1.0)
+    if len(x) != DIM:
+        raise ValueError(f"layout_genes.decode: {len(x)} genes, the schema has {DIM} ({', '.join(NAMES)})")
     v = {p["name"]: p["value"] for p in PARAMS}
+    for k, val in (shape or {}).items():
+        q = BY.get(k)
+        if q is None or q.get("mode") != "shape":
+            raise ValueError(f"layout_genes.decode: {k!r} is not a shape parameter")
+        v[k] = float(np.clip(float(val), q["lo"], q["hi"]))
     t = dict(zip(NAMES, x))
     for p, xi in zip(GENES, x):
         if p["name"] not in ("halo_rear", "rear"):

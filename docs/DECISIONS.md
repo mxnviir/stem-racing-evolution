@@ -51,6 +51,19 @@ Legend:
     output, and every gradient stage of the loop and of evolution. Scores, line steps, evolution's scoring and
     the BO still run on GitHub at the production mesh.
 
+- **M1 (owner-approved, 2026-11-29): frames are four different meshes.**
+  - *Found* (audit, verified on committed data): frame k shifted the mesh by k × 0.37 mm. That is about half a body
+    surface cell (0.70 mm) and one wheel cell (0.35 mm), so frames 0 and 2, and 1 and 3, were nearly the same mesh.
+    On the 10 committed cars with four frames, the even/odd contrast was 3.5 × the within-pair difference
+    (F(10, 20) = 12.5, p ≈ 1.5e-6) and carried 86 % of the frame-to-frame scatter.
+  - *Consequence:* every noise estimate from four frames counted about twice the independent information it had.
+    P1's paired steps (frames 0 and 1) were on different meshes and stand.
+  - *Fix* (`audit/run_case.frame_shift_mm`): frame k is shifted by frac(0.618 k) of a body cell (domain length /
+    mesh divisor / 32). On the production whole-car mesh: 0, 0.435, 0.166, 0.601 mm. Body phases 0 / 0.62 / 0.24 /
+    0.85, wheel phases 0 / 0.24 / 0.47 / 0.71: four different meshes for both. Frame 0 is unchanged.
+  - *Old scores:* frame 0 is comparable; frames 1–3 of earlier results are not the same meshes as the new frames 1–3.
+    Evolution's noise prior keeps 0.69 ms with 10 dof instead of 20. The next noise batch re-measures it.
+
 - **R12 (owner, 2026-11-29): the COM-to-thrust-line distance enters the race time, from the owner's measured study.**
   - *The study:* "Vertical COM Placement Results": 14 vertical distances between the COM and the thrust vector, each
     the average of 10 track times, mass held constant. The closer they are, the faster: 4.24 s at 2.5 mm, 4.91 s at
@@ -116,6 +129,7 @@ Legend:
 | V2 | CHOSEN: race model, shape grid and layout names kept under neutral names; SimScale removed | O4. The code is unchanged |
 | V3 | CHOSEN: rear wing t = 0.15 × local chord everywhere, no camber; T_C a module constant | O6. Every legal chord (15.3–25 mm) gives 2.3–3.75 mm, inside T9.5.3's 2–6 mm, so the profile is never clipped |
 | V4 | OPEN: front-wing freedoms (sweep, dihedral, taper, endplates, up to 3 elements, all NACA 0015, 0°) | The owner allows them. A front-wing engine extension is needed. Not started |
+| V8 | CHOSEN (owner, 2026-11-29): **the front wing's supports and chord are designed by the searches**, like the rear wing's struts: "so that they can come up with their own geometry, ... interact with the nose cone too, just do everything on their own". `fw_chord` and the 12 `fwsup_*` numbers became "shape" parameters (they were fixed in the vendored builder, the pylons against their own recorded reason). The genome now carries all 35 shape numbers (`genome.shape_params`): seeds draw them over their ranges (the team seed keeps the team's), mutation steps them additively within their ranges, crossover takes each from either parent, and `make_car` builds with them (`layout_genes.decode(x, shape)`). This also fixes the audit's finding that no wing or support number ever evolved (the `wing` slot was always empty) | The owner's instruction; and evolution can now move every number a gradient cannot (the 7 held wing placements, the pylons' landing on the nose) |
 | V5 | CHOSEN: the loft is free except a joint one cutter ball wide (6.35 mm) behind the halo face (2026-11-29; it was 8 mm, then 24 mm to suit the surfaces grid: reverted, X12) | O8. The referee checks the face is backed, not that the deck reaches the canister. The face check failed (88 %) because the exact joint solid was silently dropped: its last traced section lay past the capped solid. With that fixed, the team car builds legal, every check passed, the face 100 % backed. 8 mm (longer than the 6.35 mm ball) is kept as the margin |
 | V6 | CHOSEN: `Freeform.bspline` for evolved bodies (values are B-spline coefficients) | Interpolating splines gave every rule row a reach over the whole grid: 30 % of the matrix non-zero, and the coefficients zig-zagged ±60 mm in projection. With the local basis 3.5 % is non-zero. The team seed keeps interpolation (unchanged) |
 | V7 | CHOSEN: the level-set body enters through `Freeform.from_dict` / `freeform.field` dispatch on `kind` | run_car, param_body, the nose and nose_split then need no change |

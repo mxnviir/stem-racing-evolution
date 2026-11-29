@@ -202,6 +202,24 @@ def to_levelset(fn, d):
     return lsb.LevelSetBody.from_coef(LS_ORIGIN, LS_H, c, x_tip, x_rear)
 
 
+def shape_params(evo=None):
+    """The "shape" parameters (layout_params.json): the rear wing's shape and struts, the front wing's chord and
+    supports, the wheel supports. {name: (lo, hi, catalogue value)}."""
+    builder(evo)
+    import layout_genes as LG
+    return {q["name"]: (float(q["lo"]), float(q["hi"]), float(q["value"])) for q in LG.PARAMS if q.get("mode") == "shape"}
+
+
+def seed_shape(gen, rng, evo=None):
+    """A seed's shape numbers: the team seed keeps the team's values; every other seed draws each one uniformly in its
+    range, so the searches start from the whole range, not from a preset (owner 2026-11-29: the supports designed by
+    the searches like everything else)."""
+    S = shape_params(evo)
+    if gen == "team":
+        return {k: v for k, (lo, hi, v) in S.items()}
+    return {k: round(float(rng.uniform(lo, hi)), 6) for k, (lo, hi, v) in S.items()}
+
+
 def body_of(g, evo=None):
     builder(evo)
     import freeform as fr
@@ -217,7 +235,7 @@ def seed(kind, gen, rng, genes=None, evo=None, gid=None):
     fn = GENERATORS[gen](rng, d)
     body = to_surfaces(fn, d) if kind == "surfaces" else to_levelset(fn, d)
     return {"id": gid, "kind": kind, "genes": [round(float(v), 6) for v in genes], "wing": {},
-            "body": body.as_dict(), "op": f"seed:{gen}", "parents": []}
+            "shape": seed_shape(gen, rng, evo), "body": body.as_dict(), "op": f"seed:{gen}", "parents": []}
 
 
 # ------------------------------------------------------------------ variation
@@ -247,11 +265,16 @@ def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=
         c["genes"] = [round(float(v), 6) for v in x]
         _reframe(c, decode(x, evo))
         ops.append("layout")
-    if c.get("wing") and rng.random() < p_wing:
-        for k in list(c["wing"]):
-            if rng.random() < 0.3:
-                c["wing"][k] = float(c["wing"][k]) * float(1 + rng.normal(0, 0.1 * strength))
-        ops.append("wing")
+    if c.get("shape") and rng.random() < p_wing:
+        # the wings' and supports' shape numbers: each with p 0.3, an additive step of 10 % of its range (x strength),
+        # clipped to the range (a multiplicative step could never move a number that starts at 0: rw_sweep, rw_rise)
+        S = shape_params(evo)
+        for k in list(c["shape"]):
+            if k in S and rng.random() < 0.3:
+                lo, hi, _ = S[k]
+                c["shape"][k] = round(float(np.clip(float(c["shape"][k]) + rng.normal(0, 0.1 * strength * (hi - lo)),
+                                                    lo, hi)), 6)
+        ops.append("shape")
     for _ in range(int(rng.integers(1, 4)) if body_moves is None else int(body_moves)):
         op = rng.choice(["bump", "bump", "ripple", "offset"])
         _body_move(c, op, rng, strength)
@@ -323,6 +346,9 @@ def crossover(a, b, rng, evo=None):
     c = copy.deepcopy(a)
     x = np.where(rng.random(len(a["genes"])) < 0.5, a["genes"], b["genes"])
     c["genes"] = [float(v) for v in x]
+    if a.get("shape") and b.get("shape"):                   # each shape number from either parent
+        c["shape"] = {k: (a["shape"][k] if (rng.random() < 0.5 or k not in b["shape"]) else b["shape"][k])
+                      for k in a["shape"]}
     d = decode(x, evo)
     x_tip, x_rear = frame(d)
     t0 = rng.uniform(0.25, 0.75)

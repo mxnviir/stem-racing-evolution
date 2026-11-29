@@ -344,6 +344,7 @@ can be launched today; "after G3" means it needs a working production adjoint.
 | Q16 | Representation share (E6) | 50/50 for 4 generations, then by improvement (default); fixed 50/50 | inside R | after G3 |
 | Q17 | Level-set lattice spacing (G2) | 4 mm (default), 3 mm, 6 mm | inside R, if the level set wins | after G3 |
 | Q18 | Seed families (G5) | streamline, blobs, pods, CPPN, team (equal shares). `pods` is a human design idea (twin side pods): the owner decides whether it stays | which families' descendants become elites, in R | ready |
+| Q20 | Which methods move the wing and support shape numbers (35: rear wing, rear struts, front chord and pylons, wheel supports) | evolution only (built, 2026-11-29); evolution + the adjoint loop (rear wing built: 14 of 21 numbers usable; front wing and wheel supports need a `wing_grad` extension); + the BO (34 more dimensions: its GP would need a structured kernel) | inside B: improvement per score of `shape` mutations vs body moves; then the loop arms with `--wing` | evolution: ready; adjoint (rear): after G3 |
 | Q19 | The layout model inside evolution | direct race time (BO-3, BO-4 as built), decomposed drag / lift / mass (as `bo.py`, B1) | inside L, if BO-4 wins | after L |
 
 ## 9. What remains that is not a test

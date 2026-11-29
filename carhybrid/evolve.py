@@ -46,7 +46,10 @@ import genome as GN  # noqa: E402
 # One design's frame-to-frame race-time scatter (unpaired), production mesh. Pooled from two measurements:
 # seedevo's team-derived seeds, 0.78 ms on 6 dof, and gate G4 on organic seeds (org_noise, GitHub run 46190219907:
 # 5 seeds x 3-4 frames), 0.65 ms on 14 dof. The pooled value is 0.69 ms on 20 dof (DECISIONS E15).
-NOISE_PRIOR_S, NOISE_PRIOR_DOF = 0.69e-3, 20
+# 2026-11-29 (DECISIONS M1): both measurements used the old frames (k x 0.37 mm), where frames 0/2 and 1/3 were nearly the
+# same mesh, so each counted about twice the independent information it had: 20 dof -> 10. The size is kept; it is
+# re-measured on the new frames (run_case.frame_shift_mm) by the next noise batch.
+NOISE_PRIOR_S, NOISE_PRIOR_DOF = 0.69e-3, 10
 GENERATORS = ("streamline", "blobs", "pods", "cppn", "team")
 N_ELITES = 12                                       # archive size per representation (the search's own diversity)
 LATENT_DIM = 2                                      # learned descriptor dimensions (AURORA-style)

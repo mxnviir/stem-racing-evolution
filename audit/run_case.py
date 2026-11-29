@@ -1,5 +1,5 @@
 """One drag-audit case on a GitHub runner, scored exactly as seed evolution scores (seedevo/campaign_case.py):
-fresh wall-resolved snappyHexMesh, meshing frame k (domain shifted k x 0.37 mm), production scheme (linearUpwind),
+fresh wall-resolved snappyHexMesh, meshing frame k (domain shifted frac(0.618 k) of a body cell: frame_shift_mm), production scheme (linearUpwind),
 cold start, 1000 iterations, score = mean of iterations 200-1000 (four 200-iteration blocks, SE from the blocks).
 
     python audit/run_case.py <adjoint repo checkout> <case json> <out dir>
@@ -27,6 +27,25 @@ import time
 from pathlib import Path
 
 import numpy as np
+
+
+GOLDEN = 0.6180339887498949
+BODY_LEVEL = 5                 # openfoam_case RESOLUTION_REFINEMENT["resolved"]: car surfaces; rotating wheels one finer
+
+
+def frame_shift_mm(k: int, bg_div: float) -> float:
+    """Meshing frame k's shift of the domain along x (mm): frac(k x 0.618) of a body surface cell.
+    Body cells are (domain length / bg_div) / 2^5 and wheel cells half that, so the frames sit at body phases 0, 0.62,
+    0.24, 0.85 and wheel phases 0, 0.24, 0.47, 0.71 of a cell: four different meshes for both.
+    Before (owner-approved fix, 2026-11-29): k x 0.37 mm, about half a body cell (0.70 mm) and one wheel cell
+    (0.35 mm), so frames 0 and 2, and 1 and 3, were nearly the same mesh. On 10 committed cars the even/odd contrast was
+    3.5x the within-pair difference (F(10, 20) = 12.5): four frames measured two meshes twice. Frame 0 is unchanged."""
+    lx = 0.270
+    if os.environ.get("GATE_DOMAIN_JSON"):
+        d = json.loads(os.environ["GATE_DOMAIN_JSON"])
+        lx = float(d[1][0]) - float(d[0][0])
+    h_body_mm = lx * 1e3 / float(bg_div) / 2 ** BODY_LEVEL
+    return (k * GOLDEN % 1.0) * h_body_mm
 
 
 def forces(path):
@@ -145,7 +164,7 @@ def main(adj, case, out):
             raise SystemExit(f"unknown design {design}")
         else:
             folder = sp / "gate" / "original_rm"
-    env = dict(os.environ, GATE_DOMAIN_DX_MM=f"{k * 0.37:.4f}", PRODCHECK_WALL_RESOLVED="1", PRODCHECK_RES="resolved",
+    env = dict(os.environ, GATE_DOMAIN_DX_MM=f"{frame_shift_mm(k, bg):.4f}", PRODCHECK_WALL_RESOLVED="1", PRODCHECK_RES="resolved",
                PRODCHECK_RESULTS=str(out), PRODCHECK_KEEP=str(out / "state"), PRODCHECK_ITERS="1000",
                PRODCHECK_TIMEOUT=str(c.get("timeout_s", 19000)), P2_BG_DIV=f"{bg:g}", PRODCHECK_TURB=turb)
     t = time.time()

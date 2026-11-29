@@ -140,12 +140,13 @@ def main_genome(evo, genome_path, out):
     import layout_car as LC, layout_genes as LG
     g = json.loads(Path(genome_path).read_text())
     x = np.asarray(g["genes"], float)
-    d = LG.decode(x)
+    shape = g.get("shape") or None               # the wings' and supports' own numbers (genome.seed_shape; owner 2026-11-29)
+    d = LG.decode(x, shape)
     car = out / "evo"
-    over = g.get("wing") or None
-    rec = LC.build(x, car, freeform=g["body"], rwing=rear_wing_of(d, over) if over else None)
+    over = g.get("wing") or None                 # a loop arm's rear-wing numbers, over the shape numbers
+    rec = LC.build(x, car, freeform=g["body"], rwing=rear_wing_of(d, over) if over else None, shape=shape)
     rec.update(wing=over, u=None, grid=None, layout_name="genome", genome_id=g.get("id"), genome_kind=g.get("kind"))
-    if rec.get("legal"):
+    if rec.get("legal") and "cfd" not in rec:   # judge() already exports a legal car's CFD solid (audit: done twice)
         try:
             rec.update(LC.export_cfd(car, rec["decoded"]))
         except Exception as e:                       # noqa: BLE001
