@@ -232,6 +232,8 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0, wheel_desig
         hw = TENON_HALF_W_MM
         Sk = S[kk]
         Yg, Zg = np.meshgrid(ys, zs, indexing="ij")
+    # no solid within the tenon's width in its run: no tenon (min() of nothing crashed here; audit 2026-11-29)
+    if sec is not None and kk.any() and any((m & (np.abs(Yg) <= hw)).any() for m in Sk):
         top = min(float(Zg[m & (np.abs(Yg) <= hw)].max()) for m in Sk if (m & (np.abs(Yg) <= hw)).any())
         bot = max(float(Zg[m & (np.abs(Yg) <= hw)].min()) for m in Sk if (m & (np.abs(Yg) <= hw)).any())
         zc = min(zc, top - FOAM_WALL_MM)

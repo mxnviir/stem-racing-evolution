@@ -91,13 +91,29 @@ def rear_wing_of(d, over):
     return rw
 
 
+def genome_parts(d, g, over=None):
+    """(rwing, fwing) build arguments of a genome on its decoded layout d (LG.decode(x, g["shape"])): the rear wing
+    with the loop's numbers `over` on top, and both wings' support fields (support_field.py). Used by main (the
+    loop / bilevel / polish's "genome:<path>" layouts) and main_genome, so neither drops what the genome carries
+    (audit 2026-11-29: main used only its body and wing numbers)."""
+    rw = rear_wing_of(d, over) if over else None
+    fw = None
+    sfield = (g or {}).get("support_field") or {}
+    if sfield.get("rear") is not None:
+        rw = dict(rw or d["rwing"], support_field=sfield["rear"])
+    if sfield.get("front") is not None:
+        fw = {"support_field": sfield["front"]}
+    return rw, fw
+
+
 def main(evo, layout, u_s, out, grid=None, wing=None):
     evo, out = Path(evo).resolve(), Path(out).resolve()
     sys.path.insert(0, str(evo)); import repo_paths; repo_paths.add()
     import layout_car as LC, layout_genes as LG, freeform as fr, shape_space as SS
     x = genes_of(evo, layout)
-    d = LG.decode(x)
     gen = genome_of(layout)
+    shape = (gen or {}).get("shape") or None          # an evolved car's own wing and support shape numbers
+    d = LG.decode(x, shape)
     if gen is not None:                              # an evolved car: its own body is the seed, its wing the base
         d["freeform"] = gen["body"]
         if gen.get("wing"):
@@ -113,7 +129,8 @@ def main(evo, layout, u_s, out, grid=None, wing=None):
         freeform = fr.from_unit(seed, u, SS.AMP_MM, *g).as_dict()
     car = out / "evo"
     over = json.loads(wing) if wing else None
-    rec = LC.build(x, car, freeform=freeform, rwing=rear_wing_of(d, over) if over else None)
+    rw, fw = genome_parts(d, gen, over)
+    rec = LC.build(x, car, freeform=freeform, rwing=rw, shape=shape, fwing=fw)
     rec["wing"] = over
     rec["u"] = None if u_s == "zero" else json.loads(u_s)
     rec["grid"] = None if g is None else [v for v in g]
@@ -144,13 +161,7 @@ def main_genome(evo, genome_path, out):
     d = LG.decode(x, shape)
     car = out / "evo"
     over = g.get("wing") or None                 # a loop arm's rear-wing numbers, over the shape numbers
-    rw = rear_wing_of(d, over) if over else None
-    fw = None
-    sfield = g.get("support_field") or {}        # the wings' supports as fields (car/parts/support_field.py)
-    if sfield.get("rear") is not None:
-        rw = dict(rw or d["rwing"], support_field=sfield["rear"])
-    if sfield.get("front") is not None:
-        fw = {"support_field": sfield["front"]}
+    rw, fw = genome_parts(d, g, over)            # and the wings' supports as fields (car/parts/support_field.py)
     rec = LC.build(x, car, freeform=g["body"], rwing=rw, shape=shape, fwing=fw)
     rec.update(wing=over, u=None, grid=None, layout_name="genome", genome_id=g.get("id"), genome_kind=g.get("kind"))
     if rec.get("legal") and "cfd" not in rec:   # judge() already exports a legal car's CFD solid (audit: done twice)

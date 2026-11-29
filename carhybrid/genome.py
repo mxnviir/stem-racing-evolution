@@ -191,6 +191,7 @@ def to_surfaces(fn, d, dz=0.25):
     X2, Y2, Z2 = np.meshgrid(xs, yy, zs, indexing="ij")
     ins2 = fn(X2, Y2, Z2) < 0
     side = np.where(ins2.any(1), np.where(ins2, Y2, -1e9).max(1), 0.0)
+    top, bot, side = (fr.coef_of(v) for v in (top, bot, side))       # samples -> coefficients (they interpolate)
     return fr.Freeform(nu=nu, nv=nv, nw=nw, top=tuple(top.ravel()), bottom=tuple(bot.ravel()), side=tuple(side.ravel()),
                        x_tip_mm=x_tip, x_rear_mm=x_rear, bspline=True)
 
@@ -583,9 +584,9 @@ def rule_csg(g, evo=None, masks=None):
     else:
         import levelset_body as lsb
         L = lsb.LevelSetBody.from_dict(g["body"])
-        n = L.shape
-        X, Y, Z = np.meshgrid(*[L.origin[a] + L.h * np.arange(n[a]) for a in range(3)], indexing="ij")
-        g["body"] = L.with_coef(fn(X, Y, Z, base=L.c())).as_dict()
+        # the CSG on the field's VALUES at the nodes, then coefficients through them (it ran on the coefficients
+        # themselves: up to 8.2 mm off on the team seed, audit 2026-11-29)
+        g["body"] = L.with_coef(lsb.fit_coef(fn, L.origin, L.h, L.shape)).as_dict()
     return g, {"mode": "csg", "solid_cells": int(solid.sum()), "air_cells": int(clip.sum())}
 
 
@@ -612,7 +613,8 @@ def fitback(g, car_dir):
     b = g["body"]
     if g["kind"] == "surfaces":
         ff = fr.fit(meshes, b["x_tip_mm"], b["x_rear_mm"], b["nu"], b["nv"], b["nw"])
-        g["body"] = dict(ff.as_dict(), bspline=True)
+        T, B, S = (fr.coef_of(v) for v in ff.grids())               # fit's values -> coefficients through them
+        g["body"] = dict(ff.as_dict(), top=list(T.ravel()), bottom=list(B.ravel()), side=list(S.ravel()), bspline=True)
     else:
         import levelset_body as lsb
         L = lsb.LevelSetBody.from_dict(b)

@@ -76,6 +76,14 @@ class Freeform:
         return cls(**{k: (tuple(v) if isinstance(v, list) else v) for k, v in d.items() if k != "kind"})
 
 
+def coef_of(values):
+    """B-spline coefficients (Freeform.bspline) whose surface passes through these control-point VALUES (sampled
+    heights / half-widths). Storing the samples themselves as coefficients smoothed every round trip by the
+    (1/6, 4/6, 1/6) kernel per axis: up to 3.9 mm on the team seed, compounding through fitback (audit 2026-11-29)."""
+    from scipy import ndimage
+    return ndimage.spline_filter(np.asarray(values, float), order=3, mode="nearest")
+
+
 def _interp(grid, a, b, prefilter=True):
     """Cubic spline of a control grid at fractional coordinates a, b in [0, 1] (arrays): interpolating the values
     (prefilter, the default) or with the values as B-spline coefficients (prefilter=False: Freeform.bspline)."""

@@ -74,8 +74,11 @@ class LevelSetBody:
         f = ndimage.map_coordinates(self.c(), q, order=3, mode="nearest", prefilter=False)
         # outside the lattice: air (the box's own distance, so the field stays continuous at its faces)
         out = np.full(f.shape, -np.inf)                     # (a 0 start clamped phi >= 0 everywhere: an empty body)
-        for a, n in zip(q, self.shape):
-            out = np.maximum(out, np.maximum(1.0 - a, a - (n - 2.0)) * self.h)
+        for ax, (a, n) in enumerate(zip(q, self.shape)):
+            # y is |y| (the car is mirrored): its low face is the centre plane, never "outside" -- a wall there held
+            # phi >= -|y|, air on the centre plane of every level-set car (audit 2026-11-29)
+            lo_wall = -np.inf if ax == 1 else (1.0 - a)
+            out = np.maximum(out, np.maximum(lo_wall, a - (n - 2.0)) * self.h)
         f = np.maximum(f, out)
         x_tip = self.x_tip_mm if x_tip is None else x_tip
         x_rear = self.x_rear_mm if x_rear is None else x_rear

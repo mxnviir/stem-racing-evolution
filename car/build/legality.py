@@ -191,6 +191,9 @@ def nose_joint_checks(assembly: dict, body_mm, nose_mm, fwing_mm) -> dict:
     A = inside.sum() * h * h
     zc = float(z.mean())
     Iy, Iz = float(((z - zc) ** 2).sum() * h * h), float((y ** 2).sum() * h * h)
+    if Iy <= 0.0 or Iz <= 0.0:                            # one cell, or one row of cells: no bending stiffness
+        r["nose_joint_bond_stress"] = _entry(-1.0, f"no usable glued face ({inside.sum()} cell(s), {face.area:.3f} mm2)")
+        return r
     cz, cy = float(np.abs(z - zc).max()), float(np.abs(y).max())
     wc = fwing_mm.center_mass if fwing_mm.is_volume else fwing_mm.bounds.mean(axis=0)
     F = np.array(NOSE_JOINT_LOAD_N) * NOSE_JOINT_HALVES * np.array([1.0, 1.0, -1.0])
