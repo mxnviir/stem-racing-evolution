@@ -104,3 +104,30 @@ recorded as decided by the owner. On AWS memory is not the limit; the 2.1 M-cell
 linearUpwind base (`pc_r200`) and the upwind base (`upwind_pc_r200`), each on meshing frames 0 and 1. The read-out is
 convergence per job: how often each base converges, not one draw. Owner's rule unchanged: linearUpwind if it
 converges reliably, else upwind.
+
+### Amendment 3 result (run 46196963556): no job converged
+
+| Job | Steady drag | Drag adjoint |
+|---|---|---|
+| `pc_r200` k0 (linearUpwind) | 231.2 mN | stalled: 2.7e-2 after 3000 iterations |
+| `pc_r200` k1 (linearUpwind) | — | runner lost (memory) |
+| `upwind_pc_r200` k0 | 270.3 mN | slow: 6.3e-3 after 3000 iterations |
+| `upwind_pc_r200` k1 | 272.7 mN | breakdown at iteration 200 |
+
+**All coarse probes so far (drag adjoint; the target is about 3e-8, a relative tolerance of 1e-6):**
+
+| Base | Preconditioner, restart | Jobs | Outcome |
+|---|---|---|---|
+| linearUpwind | weak, 200 | 1 | stalled at 2.1e-2 |
+| linearUpwind | strong, 400 or 200 | 4 | 1 stalled at 2.7e-2, 1 breakdown, 2 runners lost |
+| upwind | weak, 200 | 1 | still falling steadily at 2000 iterations: 3e-2 → 1.0e-5 |
+| upwind | strong, 400 | 2 | 1 converged in 157 iterations, 1 breakdown |
+| upwind | strong, 200 | 2 | 1 slow (6.3e-3 at 3000), 1 breakdown |
+
+**What this shows on the coarse mesh:**
+- The strong preconditioner either converges fast or breaks down, depending on the mesh draw: 1 of 4 converged.
+- linearUpwind never got below 2e-2.
+- The weak preconditioner on the upwind base is the only steady descender, about 3× per 500 iterations. At that
+  rate it would reach tolerance in about 4500–5000 iterations.
+
+The next step goes to the owner.
