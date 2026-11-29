@@ -258,6 +258,42 @@ make the search itself able to find, keep and re-judge such combinations:
 | C3 | CHOSEN: per cloud, the machine may only use its bucket and end itself; no inbound network | The same least-privilege shape as the AWS setup that was reviewed |
 | C4 | OPEN: which cloud | Price, spot availability of ≥ 450 GB machines and the owner's accounts decide; the gates G1–G2 (`aws_smoke`, `aws_scaling`, `f0`) run unchanged on any of them |
 
+## 6d. Second external audit (2026-11-29): verified claim by claim
+
+Each claim was checked against the code (BO, loop and evolution claims by a separate read-only pass, with probes).
+- **Fixed:**
+  - level-set phi walled the centre plane: air at y = 0 on every level-set car;
+  - surfaces seeds and fitback stored samples as B-spline coefficients: smoothing compounded through fitback;
+  - rule_csg ran its level-set CSG on the coefficients;
+  - make_car's `genome:` layouts dropped the shape numbers and support fields;
+  - nose tenon and 1-cell glued-face crashes;
+  - support_field's diagnostics kept on a function attribute;
+  - BO: unbounded GP fit; the feasibility model counted job failures and ignored the believer; the shared polish step;
+    the noise print;
+  - evolve's BO children: noisy incumbent, no believer, unfiltered candidates, duplicate PCA row;
+  - designs registered past the batch cap left pending forever;
+  - the adjoint parent's radius moved twice per generation;
+  - stale shape cache after fitback;
+  - evolve accepted gradients that missed F1-F3;
+  - the loop counted a line stage's correlated scatter three times;
+  - F3 failed on a lift-only GMRES miss (the lift is now dropped instead, ~1 % of the gradient);
+  - stored race times predated R12 (bo.py re-times from each record).
+- **Not changed, with the reason:**
+  - E5, add sqrt(2) to the child-parent SE: the paired scatter (0.46 ms) is below the unpaired prior used (0.69 ms),
+    so the SE is already conservative.
+  - BO multi-start towards short length scales: it reaches a lower NLP that interpolates the noise (test_bo_model:
+    noise 1.3 against the true 4 mN; correlation 0.23 against 0.47). The prior-centred starts stay; bounds added.
+  - E4, body drift across generations: each child is relative to its parent; drift is evolution.
+  - L3, a new adjoint after a too-big line: documented design (a new frame's gradient), costly; open for the bake-off.
+  - E3, crossover alignment: surfaces blend in the normalised nose-to-tail frame, the level set in the fixed world
+    lattice; the layout genes mix independently. Open.
+  - E8, slow archive fill (2 re-frames per generation): open.
+  - Seed shape draws uniform over their ranges: the owner's choice (V8). Illegal seeds cost a build, never a CFD run.
+- **Owner decision pending:**
+  - R12's COM factor. It is about 15 ms per mm of COM height (verified), larger than most drag changes.
+  - Neither the gradients (grad.py, genome_grad.py, wing_grad.py) nor the BO model see it. With lead aboard,
+    dT/dm = 0 also drops the COM shift of swapping foam for lead.
+
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
 
 - ~~The halo joint~~: fixed (V5).
