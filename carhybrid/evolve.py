@@ -36,7 +36,10 @@ EVO = HERE / "evolve"
 sys.path.insert(0, str(HERE))
 import genome as GN  # noqa: E402
 
-NOISE_PRIOR_S, NOISE_PRIOR_DOF = 0.78e-3, 6
+# One design's frame-to-frame race-time scatter (unpaired), production mesh. Pooled from two measurements:
+# seedevo's team-derived seeds, 0.78 ms on 6 dof, and gate G4 on organic seeds (org_noise, GitHub run 46190219907:
+# 5 seeds x 3-4 frames), 0.65 ms on 14 dof. The pooled value is 0.69 ms on 20 dof (DECISIONS E15).
+NOISE_PRIOR_S, NOISE_PRIOR_DOF = 0.69e-3, 20
 MASS_BINS = (44.0, 46.0, 48.2, 50.0, 52.5)          # g, the car without lead or cartridge (48.2: the lead floor)
 AREA_BINS = (1400.0, 1700.0, 2000.0, 2300.0)        # mm^2, whole-car frontal area
 CHANNEL_BINS = (1.5, 4.0)                           # mm, underbody channel depth (structural niches: DECISIONS X4)

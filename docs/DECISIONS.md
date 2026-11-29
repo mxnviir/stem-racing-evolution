@@ -116,6 +116,22 @@ Legend:
 | E8 | CHOSEN: adjoint children at a = 0.5 and 1 × the elite's radius; radius ×1.5 when a child wins, ×0.75 when it loses | Softer than the loop's ×2 / ×0.5: one paired comparison per generation, not a bracketing line |
 | E9 | OPEN: per generation, per representation: 5 children, 2 adjoint children, 2 extra frames, 1 gradient | A first guess at the exploration / exploitation / confirmation split; architecture D changes it. Tuned in the bake-off |
 
+- **E15: the evolution's noise prior is pooled with gate G4 (2026-11-29).**
+  - *What G4 measured:* org_noise, GitHub run 46190219907, production mesh (2.1 M cells), frames 0–3.
+    - 5 of 6 organic seeds built legal and scored. OS0 failed on all frames: its rear wing found no landing on
+      the LP-projected body. With rule CSG, now the default, it no longer fails that way (§7).
+    - 19 of 20 scored cases converged (OL2 frame 0 did not).
+    - Pooled frame scatter: 0.65 ms on 14 dof.
+  - *Decision:* `evolve.NOISE_PRIOR_S` becomes 0.69 ms on 20 dof, pooling G4 with seedevo's 0.78 ms on 6 dof.
+    - *Why pool:* they measure the same quantity (one design's unpaired frame scatter), on two kinds of shapes.
+    - The loop's prior (0.46 ms) is left alone: it is a different quantity, the scatter of paired differences
+      between nearby designs.
+  - *Open: the scatter may depend on the shape.* Drag standard deviation per seed, in mN: OL0 3.01, OL1 1.33,
+    OL2 0.19 (3 frames), OS1 1.17, OS2 1.48. Each seed has only 2–3 dof, so this is not established (OL0 against OL1
+    is about p 0.1). If it holds, a single pooled σ makes noisy shapes look surer than they are. The remedy would
+    be a per-design σ, shrunk toward the pool. The evidence will come from the designs evolution scores on
+    several frames.
+
 ## 6b. Interactions: a choice judged in the wrong context (owner, 2026-11-28: the "catamaran" concern)
 
 **The problem.** A search that values one part of the car while another part is frozen learns a value that is only
@@ -252,7 +268,11 @@ make the search itself able to find, keep and re-judge such combinations:
     "OpenFOAM stage failed (exit -8)", so the case stopped on its first try. Both wordings now match, with up to 4 tries.
   - Level-set streamline genome: illegal on the runner (`T4.4.4_halo_fits_pocket`), with the 8 mm joint and no CSG.
     Locally, the same seed built legal before the joint change. To be rebuilt with the current default.
-  - L01 with its wing: still running at the time of writing.
+  - L01 with its wing: lost about 2 h 40 min into DAFoam. The job failed with its step still "in progress", left no
+    artifact, and its logs are gone (404). The runner itself died, as plumb1's did. With 8 GB of container swap,
+    an adjoint that outgrows the machine swaps to disk until the runner's agent stops answering. Hosted runners now
+    give the container 12 GB and no swap, so such an adjoint is killed inside its container and the job still
+    reports. Relaunched as `plumb3` with the current code.
 - **org_noise (GitHub run 46190219907, same commit):** OS0 failed its build on all 4 frames (`rw_supported`,
   `attached_rwing`: the rear wing found no landing on the LP-projected body). It is the same failure as the first
   surfaces seed, so the wing landing is now a repeated failure, not a one-off. OL2 frame 0 scored; the other 19
