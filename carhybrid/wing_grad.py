@@ -133,6 +133,20 @@ class Built:
             self._union = float(abs(mf.Manifold.batch_boolean(Ms, mf.OpType.Add).volume()))
         return self._union
 
+    def union_moment_mm4(self, zc):
+        """The integral of (z - zc) over the union's volume (mm^4): the exact test's second reference. Unlike the
+        volume, it does not cancel for a move that is mostly a translation (rw_lift moves the strut: +238 and -224 mm^3
+        for a net 14, so the volume test asks for a small difference of two large terms)."""
+        import manifold3d as mf
+        Ms = [mf.Manifold(mf.Mesh(vert_properties=np.asarray(q.vertices, np.float32),
+                                  tri_verts=np.asarray(q.faces, np.uint32))) for q in self.parts]
+        m = mf.Manifold.batch_boolean(Ms, mf.OpType.Add).to_mesh()
+        V = np.asarray(m.vert_properties, float)[:, :3]
+        T = V[np.asarray(m.tri_verts, int)]
+        vol = np.einsum("ij,ij->i", T[:, 0], np.cross(T[:, 1], T[:, 2])) / 6.0      # signed tets from the origin
+        zbar = T[:, :, 2].sum(1) / 4.0                                              # tet centroid z (apex at 0)
+        return float(np.sum(vol * (zbar - zc)))
+
     def sd(self, P, own=None):
         """Signed distance (positive inside). own=None: to the union (max over the parts). own = each point's part
         index: to that part alone, so a point moves with its own part. The union's max made strut-side points just
@@ -182,7 +196,7 @@ class Built:
 
 
 def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, one_sided=False, quiet=False,
-         want_union=False):
+         want_union=False, union_zc=None):
     t_start = time.time()
     import grad as G
     fr, SL, SS = G.evo_import(evo)
@@ -333,6 +347,8 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
         row.update(dD_ds_N=dD[-1], dL_ds_N=dL[-1], dm_ds_g=dm[-1])
         if want_union:                                       # the exact test's reference (tests/wing_grad_exact.py)
             row["dvol_union_mm3"] = 2.0 * (bp.union_volume_mm3 - bm.union_volume_mm3) / hs
+            if union_zc is not None:
+                row["dmom_union_mm4"] = 2.0 * (bp.union_moment_mm4(union_zc) - bm.union_moment_mm4(union_zc)) / hs
         rows.append(row)
         if not quiet:
             print(json.dumps({k: (round(v, 6) if isinstance(v, float) else v) for k, v in row.items()}), flush=True)

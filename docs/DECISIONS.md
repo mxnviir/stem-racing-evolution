@@ -245,7 +245,13 @@ make the search itself able to find, keep and re-judge such combinations:
     - First rerun: rw_chord passes (0.928; its clipped side found) and the control too (1.006). But rw_lift read
       −0.50 and rwsup_out turned non-smooth. Near the wing's thin trailing edge, the normal line also meets the
       opposite face a fraction of a mm away. A hit now counts only on a face within 60° of the point's own normal.
-      Rerunning.
+    - Second rerun: rw_half_span passes (0.90), the control too (1.03); rw_lift reads 0.23 on a linear map (0.15).
+    - *The volume test was ill-conditioned for such numbers.* The builds are deterministic (the same design twice:
+      identical meshes). The exact geometric difference of the base and raised wing shows the strut translating:
+      +238 and −224 mm³, a net of 14 (6 % of the motion). The test asked the chain to reproduce a small difference of
+      two large terms: a 1 % error in the motion becomes 16 % of the net. A drag gradient does not cancel this way.
+      The exact test now has a second reference with no such cancellation: the union's z-moment, ∫(z − z_c) dV,
+      whose chain is ∮ (z − z_c) V_n dA by the divergence theorem. A number passes if both match.
 - **Local builds were missing pymeshlab (found 2026-11-28).** The support engine uses it in some variants and
   swallowed the ImportError. Without it, every such variant "could not be built", and cars read illegal for no
   geometric reason. Example: the surfaces tunnel's "no variant of the front support".

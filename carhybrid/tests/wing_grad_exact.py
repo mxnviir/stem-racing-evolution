@@ -5,8 +5,9 @@ directly. Tests the point selection, the normals, the signed distance's sign and
     python carhybrid/tests/wing_grad_exact.py <evolution checkout> <car folder (make_car.py's out, W8-patched builder)>
                                              [--names rw_chord,rw_rise,...] [--n 20000] [--out result.json]
 
-Mark: for each number without a branch change, |predicted - rebuilt| <= 10 % of |rebuilt| or <= 2 % of the largest
-|rebuilt| over the numbers, and the same sign (as test_link's marks).
+Two references, both exact for the union of the rebuilt parts (divergence theorem): the volume ('drag' = n dA) and
+the z-moment ('lift' = (z - zc) n dA). Mark, for each held-free number and each reference: |predicted - rebuilt| <=
+10 % of |rebuilt| or <= 2 % of the largest |rebuilt| over the numbers, and the same sign (as test_link's marks).
 """
 from __future__ import annotations
 
@@ -46,38 +47,44 @@ def main():
         o = O != j
         inside[o] |= WG.signed(q, P[o]) > -0.05
     P, N, A = P[~inside], N[~inside], A[~inside]
+    zc = float(np.average(P[:, 2], weights=A))
     with tempfile.TemporaryDirectory() as td:
         npz = Path(td) / "sens.npz"
-        np.savez(npz, Xs=P * 1e-3, dD_dXs=N * A[:, None], D_N=0.18)          # 'drag' = volume (mm^3 per mm)
+        # 'drag' = the volume (n dA); 'lift' = the z-moment ((z - zc) n dA): by the divergence theorem their chains
+        # must give d/ds of the union's volume and of its integral of (z - zc). The moment is the check that does not
+        # cancel for a move that is mostly a translation (rw_lift: +238 and -224 mm^3 for a net 14, 2026-11-29)
+        np.savez(npz, Xs=P * 1e-3, dD_dXs=N * A[:, None], dL_dXs=N * (A * (P[:, 2] - zc))[:, None], D_N=0.18, L_N=0.0)
         names = opt("--names").split(",") if opt("--names") else None
-        out = WG.main(evo, car, str(npz), str(Path(td) / "g.json"), names=names, quiet=True, want_union=True)
-    rho = None
-    rows, big = [], 0.0
+        out = WG.main(evo, car, str(npz), str(Path(td) / "g.json"), names=names, quiet=True, want_union=True,
+                      union_zc=zc)
     import component_contract as cc, assembly as AS
     rho = cc.DENSITY_G_CM3[AS.PART_MATERIAL] * 1e-3
-    union = {r["name"]: r.get("dvol_union_mm3") for r in out["rows"]}
+    ref = {r["name"]: (r.get("dvol_union_mm3"), r.get("dmom_union_mm4")) for r in out["rows"]}
     nonsm = {r["name"]: (r.get("nonsmooth"), r.get("held")) for r in out["rows"]}
-    for nm, dD, dm in zip(out["names"], out["dD_ds_N"], out["dm_ds_g"]):
+    rows = []
+    for nm, dD, dL, dm in zip(out["names"], out["dD_ds_N"], out["dL_ds_N"], out["dm_ds_g"]):
         if dD is None:
             rows.append({"name": nm, "held": nonsm[nm][1] or "branch change", "nonsmooth": nonsm[nm][0]}); continue
-        pred = dD / 2.0 * 1e3 * 2.0                          # whole-car 'N' -> mm^3 per unit: 2 x sum A V x 1e-3
-        # the reference is the UNION's volume: the chain integrates over the union's surface (the strut roots inside
-        # the wing are not on it). The parts' summed volume (dm / rho, the builder's mass model) differs by the
-        # strut-wing overlap: rw_rise, a pure translation of the wing, changed the overlap and read 87 against 0.
-        meas = union[nm]
-        rows.append({"name": nm, "predicted_mm3": pred, "rebuilt_mm3": meas, "parts_summed_mm3": dm / rho,
-                     "nonsmooth": nonsm[nm][0]})
-        big = max(big, abs(meas))
+        # whole-car 'N' -> per unit s: 2 x sum A V x 1e-3, so x 1e3 gives 2 x the integral (both halves, as the union's)
+        rows.append({"name": nm, "vol_pred": dD * 1e3, "vol_ref": ref[nm][0], "mom_pred": dL * 1e3, "mom_ref": ref[nm][1],
+                     "parts_summed_mm3": dm / rho, "nonsmooth": nonsm[nm][0]})
+    bigV = max([abs(r["vol_ref"]) for r in rows if "vol_ref" in r] or [1.0])
+    bigM = max([abs(r["mom_ref"]) for r in rows if "mom_ref" in r] or [1.0])
+
+    def mark(p_, m_, big):
+        return bool((np.sign(p_) == np.sign(m_) or abs(m_) < 0.02 * big)
+                    and (abs(p_ - m_) <= 0.1 * abs(m_) or abs(p_ - m_) <= 0.02 * big))
     ok_all = True
     for r in rows:
-        if "predicted_mm3" not in r:
+        if "vol_pred" not in r:
             print(f"{r['name']:20s} held: {r['held']}"); continue
-        p_, m_ = r["predicted_mm3"], r["rebuilt_mm3"]
-        ok = (np.sign(p_) == np.sign(m_) or abs(m_) < 0.02 * big) and (abs(p_ - m_) <= 0.1 * abs(m_) or abs(p_ - m_) <= 0.02 * big)
-        r["pass"] = bool(ok); ok_all &= ok
-        print(f"{r['name']:20s} predicted {p_:10.2f} rebuilt {m_:10.2f} mm3/unit ratio "
-              f"{(p_ / m_ if m_ else float('nan')):6.3f} nonsmooth {r['nonsmooth'] if r['nonsmooth'] is not None else float('nan'):5.2f} "
-              f"{'ok' if ok else 'FAIL'}")
+        okV, okM = mark(r["vol_pred"], r["vol_ref"], bigV), mark(r["mom_pred"], r["mom_ref"], bigM)
+        r["pass"] = okV and okM; ok_all &= r["pass"]
+        rat = lambda a_, b_: a_ / b_ if b_ else float("nan")
+        print(f"{r['name']:20s} volume {r['vol_pred']:9.1f} / {r['vol_ref']:9.1f} ({rat(r['vol_pred'], r['vol_ref']):6.3f}) "
+              f"{'ok' if okV else 'FAIL'} | z-moment {r['mom_pred']:10.1f} / {r['mom_ref']:10.1f} "
+              f"({rat(r['mom_pred'], r['mom_ref']):6.3f}) {'ok' if okM else 'FAIL'} | nonsmooth "
+              f"{r['nonsmooth'] if r['nonsmooth'] is not None else float('nan'):4.2f}")
     print("PASS" if ok_all else "FAIL")
     if opt("--out"):
         Path(opt("--out")).write_text(json.dumps({"rows": rows, "PASS": bool(ok_all), "wing_grad_rows": out["rows"]},
