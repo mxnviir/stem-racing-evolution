@@ -6,9 +6,11 @@ Instead:
   - D20 and L20 (whole-car drag and lift, N) each get a GP with a noise term (the frame-to-frame scatter);
   - the car's own mass without lead, car_g, gets a near-noise-free GP (it is exact: the build's bookkeeping);
   - build success (legal, built, scored) gets a GP classifier-by-regression (probability of a usable car);
-  - T = T_ref + aD (D - D_ref) + aL (L - L_ref) + am (m_race - m_ref) + r(x): the race model's partials at a reference
-    car, the EXACT mass kink m_race = max(car_g, FLOOR_G) + CART_G, and r(x) a GP on the race model's own residual at
-    the timed cars (the layout's effect on the race model beyond D, L, m: deterministic, small).
+  - the COM's height, com_z, gets a near-noise-free GP too (exact bookkeeping; owner 2026-11-29: the COM-to-thrust
+    factor, ~15 ms per mm, wired in - before, it fell into r(x), which is meant to be small);
+  - T = T_ref + aD (D - D_ref) + aL (L - L_ref) + am (m_race - m_ref) + az (com_z - z_ref) + r(x): the race model's
+    partials at a reference car, the EXACT mass kink m_race = max(car_g, FLOOR_G) + CART_G, and r(x) a GP on the race
+    model's own residual at the timed cars (the layout's effect on the race model beyond D, L, m, com_z).
 Each GP: Matern 5/2 with one length scale per number, hyper-parameters by MAP under a log-normal length-scale prior
 (Hvarfner et al. 2024: mean sqrt(2) + log(d) / 2, sd sqrt(3)) - not a free 14-parameter MLE on 16-24 points.
 Acquisition: Monte-Carlo expected improvement over the LATENT (noise-free) predictions (common random numbers), with
@@ -122,7 +124,12 @@ class Model:
         self.gM = MapGP(fixed_noise=1e-4).fit(np.array([r["genes"] for r in mrows], float),
                                              [r["car_g"] for r in mrows], seed=seed + 2) if len(mrows) >= 4 else None
         self.lead_cap = float(np.median([r["lead_cap_g"] for r in mrows if r.get("lead_cap_g") is not None] or [15.8]))
-        res = [self.lin(r["D20_N"], r["L20_N"], self.m_race(r["car_g"])) for r in ok if r.get("car_g") is not None]
+        zrows = [r for r in rows if r.get("com_z_mm") is not None and r.get("genes") is not None]
+        self.gZ = MapGP(fixed_noise=1e-4).fit(np.array([r["genes"] for r in zrows], float),
+                                             [r["com_z_mm"] for r in zrows], seed=seed + 5) \
+            if len(zrows) >= 4 and "az" in partials else None
+        res = [self.lin(r["D20_N"], r["L20_N"], self.m_race(r["car_g"]), r.get("com_z_mm"))
+               for r in ok if r.get("car_g") is not None]
         rr = [r for r in ok if r.get("car_g") is not None]
         self.gR = MapGP(noise_prior=(np.log(1e-3), 1.0)).fit(np.array([r["genes"] for r in rr], float),
                                                              [r["T"] - l for r, l in zip(rr, res)], seed=seed + 3) \
@@ -138,15 +145,19 @@ class Model:
     def m_race(self, car_g):
         return np.maximum(car_g, FLOOR_G) + CART_G
 
-    def lin(self, D, L, m):
+    def lin(self, D, L, m, z=None):
         p = self.p
-        return p["T_ref"] + p["aD"] * (D - p["D_ref"]) + p["aL"] * (L - p["L_ref"]) + p["am"] * (m - p["m_ref"])
+        t = p["T_ref"] + p["aD"] * (D - p["D_ref"]) + p["aL"] * (L - p["L_ref"]) + p["am"] * (m - p["m_ref"])
+        if z is not None and "az" in p:                      # the COM's height (com_thrust_offset, R12)
+            t = t + p["az"] * (z - p["z_ref"])
+        return t
 
     def predict_parts(self, C):
         C = np.asarray(C, float)
         out = {"D": self.gD.predict(C), "L": self.gL.predict(C)}
         out["M"] = self.gM.predict(C) if self.gM else (np.full(len(C), FLOOR_G), np.zeros(len(C)))
         out["R"] = self.gR.predict(C) if self.gR else (np.zeros(len(C)), np.zeros(len(C)))
+        out["Z"] = self.gZ.predict(C) if self.gZ else None
         if self.gF:
             fm, fs = self.gF.predict(C)
             out["pF"] = np.clip(fm, 0.02, 1.0)                # P(usable car): regression on 0/1, clipped
@@ -161,13 +172,14 @@ class Model:
         L = P["L"][0][:, None] + P["L"][1][:, None] * Z[1]
         cg = P["M"][0][:, None] + P["M"][1][:, None] * Z[2]
         R = P["R"][0][:, None] + P["R"][1][:, None] * Z[3]
-        T = self.lin(D, L, self.m_race(cg)) + R
+        zc = None if P["Z"] is None else P["Z"][0][:, None] + P["Z"][1][:, None] * (Z[4] if len(Z) > 4 else 0.0)
+        T = self.lin(D, L, self.m_race(cg), zc) + R
         lead_ok = (cg >= FLOOR_G - self.lead_cap).mean(1)    # T1.22: the lead must fit its container
         return T, P["pF"] * lead_ok, P
 
     def mean_T(self, C):
         P = self.predict_parts(C)
-        return self.lin(P["D"][0], P["L"][0], self.m_race(P["M"][0])) + P["R"][0]
+        return self.lin(P["D"][0], P["L"][0], self.m_race(P["M"][0]), None if P["Z"] is None else P["Z"][0]) + P["R"][0]
 
     def best(self):
         """The lowest posterior-mean race time among the cars already timed (noisy EI's plug-in)."""
@@ -180,7 +192,7 @@ class Model:
     def believe(self, x):
         """Kriging believer: add x at its latent means (hyper-parameters kept)."""
         x = np.asarray(x, float)[None]
-        for g in (self.gD, self.gL, self.gM, self.gR, self.gF):
+        for g in (self.gD, self.gL, self.gM, self.gR, self.gF, self.gZ):
             if g is not None:
                 g.condition(np.vstack([g.X, x]), np.r_[g.y, g.predict(x)[0]])
 
@@ -196,7 +208,7 @@ def snap(X, names, switches):
 def propose(model, base_candidates, names, switches, n, seed=0, S=256):
     """n picks: EI over the candidates, local hill-climb from the best 8, kriging believer between picks."""
     rng = np.random.default_rng(seed)
-    Z = rng.standard_normal((4, S))
+    Z = rng.standard_normal((5, S))                           # D, L, mass, residual, COM height
     d = len(names)
     sw = [names.index(s) for s in switches if s in names]
     picks, info = [], []

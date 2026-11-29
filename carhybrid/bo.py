@@ -157,9 +157,12 @@ def race_partials(evo, mrows):
         raise RuntimeError("no rec.json of a timed car under carhybrid/results: the race model's partials need one")
     RT = G.race_fn(SL, rec)
     D, L, h = r["D20_N"], r["L20_N"], 1e-3
+    import com_grad as CG                                     # the COM's height (R12; owner 2026-11-29: wired in)
+    _t, _m, dTz = CG.partials(SL, rec, D, L)
     return {"ref": r["id"], "T_ref": RT(D, L), "D_ref": D, "L_ref": L, "m_ref": rec["mass"]["race_mass_g"],
             "aD": (RT(D + h, L) - RT(D - h, L)) / (2 * h), "aL": (RT(D, L + h) - RT(D, L - h)) / (2 * h),
-            "am": (RT(D, L, 0.05) - RT(D, L, -0.05)) / 0.1}
+            "am": (RT(D, L, 0.05) - RT(D, L, -0.05)) / 0.1,
+            "az": dTz, "z_ref": float(rec["mass"]["com_z_mm"])}
 
 
 def base_candidates(LG, rng, per=3):

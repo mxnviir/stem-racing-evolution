@@ -40,3 +40,26 @@ def test_model_and_picks():
     assert Tp.min() - Tt.min() < 1e-3
     pk = np.array(picks)
     assert min(np.linalg.norm(pk[i] - pk[j]) for i in range(3) for j in range(i)) >= BM.MIN_SEP - 1e-9
+
+
+def test_com_height_enters_the_model():
+    """The COM-to-thrust factor (R12, wired in 2026-11-29): T depends on com_z at ~15 ms per mm, here through a layout
+    number the drag, lift and mass do not see. With com_z in the rows the model ranks cars as the truth does; without
+    it the effect would fall into the small residual GP."""
+    rng = np.random.default_rng(1)
+    d = 12
+    Pz = dict(P, az=-0.0149, z_ref=23.5)
+    zc = lambda x: 20.0 + 6.0 * x[:, 6]                       # noqa: E731  COM height set by a seventh number
+
+    def Tz(x):
+        D, L, car = truth(x)
+        return T_of(D, L, car) + Pz["az"] * (zc(x) - Pz["z_ref"])
+    X = rng.random((24, d))
+    D, L, car = truth(X)
+    rows = [{"genes": x.tolist(), "T": float(t), "D20_N": float(a), "L20_N": float(b), "car_g": float(c),
+             "com_z_mm": float(z), "lead_cap_g": 15.8, "legal": True}
+            for x, t, a, b, c, z in zip(X, Tz(X), D, L, car, zc(X))]
+    M = BM.Model(rows, Pz)
+    C = rng.random((3000, d))
+    assert M.gZ is not None
+    assert np.corrcoef(M.mean_T(C), Tz(C))[0, 1] > 0.98

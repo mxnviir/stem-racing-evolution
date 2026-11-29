@@ -119,6 +119,7 @@ class Built:
         for m in [res["wing"]] + list(res["struts"]):
             q = m.copy(); q.apply_scale(1e3); self.parts.append(q)
         self.volume_mm3 = float(sum(abs(p.volume) for p in self.parts))   # the builder's mass model: parts summed
+        self.zmom_mm4 = float(sum(abs(p.volume) * p.center_mass[2] for p in self.parts))   # its first moment in z
         self.topo = topology(self.info)
         self._union = None
 
@@ -260,7 +261,7 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
         expo[o] &= signed(q, Sc[o]) < -0.05
     Vcols = {}
 
-    rows, dD, dL, dm, branch, clipped = [], [], [], [], [], {}
+    rows, dD, dL, dm, dmz, branch, clipped = [], [], [], [], [], [], {}
     for name in names:
         lo, hi = R[name]
         half = 0.5 * (hi - lo)
@@ -270,7 +271,7 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
         hm = 0.0 if one_sided else min(delta, 1.0 + s0)
         hp, hm = (hp if hp > 1e-6 else 0.0), (hm if hm > 1e-6 else 0.0)    # round-off at a range edge is no step
         if hp <= 1e-6 and hm <= 1e-6:
-            rows.append({"name": name, "s": s0, "skipped": "range of zero width"}); dD.append(None); dL.append(None); dm.append(None)
+            rows.append({"name": name, "s": s0, "skipped": "range of zero width"}); dD.append(None); dL.append(None); dm.append(None); dmz.append(None)
             continue
         if hp <= 1e-6:                                      # at the top of its range: one-sided downwards
             hp, hm = 0.0, min(delta, 1.0 + s0)
@@ -285,7 +286,7 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
         if offp or offm:
             row["branch_change"] = {"base": base.topo, "plus": bp.topo, "minus": bm.topo}
             if offp and offm or (offp and hm <= 0) or (offm and hp <= 0):
-                branch.append(name); dD.append(None); dL.append(None); dm.append(None); rows.append(row)
+                branch.append(name); dD.append(None); dL.append(None); dm.append(None); dmz.append(None); rows.append(row)
                 continue
             row["one_sided"] = "minus" if offp else "plus"
             if offp:
@@ -333,7 +334,7 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
                 row["held"] = f"surface motion not linear over the step ({nl:.2f} > {NONSMOOTH_MAX}, {nl_how})"
         if row.get("held"):
             clipped.pop(name, None)
-            branch.append(name); dD.append(None); dL.append(None); dm.append(None); rows.append(row)
+            branch.append(name); dD.append(None); dL.append(None); dm.append(None); dmz.append(None); rows.append(row)
             if not quiet:
                 print(json.dumps({"name": name, "held": row["held"]}), flush=True)
             continue
@@ -350,6 +351,7 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
                 rL += 2.0 * float(f["Wn"][:, 1] @ V) * 1e-3
         dD.append(rD / len(frames)); dL.append(rL / len(frames) if have_lift else 0.0)
         dm.append(2.0 * rho * (bp.volume_mm3 - bm.volume_mm3) / hs)
+        dmz.append(2.0 * rho * (bp.zmom_mm4 - bm.zmom_mm4) / hs)
         row.update(dD_ds_N=dD[-1], dL_ds_N=dL[-1], dm_ds_g=dm[-1], gross_D_N=gross)
         if want_union:                                       # the exact test's reference (tests/wing_grad_exact.py)
             row["dvol_union_mm3"] = 2.0 * (bp.union_volume_mm3 - bm.union_volume_mm3) / hs
@@ -371,8 +373,13 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
     h = 1e-3
     dT_dD = (RT(D20 + h, L20) - RT(D20 - h, L20)) / (2 * h)
     dT_dL = (RT(D20, L20 + h) - RT(D20, L20 - h)) / (2 * h) if have_lift else 0.0
-    dT_dm = (RT(D20, L20, 0.1) - T0) / 0.1 if lead <= 0 else 0.0
-    dT = [None if a is None else dT_dD * a + dT_dL * b + dT_dm * c for a, b, c in zip(dD, dL, dm)]
+    import com_grad as CG                                   # mass and the COM's height (owner 2026-11-29)
+    _T0c, dT_dm, dT_dz = CG.partials(SL, rec, D20, L20)
+    dzc = [None if c is None else float(CG.mass_com_term([c], [cz], rec, dT_dm, dT_dz)[1][0]) for c, cz in zip(dm, dmz)]
+    dT = [None if a is None else dT_dD * a + dT_dL * b + float(CG.mass_com_term([c], [cz], rec, dT_dm, dT_dz)[0][0])
+          for a, b, c, cz in zip(dD, dL, dm, dmz)]
+    if lead > 0:
+        dT_dm = 0.0
     g = np.array([0.0 if v is None else v for v in dT])
     gN = float(np.linalg.norm(g))
     # the wing numbers' surface-displacement metric (as grad.py's for the body; both halves): M_jk = 2 sum V_j V_k dA
@@ -384,7 +391,7 @@ def main(evo, car, sens_p, out_p, names=None, delta=0.05, d20=None, l20=None, on
            "n_frames": len(frames), "n_points_on_wing": int(np.mean([f["n_on_wing"] for f in frames])),
            "base_topology": base.topo, "branch_change": branch, "clipped": clipped,
            "D20_N_used": D20, "L20_N_used": L20, "T0_s": T0, "dT_dD_s_per_N": dT_dD, "dT_dL_s_per_N": dT_dL,
-           "dT_dm_s_per_g": dT_dm, "lead_g": lead,
+           "dT_dm_s_per_g": dT_dm, "lead_g": lead, "dT_dzcom_s_per_mm": dT_dz, "dzcom_ds_mm": dzc,
            "dD_ds_N": dD, "dL_ds_N": dL if have_lift else None, "dm_ds_g": dm, "dT_ds_s": dT,
            "norm_dT_ds_s": gN, "direction": (-g / gN).tolist() if gN > 0 else None, "rows": rows,
            "metric_mm2": Mw.tolist(), "surface_area_mm2": area_w, "metric_samples": int(len(Sc)),

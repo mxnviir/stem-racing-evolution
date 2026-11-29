@@ -76,6 +76,7 @@ def main(evo, rec_p, sens_p, out_p, d20=None, l20=None):
     ref_a = d["x_front"] - 16.0
     rho = np.where(cen[oks][:, 0] >= ref_a, RHO_FOAM_G_MM3, RHO_NOSE_G_MM3)
     dm = 2.0 * (Vs.T @ (As * rho))
+    dmz = 2.0 * (Vs.T @ (As * rho * cen[oks][:, 2]))                # its first moment in z (g mm): the COM's height
     active = np.unique(np.r_[Vs.nonzero()[1], V.nonzero()[1]])
     Va = Vs[:, active]
     M = 2.0 * (Va.T @ Va.multiply(As[:, None])).toarray()
@@ -87,14 +88,18 @@ def main(evo, rec_p, sens_p, out_p, d20=None, l20=None):
     T0, hh = RT(D20, L20), 1e-3
     dT_dD = (RT(D20 + hh, L20) - RT(D20 - hh, L20)) / (2 * hh)
     dT_dL = (RT(D20, L20 + hh) - RT(D20, L20 - hh)) / (2 * hh) if "L" in out_g else 0.0
-    dT_dm = (RT(D20, L20, 0.1) - T0) / 0.1 if lead <= 0 else 0.0
+    import com_grad as CG                                            # mass and the COM's height (owner 2026-11-29)
+    _T0c, dT_dm, dT_dz = CG.partials(SL, rec, D20, L20)
+    tm, dzc = CG.mass_com_term(dm, dmz, rec, dT_dm, dT_dz)
+    if lead > 0:
+        dT_dm = 0.0
     dD, dL = out_g.get("D", np.zeros(n)), out_g.get("L", np.zeros(n))
-    dT = dT_dD * dD + dT_dL * dL + dT_dm * dm
+    dT = dT_dD * dD + dT_dL * dL + tm
     mp = Path(out_p).with_name(Path(out_p).stem + "_metric.npz")
     np.savez_compressed(mp, M=M.astype(np.float32), area_mm2=area, active=active)
     out = {"kind": "levelset", "n_coef": n, "active": active.tolist(), "n_points_on_body": int(len(idx)),
            "D20_N_used": D20, "L20_N_used": L20, "T0_s": T0, "dT_dD_s_per_N": dT_dD, "dT_dL_s_per_N": dT_dL,
-           "dT_dm_s_per_g": dT_dm, "lead_g": lead,
+           "dT_dm_s_per_g": dT_dm, "lead_g": lead, "dT_dzcom_s_per_mm": dT_dz, "dzcom_dc_mm": dzc[active].tolist(),
            "dT_dc_s": dT[active].tolist(), "dD_dc_N": dD[active].tolist(), "dm_dc_g": dm[active].tolist(),
            "norm_dT_dc_s": float(np.linalg.norm(dT[active])), "metric_file": mp.name, "surface_area_mm2": area,
            "run_s": round(time.time() - t0, 1)}

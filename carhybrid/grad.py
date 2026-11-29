@@ -394,7 +394,7 @@ def main(evo, rec_p, sens_p, u_s, out_p, body_dir=None, d20=None, l20=None, grid
         raw = {"dD_du_N_raw": dD.tolist(), "dL_du_N_raw": dL.tolist() if have_lift else None}
         dD, dL = sm(dD), (sm(dL) if have_lift else dL)
     # mass: the body's own half surface (area-weighted), both halves
-    dm = np.zeros(n)
+    dm, dmz = np.zeros(n), np.zeros(n)                       # mass (g) and its first moment in z (g mm) per number
     if body_dir:
         import trimesh
         b = trimesh.load(Path(body_dir) / "body_half.stl", force="mesh")
@@ -412,7 +412,9 @@ def main(evo, rec_p, sens_p, u_s, out_p, body_dir=None, d20=None, l20=None, grid
         c, A = c[keep], A[keep]
         mask, Qc, _, gc = F.on_body(c)
         rho = np.where(Qc[:, 0] >= ref_a, RHO_FOAM_G_MM3, RHO_NOSE_G_MM3)
-        dm = 2.0 * F.speeds_dot(Qc, gc, (A[mask] * rho)[:, None], method)[:, 0]
+        w = A[mask] * rho
+        both = 2.0 * F.speeds_dot(Qc, gc, np.c_[w, w * Qc[:, 2]], method)
+        dm, dmz = both[:, 0], both[:, 1]
     m = rec["mass"]
     lead = float(m.get("lead_g", 0.0) or 0.0)
     # the race model's partials at this car's own drag and lift (whole car, N; lift + up): --d20 / --l20 (2 x the audit
@@ -434,8 +436,13 @@ def main(evo, rec_p, sens_p, u_s, out_p, body_dir=None, d20=None, l20=None, grid
     h = 1e-3
     dT_dD = (RT(D20 + h, L20) - RT(D20 - h, L20)) / (2 * h)                                       # s per N
     dT_dL = (RT(D20, L20 + h) - RT(D20, L20 - h)) / (2 * h) if have_lift else 0.0                 # s per N (+ up)
-    dT_dm = (RT(D20, L20, 0.1) - T0) / 0.1 if lead <= 0 else 0.0                                  # s per g
-    tD, tL, tm = dT_dD * dD, dT_dL * dL, dT_dm * dm
+    # mass and the COM's height (com_grad.py; owner 2026-11-29: the COM-to-thrust factor wired into the gradients)
+    import com_grad as CG
+    _T0c, dT_dm, dT_dz = CG.partials(SL, rec, D20, L20)
+    tm, dzc = CG.mass_com_term(dm, dmz, rec, dT_dm, dT_dz)
+    if lead > 0:
+        dT_dm = 0.0                                          # the lead holds the race mass; its COM still moves
+    tD, tL = dT_dD * dD, dT_dL * dL
     dT = tD + tL + tm
     gN = float(np.linalg.norm(dT))
     nrm_ = lambda v: float(np.linalg.norm(v))
@@ -446,9 +453,10 @@ def main(evo, rec_p, sens_p, u_s, out_p, body_dir=None, d20=None, l20=None, grid
            "n_frames": len(frames), "frames": frames, "cos_dD_frames": pair, "u": u.tolist(),
            "D20_N_used": D20, "D20_source": D20_src, "L20_N_used": L20, "L20_source": L20_src, "has_lift": have_lift,
            "T0_s": T0, "dT_dD_s_per_N": dT_dD, "dT_dL_s_per_N": dT_dL, "dT_dm_s_per_g": dT_dm, "lead_g": lead,
+           "dT_dzcom_s_per_mm": dT_dz, "dzcom_du_mm": dzc.tolist(),
            "dD_du_N": dD.tolist(), "dL_du_N": dL.tolist() if have_lift else None, "dm_du_g": dm.tolist(),
            **raw, "dT_du_s": dT.tolist(), "norm_dT_du_s": gN,
-           "norm_terms_s": {"drag": nrm_(tD), "lift": nrm_(tL), "mass": nrm_(tm)},
+           "norm_terms_s": {"drag": nrm_(tD), "lift": nrm_(tL), "mass_and_com": nrm_(tm)},
            "largest_share": float(np.max(np.abs(dT)) / gN) if gN > 0 else None,
            "direction": (-dT / gN).tolist() if gN > 0 else None,
            "predicted_dT_ms_per_unit_step": -gN * 1e3}

@@ -96,6 +96,8 @@ Legend:
   - *The study:* "Vertical COM Placement Results": 14 vertical distances between the COM and the thrust vector, each
     the average of 10 track times, mass held constant. The closer they are, the faster: 4.24 s at 2.5 mm, 4.91 s at
     10 mm.
+  - *Wired into the gradients and the layout model (owner, 2026-11-29: "keep it in and wire it"): §6d,
+    carhybrid/com_grad.py.*
   - *Why a correction:* the race model's pitch balance moves load between the front and rear wheels, but one rolling
     coefficient for all four wheels keeps the total friction unchanged. Across 2.5–10 mm it moved the team car's
     time by 0.014 %, against the study's 16 %.
@@ -289,10 +291,17 @@ Each claim was checked against the code (BO, loop and evolution claims by a sepa
     lattice; the layout genes mix independently. Open.
   - E8, slow archive fill (2 re-frames per generation): open.
   - Seed shape draws uniform over their ranges: the owner's choice (V8). Illegal seeds cost a build, never a CFD run.
-- **Owner decision pending:**
-  - R12's COM factor. It is about 15 ms per mm of COM height (verified), larger than most drag changes.
-  - Neither the gradients (grad.py, genome_grad.py, wing_grad.py) nor the BO model see it. With lead aboard,
-    dT/dm = 0 also drops the COM shift of swapping foam for lead.
+- **Owner decision (2026-11-29): "keep it in and wire it"** (R12's COM factor, ~15 ms per mm of COM height):
+  - `carhybrid/com_grad.py`: the race model's dT/dm and dT/dz_COM. A shape change's mass dm and z-moment dMz move
+    the COM by (dMz - z_COM dm)/M without lead. With lead, the mass is held and the lead leaves from the top of its
+    fill in the App. ix container: (dMz - z_lead_top dm)/M.
+  - Wired into grad.py and genome_grad.py (the z-moment by the same surface integral as the mass) and wing_grad.py
+    (the parts' z-moment, differenced like their volume). Each grad.json records `dT_dzcom_s_per_mm` and the COM's
+    change per number. The COM's x does not enter the race model (its gradient is 0).
+  - bo_model: a near-noise-free GP on com_z and the term az (com_z - z_ref) in T, from bo.race_partials. On bo_1's
+    cars the residual GP's noise fell from 0.278 to 0.009 ms: the COM no longer hides in the "small" residual.
+  - Tests: carhybrid/tests/test_com_grad.py (against the COM recomputed, with and without lead) and
+    test_bo_model.py::test_com_height_enters_the_model.
 
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
 
