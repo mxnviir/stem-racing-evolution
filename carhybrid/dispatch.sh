@@ -39,6 +39,14 @@ PUSHED=0
 for i in 1 2 3 4 5; do git pull -q --rebase origin "$REF" && git push -q origin "HEAD:$REF" && PUSHED=1 && break; sleep $((i * 10)); done
 [ "$PUSHED" = 1 ] || { echo "push failed: nothing dispatched"; exit 1; }
 
+# Paused (carhybrid/DISPATCH_PAUSED exists): the advance is committed as usual, the next batch is written, but nothing is
+# dispatched. To resume: delete the file and run each held batch named in the commit ("next ...") with
+#   gh workflow run carhybrid.yml -f batch=<batch>
+if [ -f carhybrid/DISPATCH_PAUSED ]; then
+  echo "::warning::dispatch paused (carhybrid/DISPATCH_PAUSED): held ${GH_NEXT}${AWS_NEXT:+ AWS $AWS_NEXT}"
+  exit 0
+fi
+
 for B in $GH_NEXT; do
   gh workflow run carhybrid.yml --repo "$REPO" --ref "$REF" -f batch="$B" && echo "dispatched $B"
 done
