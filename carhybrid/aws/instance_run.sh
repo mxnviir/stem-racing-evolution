@@ -238,13 +238,21 @@ for E in "$W"/cases/*.env; do
   # resume (launch.sh RESUME=<run_id>): a case already finished in this run's S3 folder is not run again
   # (only a case that produced its product: fine_adjoint.json is written by failed cases too, which are run again;
   # review 2026-11-30)
+  # a case with "fd": true is finished only with its gradient check's verdict too (fd_check.json; AWS deploy
+  # 2026-11-30: a check stopped by an interruption or a harness bug is otherwise never run again)
+  # When only the check is missing, the check alone runs again on the stored score and sensitivities (FD_ONLY): the
+  # gradient itself is not recomputed.
+  WANT_FD=$( . "$E"; echo "${FD:-}" ); FD_ONLY=
   if store_exists "$PREFIX/out/$NAME/grad.json" || store_exists "$PREFIX/out/$NAME/dafoam_primal.json"; then
-    say "case $NAME: already in storage, skipped"; continue; fi
+    if [ -z "$WANT_FD" ] || store_exists "$PREFIX/out/$NAME/fd_check.json"; then
+      say "case $NAME: already in storage, skipped"; continue; fi
+    FD_ONLY=1; say "case $NAME: gradient in storage, its gradient check is not: running fd_check only"
+  fi
   # memory guard (owner 2026-11-30: the machine has 512 GB): the case's peak predicted from the cases already measured
   # (this run's out/ and MEM_HISTORY, e.g. the repository's carhybrid/results): peak = a + b x cells, cells from
   # bg_div by the measured power law. A case predicted over MEM_FRAC (0.92) of RAM is skipped, not run into the OOM
   # killer hours in. MEM_GUARD=0 turns it off.
-  if [ "${MEM_GUARD:-1}" = 1 ]; then
+  if [ "${MEM_GUARD:-1}" = 1 ] && [ -z "$FD_ONLY" ]; then
     MEMV=$(python3 - "$E" "out" "${MEM_HISTORY:-}" "${MEM_FRAC:-0.92}" <<'PY'
 import glob, json, re, sys
 import numpy as np
@@ -330,13 +338,20 @@ h = hashlib.sha256(open('$FX', 'rb').read()).hexdigest(); sys.exit(0 if h == m['
       cp "$CAR/rec.json" "$OUT/" 2>/dev/null || true
       python -W ignore carhybrid/genome.py descr "$CAR/evo" "$OUT/descr.json" "$OUT/genome.json" || true
     fi
+    if [ -n "$FD_ONLY" ]; then                    # the stored case's score and sensitivities; the check only
+      for f in result.json dafoam_sens.npz dafoam_sens.json fine_adjoint.json grad.json resources.json steady.json; do
+        store_cp "$PREFIX/out/$NAME/$f" "$OUT/$f" 2>/dev/null || true; done
+      NP=$PHYS bash carhybrid/fd_check.sh || echo "fd_check: could not be run"
+      exit 0
+    fi
     bash carhybrid/fine_adjoint.sh; RC_FA=$?
     if [ -n "${FD:-}" ] && [ "$RC_FA" = 0 ]; then         # the geometry-free gradient check on the same car and frame
       NP=$PHYS bash carhybrid/fd_check.sh || echo "fd_check: could not be run"
     fi
     exit $RC_FA ) > "$W/current_job.log" 2>&1
   RC=$?
-  mkdir -p "out/$NAME"; cp "$W/current_job.log" "out/$NAME/job.log"; rm -f "$W/current_job.log"
+  # (an fd_check-only rerun keeps the case's own job.log in storage: its log goes beside it)
+  mkdir -p "out/$NAME"; cp "$W/current_job.log" "out/$NAME/job${FD_ONLY:+_fd_only}.log"; rm -f "$W/current_job.log"
   # the results as the workflow's collect step keeps them (json, logs, npz up to 90 MB, renders), then to S3
   store_sync_results "out/$NAME" "$PREFIX/out/$NAME"
   GATES=$(python3 - "out/$NAME/fine_adjoint.json" <<'PY'

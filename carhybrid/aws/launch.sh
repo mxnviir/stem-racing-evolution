@@ -50,7 +50,7 @@ WORKD=$(mktemp -d); trap 'rm -rf "$WORKD"' EXIT
 if [ -n "${RESUME:-}" ]; then
   aws s3 cp --only-show-errors "$PREFIX/manifest.json" "$WORKD/manifest.json" || { echo "no run $RESUME in s3://$BUCKET/runs/"; exit 1; }
   [ "$(python3 -c "import json; print(json.load(open('$WORKD/manifest.json'))['batch'])")" = "$BATCH" ] || { echo "run $RESUME is not batch $BATCH"; exit 1; }
-  say "resuming run $RESUME (same code and manifest; finished cases are skipped)"
+  say "resuming run $RESUME (its manifest; finished cases are skipped; code: ${REPACK:-1}=1 HEAD's harness, 0 the run's own)"
 else
 python3 - "$BATCH" "$RUN_ID" "$WORKD/manifest.json" "$EVO_SHA" "$ADJ_SHA" "$(git rev-parse HEAD)" "$PY_DEPS" \
          "${STOP_ON_FAIL:-1}" <<'PY'
@@ -77,7 +77,12 @@ json.dump({"run_id": run_id, "batch": batch, "cases": cases, "domain_m": R["doma
 print(f"{len(cases)} cases: " + ", ".join(names))
 PY
 
+fi
 # ---------------------------------------------------------------- the code (three pinned trees in one archive)
+# RESUME re-ships HEAD's harness by default (REPACK=1; AWS deploy 2026-11-30): the plan is "fix the harness, push,
+# RESUME", and the run's old code.tgz would re-run the broken code. The frozen tree is the same commit either way; the
+# manifest (cases, settings) is the run's own. REPACK=0 resumes with the run's original code.
+if [ -z "${RESUME:-}" ] || [ "${REPACK:-1}" = 1 ]; then
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   say "WARNING: uncommitted changes in $ROOT are not shipped (the archive is HEAD $(git rev-parse --short HEAD))"
 fi
@@ -165,6 +170,7 @@ if [ "${WORKER:-1}" = 1 ]; then
       aws s3 cp --only-show-errors "$WORKD/code.tgz" "$PREFIX/code.tgz"
       aws s3 cp --only-show-errors "$WORKD/manifest.json" "$PREFIX/manifest.json"
     else
+      [ -f "$WORKD/code.tgz" ] && aws s3 cp --only-show-errors "$WORKD/code.tgz" "$PREFIX/code.tgz"
       aws s3 rm --only-show-errors "$PREFIX/DONE" 2>/dev/null || true; aws s3 rm --only-show-errors "$PREFIX/INTERRUPTED" 2>/dev/null || true
     fi
     echo "{\"run_id\": \"$RUN_ID\", \"instance_id\": \"$ALIVE\", \"worker\": true, \"region\": \"$REGION\", \"queued\": \"$(date -u +%FT%TZ)\"}" \
@@ -179,6 +185,7 @@ if [ -z "${RESUME:-}" ]; then
   aws s3 cp --only-show-errors "$WORKD/code.tgz" "$PREFIX/code.tgz"
   aws s3 cp --only-show-errors "$WORKD/manifest.json" "$PREFIX/manifest.json"
 else
+  [ -f "$WORKD/code.tgz" ] && aws s3 cp --only-show-errors "$WORKD/code.tgz" "$PREFIX/code.tgz"
   aws s3 rm --only-show-errors "$PREFIX/DONE" 2>/dev/null || true; aws s3 rm --only-show-errors "$PREFIX/INTERRUPTED" 2>/dev/null || true
 fi
 AMI=$(aws ssm get-parameter --name "$AMI_PARAM" --query Parameter.Value --output text)
