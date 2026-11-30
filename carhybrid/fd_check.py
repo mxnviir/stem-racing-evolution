@@ -52,19 +52,26 @@ def _ascii(m, name):
     return "\n".join(out) + "\n"
 
 
-def _kernel_field(P, X, G, sigma, chunk=5000):
-    """sum_j K(P, X_j) G_j, Gaussian K, cut at 4 sigma (metres)."""
+def _kernel_field(P, X, G, sigma, chunk=2000):
+    """sum_j K(P, X_j) G_j, Gaussian K, cut at 4 sigma (metres).
+
+    In chunks of query points (AWS deploy, 2026-11-30): all neighbour lists at once held ~114 GB of Python ints on the
+    team fixture's 242 k vertices (13 k neighbours each within 4 sigma) and grow with the square of the surface's point
+    density; a chunk holds ~1 GB. Same sum, vectorised per chunk (bincount instead of a per-point Python loop)."""
     from scipy.spatial import cKDTree
     T = cKDTree(X)
     out = np.zeros((len(P), 3))
-    # in chunks: all neighbour lists at once (~1,800 per point within 4 sigma on a production surface, 241 k
-    # vertices) ran a 16 GB machine out of memory (2026-11-30)
-    for i0 in range(0, len(P), chunk):
-        Pc = P[i0:i0 + chunk]
-        for j, nb in enumerate(T.query_ball_point(Pc, 4.0 * sigma)):
-            if nb:
-                d2 = ((X[nb] - Pc[j]) ** 2).sum(1)
-                out[i0 + j] = (np.exp(-0.5 * d2 / sigma ** 2)[:, None] * G[nb]).sum(0)
+    for a in range(0, len(P), chunk):
+        Q = P[a:a + chunk]
+        nb = T.query_ball_point(Q, 4.0 * sigma)
+        cnt = np.fromiter((len(l) for l in nb), dtype=np.int64, count=len(nb))
+        if not cnt.any():
+            continue
+        col = np.fromiter((j for l in nb for j in l), dtype=np.int64, count=int(cnt.sum()))
+        row = np.repeat(np.arange(len(Q)), cnt)
+        w = np.exp(-0.5 * ((X[col] - Q[row]) ** 2).sum(1) / sigma ** 2)
+        for k in range(3):
+            out[a:a + len(Q), k] = np.bincount(row, weights=w * G[col, k], minlength=len(Q))
     return out
 
 
