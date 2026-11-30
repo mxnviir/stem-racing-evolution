@@ -14,8 +14,9 @@ The move: dX(x) = -c * sum_j K(x, X_j) g_j, a Gaussian kernel (sigma SIGMA_MM) o
   - only DAFoam points on the body ("car" patch, nearer the body than a wheel) carry g_j.
 With a positive-definite kernel the predicted change is -c g'Kg < 0: a descent direction by construction. Both faces of a
 thin part (wing, strut) move together (sigma > thickness), so nothing is thinned through.
-The amplitude c is set so the predicted drag change is TARGET_FRAC of the drag (capped at MAX_MM of peak move); a
-second pair at half that checks linearity.
+The amplitude c is set so the predicted drag change is TARGET_FRAC of the drag, with the longest move kept between
+MIN_MM (0.25 mm: smaller is below what remeshing resolves) and MAX_MM (1 mm); a second pair at half that checks
+linearity.
 
     python carhybrid/fd_check.py make <car cfd folder> <dafoam_sens.npz> <out dir> [--target 0.015] [--sigma-mm 4]
         writes <out>/{p1,m1,p05,m05}/ (moved cfd folders: car_half.stl moved, wheels and json copied) and
@@ -37,6 +38,7 @@ SIGMA_MM = 4.0
 WHEEL_CLEAR_MM = 1.5
 TARGET_FRAC = 0.015
 MAX_MM = 1.0
+MIN_MM = 0.25           # a smaller move is below what remeshing resolves (pre-registered 2026-11-30, before any result)
 STEPS = {"p1": 1.0, "m1": -1.0, "p05": 0.5, "m05": -0.5}
 
 
@@ -50,15 +52,30 @@ def _ascii(m, name):
     return "\n".join(out) + "\n"
 
 
-def _kernel_field(P, X, G, sigma):
+def _kernel_field(P, X, G, sigma, chunk=5000):
     """sum_j K(P, X_j) G_j, Gaussian K, cut at 4 sigma (metres)."""
     from scipy.spatial import cKDTree
     T = cKDTree(X)
     out = np.zeros((len(P), 3))
-    for i, nb in enumerate(T.query_ball_point(P, 4.0 * sigma)):
-        if nb:
-            d2 = ((X[nb] - P[i]) ** 2).sum(1)
-            out[i] = (np.exp(-0.5 * d2 / sigma ** 2)[:, None] * G[nb]).sum(0)
+    # in chunks: all neighbour lists at once (~1,800 per point within 4 sigma on a production surface, 241 k
+    # vertices) ran a 16 GB machine out of memory (2026-11-30)
+    for i0 in range(0, len(P), chunk):
+        Pc = P[i0:i0 + chunk]
+        for j, nb in enumerate(T.query_ball_point(Pc, 4.0 * sigma)):
+            if nb:
+                d2 = ((X[nb] - Pc[j]) ** 2).sum(1)
+                out[i0 + j] = (np.exp(-0.5 * d2 / sigma ** 2)[:, None] * G[nb]).sum(0)
+    return out
+
+
+def _dist(mesh, P, chunk=20000):
+    """Unsigned distance (m) from points to a surface: trimesh's closest point, in chunks. (signed_distance also runs
+    a ray-cast containment test: ~7-25 MB and 30-100 ms per point without embree, out of memory on a real surface:
+    review 2026-11-30. Only the absolute value was ever used.)"""
+    import trimesh
+    out = np.empty(len(P))
+    for i in range(0, len(P), chunk):
+        out[i:i + chunk] = trimesh.proximity.closest_point(mesh, P[i:i + chunk])[1]
     return out
 
 
@@ -71,7 +88,7 @@ def _wheel_taper(P, wheels, clear):
         near = np.all((P >= lo) & (P <= hi), axis=1)                   # only points near the wheel need the distance
         if not near.any():
             continue
-        d = np.abs(trimesh.proximity.signed_distance(w, P[near]))
+        d = _dist(w, P[near])
         s = np.clip((d - clear) / clear, 0.0, 1.0)
         t[near] = np.minimum(t[near], s * s * (3 - 2 * s))
     return t
@@ -91,9 +108,13 @@ def make(cfd, sens, out, target=TARGET_FRAC, sigma_mm=SIGMA_MM):
     was_closed = bool(car.is_watertight)
     wheels = [trimesh.load(p, force="mesh") for p in sorted(cfd.glob("wheel*.stl"))]
     # DAFoam points on the body: nearer the body than any wheel
-    dc = np.abs(trimesh.proximity.signed_distance(car, X))
-    dw = np.min([np.abs(trimesh.proximity.signed_distance(w, X)) for w in wheels], axis=0) if wheels else np.full(len(X), np.inf)
-    on_car = dc < dw
+    # only points near a wheel can be a wheel's: elsewhere they are the body's (no distance computed there)
+    on_car = np.ones(len(X), bool)
+    for w in wheels:
+        lo, hi = w.bounds[0] - 0.005, w.bounds[1] + 0.005
+        near = np.all((X >= lo) & (X <= hi), axis=1)
+        if near.any():
+            on_car[near] &= _dist(car, X[near]) < _dist(w, X[near])
     sig, clear = sigma_mm * 1e-3, WHEEL_CLEAR_MM * 1e-3
     tX = _wheel_taper(X, wheels, clear) * on_car
     g = gD * tX[:, None]
@@ -106,9 +127,10 @@ def make(cfd, sens, out, target=TARGET_FRAC, sigma_mm=SIGMA_MM):
     pL1 = float((gL * dX).sum()) if gL is not None else None
     if not pD1 < 0:
         raise SystemExit(f"fd_check: the move is not a descent direction (predicted {pD1:.3e}): sensitivities empty?")
-    peak1 = float(np.abs(dV).max())
-    c = min(target * D / -pD1, MAX_MM * 1e-3 / peak1)
-    plan = {"D_N": D, "sigma_mm": sigma_mm, "wheel_clear_mm": WHEEL_CLEAR_MM, "target_frac": target,
+    peak1 = float(np.linalg.norm(dV, axis=1).max())              # the cap is on the move's length (review: was per axis)
+    # the amplitude: predicted change = target x drag, but the longest move between MIN_MM and MAX_MM
+    c = float(np.clip(target * D / -pD1, MIN_MM * 1e-3 / peak1, MAX_MM * 1e-3 / peak1))
+    plan = {"D_N": D, "sigma_mm": sigma_mm, "min_mm": MIN_MM, "max_mm": MAX_MM, "wheel_clear_mm": WHEEL_CLEAR_MM, "target_frac": target,
             "n_points": int(len(X)), "n_points_on_car": int(on_car.sum()), "n_vertices": int(len(V)), "steps": {}}
     for name, s in STEPS.items():
         m = trimesh.Trimesh(V + s * c * dV, car.faces, process=False)
