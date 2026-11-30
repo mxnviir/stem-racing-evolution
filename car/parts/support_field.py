@@ -252,9 +252,9 @@ def build_front(res, nose_m, body_m, x_front_mm, u, seed="engine"):
     def zone(g, X, Y, Z):
         z = ((X >= x_overhang_min) & (X <= ref_a - MARGIN_MM)
              & (Y <= hi[1]) & (Z >= cc.TRACK_CLEARANCE_MIN + MARGIN_MM) & (Z <= hi[2]))
-        # T6.1 (owner O12): out of the tether line's corridor along the car (geometry_contract)
-        from geometry_contract import TETHER_CORRIDOR_HALF_Y_MM, TETHER_CORRIDOR_TOP_Z_MM
-        z &= ~((Y <= TETHER_CORRIDOR_HALF_Y_MM + MARGIN_MM) & (Z <= TETHER_CORRIDOR_TOP_Z_MM + MARGIN_MM))
+        # T6.1 (owner O12): off the tether line's bundle (y +-1, z line +-1 mm, as the referee) by the margin
+        from geometry_contract import TETHER_LINE_Z_MM
+        z &= ~((Y <= 1.0 + MARGIN_MM) & (np.abs(Z - TETHER_LINE_Z_MM) <= 1.0 + MARGIN_MM))
         wocc = _occ(wing_mm, g)
         # Touch wing only in the central break (Y <= y_touch); T8.7 clear air from the rest of the wing, measured
         # as the referee does (see build_rear's zone): from the wing outside 5.5 mm of the central joint.

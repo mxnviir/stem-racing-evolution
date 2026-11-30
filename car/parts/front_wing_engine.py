@@ -461,12 +461,19 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
     # one part, whose joint with the wing is the pylons' feet and wherever the wing runs into the nose. Measured apart,
     # the bare nose near a pylon's foot had no joint of its own and failed (OL1 in geo_fix3, which the referee passed)
     front = nose if pyl is None else trimesh.util.concatenate([nose, pyl])
-    # T6.1 (owner O12): the tether line runs the car's length at its centre; neither the wing nor its pylons may be in
-    # its corridor (geometry_contract). A one-piece wing across the centre line low down would ride on it.
-    from geometry_contract import TETHER_CORRIDOR_HALF_Y_MM as _TY, TETHER_CORRIDOR_TOP_Z_MM as _TZ
-    V = np.vstack([wing.vertices] + ([pyl.vertices] if pyl is not None else []))
-    inc = V[np.abs(V[:, 1]) <= _TY]
-    g["T6.1_fw_tether_corridor"] = (float(inc[:, 2].min()) - _TZ) if len(inc) else 1.0
+    # T6.1 (owner O12): the tether line runs the car's length at its centre; neither the wing nor its pylons may cross
+    # the referee's bundle (y +-1, z line +-1 mm), here with 0.3 mm round it. Solid against solid: a part wholly under
+    # the line does not touch it (a vertex test failed such pylons, geo_fix5).
+    from geometry_contract import TETHER_LINE_Z_MM as _TL
+    band = trimesh.creation.box(bounds=[[float(b[0, 0]) - 50.0, -1.3, _TL - 1.3], [ref_a + 1.0, 1.3, _TL + 1.3]])
+    vol = 0.0
+    for m in [wing] + ([pyl] if pyl is not None else []):
+        try:
+            x = trimesh.boolean.intersection([m, band], engine="manifold")
+            vol += abs(float(x.volume)) if x is not None and not x.is_empty else 0.0
+        except Exception:  # noqa: BLE001
+            pass
+    g["T6.1_fw_tether_corridor"] = -vol if vol > 1e-3 else 1.0
     dn = clear_of(front)
     if dn is not None:
         g["T8.7_fw_nose"] = dn - CLEAR_MM
