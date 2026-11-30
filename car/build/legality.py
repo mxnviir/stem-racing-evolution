@@ -355,6 +355,19 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
             d_k = _nearest_gap_m(m, q_pts)
             if d_k < worst_gap:
                 worst_gap, worst_part = d_k, k
+        # The wing's own supports in its file (not its end plates: they reach the tip, T1.6.3) are "other parts"
+        # too: 5 mm from the wing except within 5.5 mm of where each joins it (the fillet T8.7 allows; DECISIONS
+        # R13 "Unchanged"). Neither this nor the version before d803a53 measured them.
+        tip_f = max(float(e.bounds[1, 1]) for e in el_f) if el_f else float(fw_half.bounds[1, 1])
+        own = [p for p in rest_f if not (p.bounds[0, 1] > 0.5 and p.bounds[1, 1] >= tip_f - 0.5)] if el_f else []
+        for i, p in enumerate(own):
+            Cp = support_contact_points(fw_wing, p)
+            q_pts = pts[cKDTree(Cp).query(pts)[0] > 5.5] if len(Cp) else pts
+            if not len(q_pts):
+                continue
+            d_k = _nearest_gap_m(p, q_pts)
+            if d_k < worst_gap:
+                worst_gap, worst_part = d_k, f"front_wing_support_{i}"
         r["T8.7_front_wing_clear_air_all_parts"] = _entry(
             worst_gap - 5.0, f"{worst_gap:.2f} mm to {worst_part}")
     if "rwing" in stl:

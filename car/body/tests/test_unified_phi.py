@@ -242,7 +242,14 @@ def test_no_attachment_strips_are_needed():
     # The build rules (nose stub, halo floor, pocket bridge) are specified too.
     import unified_phi
     _, rules = unified_phi.build_rule_masks(without)
-    residue = without.phi.hard_mask_solid & ~loft & ~zone & ~rules
+    # V12 (owner, 2026-11-29): the halo seat's 3 mm walls to the rim are required solid too (halo_seat.seat_ring)
+    from fixed_hardware import halo_seat_mask
+    import halo_seat as _hs
+    ring = halo_seat_mask(without.region.shape, without.region.origin_m,
+                          without.landmarks["ref_plane_A_m"] * 1e3 + without.d_halo_mm, field=_hs.seat_ring,
+                          grow_mm=_hs.RING_WALL_MM + 1.0)
+    ring = ring | ring[:, ::-1, :]
+    residue = without.phi.hard_mask_solid & ~loft & ~zone & ~rules & ~ring
     assert int(residue.sum()) == 0, (
         f"{int(residue.sum()):,} cells are forced solid that are none of cargo, "
         f"the halo-canister loft or the T5.5 safety zone -- an attachment strip "
