@@ -865,6 +865,7 @@ def _ball(r_mm):
 
 SLIVER_GRID_MM = 0.1        # the opening's voxel size (grown when the region would pass SLIVER_MAX_CELLS)
 SLIVER_MAX_CELLS = 4.0e7
+SLIVER_GROW_MM = 0.5         # the wedge grown r + this past the opened foam (see sliver_wedges)
 
 
 def sliver_wedges(foam, cuts: dict):
@@ -877,9 +878,9 @@ def sliver_wedges(foam, cuts: dict):
     full-width cut}. The foam within SLIVER_BAND_MM of the cuts is opened by a ball of radius
     MACHINED_WALL_MM / 2 (+ margin); of what that removes, only the pieces that touch a cut face
     and hold a corner sharper than 60 deg are taken (a thin skin edge no pocket made is the
-    body's, for the referee to judge; a square pocket rim is not thin), grown by r + 0.2 so
+    body's, for the referee to judge; a square pocket rim is not thin), grown by r + SLIVER_GROW_MM so
     neither the plastic nor the foam is left with an edge under 60 deg. Returns {part: wedge}
-    and the foam without them. The wedge reaches at most SLIVER_BAND_MM + 3r + 0.2 (+ a cell)
+    and the foam without them. The wedge reaches at most SLIVER_BAND_MM + 3r + SLIVER_GROW_MM (+ a cell)
     from the cut.
 
     The opening is a distance transform on a voxel grid round each cut (SLIVER_GRID_MM), the
@@ -945,24 +946,23 @@ def sliver_wedges(foam, cuts: dict):
             continue
         thin = np.isin(lab, ok)
         near = thin & (edt(~(core & thin)) * h <= 2.0 * r)
-        # grown by r + 0.2: the opened surface meets the skin tangentially, and a plastic edge
+        # grown by r + SLIVER_GROW_MM: the opened surface meets the skin tangentially, and a plastic edge
         # there would be the printed part's own knife edge (1.0 mm gate). Grown, the plastic
-        # meets the skin at acos(r / (2r + 0.2)) = 62 deg: past 60, so no printed sliver,
-        # and the foam left meets it at 118 deg.
-        phi = edt(~np.pad(near, 2)) * h - (r + 0.2)                          # < 0 inside the grown wedge
+        # meets the skin at acos(r / (2r + grow)), the foam left at 180 deg less that: 62 deg at the exact
+        # opening's 0.2 mm, 2 deg past the referee's 60, which a half-cell error in the ball centres takes
+        # back (0.17 mm foam, 0.001 mm plastic walls in the test at 0.2). 0.5 mm: 64.5 deg.
+        # padded past the growth, so the surface closes inside the array (2 cells left it open where the wedge
+        # reached the region's edge, and manifold3d took the open mesh as empty)
+        gp = int(np.ceil((r + SLIVER_GROW_MM) / h)) + 3
+        phi = edt(~np.pad(near, gp)) * h - (r + SLIVER_GROW_MM)              # < 0 inside the grown wedge
         v, f, _, _ = measure.marching_cubes(phi, 0.0, spacing=(h, h, h))
-        grown = trimesh.Trimesh((v - 2 * h + g.lo) * 1e-3, f, process=True)
+        grown = trimesh.Trimesh((v - gp * h + g.lo) * 1e-3, f, process=True)
         if grown.volume < 0:
             grown.invert()
-        w = man(grown) ^ F                                                     # exactly inside the foam
+        w = man(grown) ^ F                                                              # exactly inside the foam
         w = sum((p for p in w.decompose() if p.volume() > 1e-12), m3.Manifold())
         if w.is_empty() or w.volume() <= 1e-12:
             continue
-        import os
-        if os.environ.get("SLIVER_DEBUG"):
-            print(f"SLIVER {name}: h {h:.3f} grid {g.shape} work {work.sum()} removed {removed.sum()} core {core.sum()}"
-                  f" thin {thin.sum()} near {near.sum()} wedge {w.volume() * 1e9:.2f} mm3"
-                  f" bbox {np.round(np.asarray(w.bounding_box()) * 1e3, 2).tolist()}", flush=True)
         out[name] = w
         F = F - w
     wedges = {k: tm(v) for k, v in out.items()}
