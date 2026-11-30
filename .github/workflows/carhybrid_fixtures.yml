@@ -47,6 +47,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ needs.init.outputs.sha }}" }
+      - name: the fixture request (from the branch, not the frozen commit)
+        run: git show origin/${{ github.ref_name }}:carhybrid/fixtures/request.json > _req.json 2>/dev/null || (git fetch -q origin ${{ github.ref_name }} && git show FETCH_HEAD:carhybrid/fixtures/request.json > _req.json); cat _req.json
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - name: python deps
@@ -59,11 +61,13 @@ jobs:
           set +e
           C=${{ matrix.car }}; F=/tmp/fx/$C; mkdir -p /tmp/fx
           git rev-parse HEAD > /tmp/frozen_sha
-          if [ "$C" = team ]; then
-            python -W ignore carhybrid/make_car.py . team zero $F > /tmp/make_car.log 2>&1
-          else
-            G=carhybrid/evolve/org/genomes/$C.json
-            python -W ignore carhybrid/genome.py csg $G /tmp/genome_in.json || cp $G /tmp/genome_in.json
+          # the car's genome: carhybrid/fixtures/request.json "genomes" (e.g. the team car), else an organic seed
+          G=$(python3 -c "import json; print(((json.load(open('$GITHUB_WORKSPACE/_req.json')).get('genomes') or {}).get('$C') or {}).get('genome') or 'carhybrid/evolve/org/genomes/$C.json')")
+          PROJ=$(python3 -c "import json; print(((json.load(open('$GITHUB_WORKSPACE/_req.json')).get('genomes') or {}).get('$C') or {}).get('project') or 'csg')")
+          echo "car $C: genome $G, projection $PROJ"
+          if true; then
+            if [ "$PROJ" = none ]; then cp $G /tmp/genome_in.json
+            else python -W ignore carhybrid/genome.py csg $G /tmp/genome_in.json || cp $G /tmp/genome_in.json; fi
             python -W ignore carhybrid/make_car.py . --genome /tmp/genome_in.json $F > /tmp/make_car.log 2>&1
             cp /tmp/genome_in.json $F/genome_in.json
             python -W ignore carhybrid/genome.py fitback /tmp/genome_in.json $F/evo $F/genome.json || cp /tmp/genome_in.json $F/genome.json
@@ -98,7 +102,7 @@ jobs:
         env: { SHA: "${{ needs.init.outputs.sha }}" }
         run: |
           D=carhybrid/fixtures; mkdir -p $D
-          for d in /tmp/fx/fixture-*/; do cp $d/*.tgz $D/ 2>/dev/null; done
+          for d in /tmp/fx/fixture-*/; do cp $d/*.tgz $D/ 2>/dev/null || true; done
           FULL=$(git rev-parse "$SHA" 2>/dev/null || echo "$SHA")
           python3 - "$D" "$FULL" "${{ github.run_id }}" <<'PY'
           import hashlib, json, sys, glob, os
