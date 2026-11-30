@@ -1,6 +1,26 @@
-[run_car 14:12:03] 1-2 BODY + PARTS: parametric body sized against the manufactured parts [peak 0.1 GB]
-[run_car 14:12:20]   nose: printed ahead of x 38.75 mm (thin), foam 0.65 mm to Ref A, tenon yes [peak 0.5 GB]
-[run_car 14:16:23]   pass 1: body 31.376 g, car 53.910 g (+5.710); joints ; supports each [np.float64(2.28), np.float64(1.9)] [peak 4.9 GB]
-[run_car 14:16:23]   fixed skin, not sized: car 53.910 g as built [peak 4.9 GB]
-[run_car 14:16:24] 3 LEGAL [peak 4.9 GB]
-[run_car 14:18:02] done: {'n_checks': 184, 'n_failed': 2, 'failed': ['P4.P4.rw_supported', 'attached_rwing']} [peak 5.0 GB]
+[run_car 13:27:55] 1-2 BODY + PARTS: parametric body sized against the manufactured parts [peak 0.1 GB]
+[run_car 13:28:19]   nose: printed ahead of x 39.00 mm (thin), foam 0.40 mm to Ref A, tenon yes [peak 0.5 GB]
+Traceback (most recent call last):
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 544, in <module>
+    main()
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 485, in main
+    geom, S["body"], asm = build_car(a, out, **dict(p4kw))
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 175, in build_car
+    geom, info, asm, body, err = run(t, pass_)
+                                 ^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 164, in run
+    asm = parts_and_joints(a, out, geom, out / "body_half.stl", "parts",
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 87, in parts_and_joints
+    asm = p4.build(a.W, a.x_front, a.d_halo, str(body_stl), str(out / parts_dir), **p4kw)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/parts/assembly.py", line 314, in build
+    res = se.build(support, body, [("front", x_front_mm, R - SINK_MM, R, FY, f.total_width, hubs[0]),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/parts/support_engine.py", line 919, in build
+    r, _g = _build_axle_checked(sd, body_mm, x, z, R, y_in, w, hub, tag, keep_out_mm=keep_out_mm)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/parts/support_engine.py", line 904, in _build_axle_checked
+    raise RuntimeError(f"support_engine: no variant of the {tag} support could be built "
+RuntimeError: support_engine: no variant of the front support could be built (x_axle 55.4 mm, z_axle 13.8 mm; 8x IndexError: too many indices for array: array is 1-dimensional, but 2 were indexed)
