@@ -463,7 +463,7 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
         if not wd:
             raise ValueError("sliver wedge of supports: no wheel_design in the assembly to check T7.12.1 / T7.13 against")
         import assembly as p4asm
-        axles = tuple((x, wd[tag]["R_mm"], wd[tag]["R_mm"]) for tag, x in
+        axles = tuple((x, wd[tag]["R_mm"] - p4asm.SINK_MM, wd[tag]["R_mm"]) for tag, x in
                       (("front", assembly["x_front_mm"]), ("rear", assembly["x_front_mm"] + assembly["W_mm"])))
     report["sliver_wedges"] = {}
     for name, w in wedges.items():
