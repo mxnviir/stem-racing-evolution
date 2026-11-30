@@ -441,7 +441,9 @@ def _bore_manifold_m(g, e_mm):
         return None
     x0 = (c.x_center_m - c.x_half_width_m) - e_mm / 1e3
     x1 = (c.x_center_m + c.x_half_width_m) + 0.005
-    r = c.radius_m + e_mm / 1e3
+    # the 96-gon's faces stand OUTSIDE the round (as the halo seat's ball): inscribed, they lay up to
+    # r (1 - cos(pi / 96)) = 0.005 mm inside it, and the body read 0.005 mm into the bore (test_exact_zones)
+    r = (c.radius_m + e_mm / 1e3) / np.cos(np.pi / 96)
     cyl = m3.Manifold.cylinder(x1 - x0, r, r, 96).rotate([0.0, 90.0, 0.0]).translate([x0, c.y_center_m, c.z_center_m])
     return cyl
 
