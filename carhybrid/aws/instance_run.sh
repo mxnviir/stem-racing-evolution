@@ -153,7 +153,11 @@ for i, c in enumerate(m["cases"]):
            "DAF_FUNCS": g("funcs") or "D,L", "DAF_PRIMAL_ITERS": g("daf_primal_iters") or "300",
            "DAF_GMRES_TOL": g("gmres_tol") or "1e-6", "DAF_GMRES_ITERS": g("gmres_iters") or "6000",
            "DAF_GMRES_RESTART": g("gmres_restart") or "200", "DAF_PC_FILL": g("pc_fill") or "0",
-           "DAF_PC_LEVEL": g("pc_level") or "1"}
+           "DAF_PC_LEVEL": g("pc_level") or "1",
+           # frozen geometry (carhybrid/fixtures, owner 2026-11-30): the car is unpacked, nothing is built
+           "FIXTURE": g("fixture"),
+           # the geometry-free gradient check after the case (carhybrid/fd_check.sh)
+           "FD": "1" if c.get("fd") else "", "FD_TARGET": g("fd_target"), "FD_SIGMA_MM": g("fd_sigma_mm")}
     (d / f"{i:02d}_{c['name']}.env").write_text("".join(f"export {k}={shlex.quote(v)}\n" for k, v in env.items()))
 PY
 STOP_ON_FAIL=$(python3 -c "import json; print(1 if json.load(open('$M')).get('stop_on_fail', True) else 0)")
@@ -172,7 +176,15 @@ for E in "$W"/cases/*.env; do
   ( . "$E"; NP=${NP:-$PHYS}; SCORE_NP=${SCORE_NP:-$PHYS}
     export NP SCORE_NP CAR=$W/car_$NAME RUNNER_TEMP=$W/tmp ADJ=adj EVO=. OUT=out/$NAME
     rm -rf "$CAR"
-    if [ -n "${GENOME:-}" ]; then                 # an evolution genome (carhybrid/EVOLUTION.md): projected, then built
+    if [ -n "${FIXTURE:-}" ]; then                # frozen geometry: unpacked and checked against the manifest, never built
+      FX=carhybrid/fixtures/$FIXTURE.tgz
+      [ -f "$FX" ] || { echo "no fixture $FX"; exit 1; }
+      python3 -c "import hashlib, json, sys; m = json.load(open('carhybrid/fixtures/manifest.json'))['cars']['$FIXTURE'];
+h = hashlib.sha256(open('$FX', 'rb').read()).hexdigest(); sys.exit(0 if h == m['sha256'] and m['legal'] else 'fixture $FIXTURE: sha256 or legality does not match the manifest')" || exit 1
+      mkdir -p "$CAR" "$OUT"; tar -xzf "$FX" -C "$CAR"
+      cp "$CAR/rec.json" "$OUT/"; [ -f "$CAR/genome.json" ] && cp "$CAR/genome.json" "$CAR/genome_in.json" "$OUT/" 2>/dev/null
+      echo "fixture $FIXTURE: $(sha256sum "$FX" | cut -c1-12), built at $(python3 -c "import json; print(json.load(open('carhybrid/fixtures/manifest.json'))['frozen_sha'][:10])")"
+    elif [ -n "${GENOME:-}" ]; then               # an evolution genome (carhybrid/EVOLUTION.md): projected, then built
       mkdir -p "$OUT"
       if [ "${GENOME_PROJECT:-}" = lp ]; then
         python -W ignore carhybrid/genome.py project "$GENOME" "$OUT/genome_in.json" "$OUT/project.json" 2>&1 | tail -2
@@ -186,7 +198,11 @@ for E in "$W"/cases/*.env; do
       cp "$CAR/rec.json" "$OUT/" 2>/dev/null || true
       python -W ignore carhybrid/genome.py descr "$CAR/evo" "$OUT/descr.json" "$OUT/genome.json" || true
     fi
-    bash carhybrid/fine_adjoint.sh ) > "$W/current_job.log" 2>&1
+    bash carhybrid/fine_adjoint.sh; RC_FA=$?
+    if [ -n "${FD:-}" ] && [ "$RC_FA" = 0 ]; then         # the geometry-free gradient check on the same car and frame
+      NP=$PHYS bash carhybrid/fd_check.sh || echo "fd_check: could not be run"
+    fi
+    exit $RC_FA ) > "$W/current_job.log" 2>&1
   RC=$?
   mkdir -p "out/$NAME"; cp "$W/current_job.log" "out/$NAME/job.log"; rm -f "$W/current_job.log"
   # the results as the workflow's collect step keeps them (json, logs, npz up to 90 MB, renders), then to S3
@@ -195,10 +211,14 @@ for E in "$W"/cases/*.env; do
 import json, sys
 try: f = json.load(open(sys.argv[1]))
 except Exception: f = {}
+fd = {}
+try: fd = json.load(open(sys.argv[1].replace("fine_adjoint.json", "fd_check.json")))
+except Exception: pass
 print(json.dumps({k: f.get(k) for k in ("F1_pass", "F2_pass", "F3_pass", "F1_dafoam_vs_pipeline_drag", "F2_span_mN",
                                         "pipeline_drag_mN", "dafoam_D_mN", "cells")}
                  | {"peak_GB": (f.get("resources") or {}).get("peak_GB_whole_machine"),
-                    "wall_s": (f.get("resources") or {}).get("job_wall_s")}))
+                    "wall_s": (f.get("resources") or {}).get("job_wall_s")}
+                 | ({"FD_pass": fd.get("pass"), "FD_ratio": (fd.get("pairs", {}).get("p1") or {}).get("ratio")} if fd else {})))
 PY
 )
   python3 - "$W/status.json" "$NAME" "$RC" "$GATES" <<'PY'

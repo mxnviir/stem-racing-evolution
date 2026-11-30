@@ -83,10 +83,27 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
 fi
 mkdir -p "$WORKD/repo/adj"                                # the builder is vendored in the repository itself
 # results folders are not needed on the instance (it writes its own out/); everything else as the workflow checks out
-git archive HEAD | tar -x -C "$WORKD/repo" --exclude="carhybrid/results" --exclude="audit/results"
+# FROZEN code (owner 2026-11-30: the tests must not run the geometry engine that is still being changed): the
+# repository as it was at the fixtures' commit (carhybrid/fixtures/manifest.json: the gradient maps read the same
+# parametrisation the frozen cars were built with), with the test harness taken from HEAD on top. FROZEN=head ships
+# HEAD as it is (the old behaviour).
+FROZEN=${FROZEN:-$(python3 -c "import json; print(json.load(open('carhybrid/fixtures/manifest.json'))['frozen_sha'])" 2>/dev/null || echo head)}
+if [ "$FROZEN" != head ]; then
+  git cat-file -e "$FROZEN^{commit}" 2>/dev/null || { echo "frozen commit $FROZEN is not in this clone: git fetch"; exit 1; }
+  git archive "$FROZEN" | tar -x -C "$WORKD/repo" --exclude="carhybrid/results" --exclude="audit/results"
+  # the harness from HEAD: the AWS scripts, the job scripts, the fixtures, the batches, the gradient check
+  HARNESS=$(for p in carhybrid/aws carhybrid/cloud carhybrid/fixtures carhybrid/fine_adjoint.sh carhybrid/fd_check.py \
+                     carhybrid/fd_check.sh carhybrid/patch_daf.py carhybrid/request.json carhybrid/evolve/batches \
+                     carhybrid/loop/batches; do [ -z "$(git ls-tree HEAD "$p")" ] || echo "$p"; done)
+  # shellcheck disable=SC2086
+  git archive HEAD $HARNESS | tar -x -C "$WORKD/repo"
+  say "code: frozen at ${FROZEN:0:10} + harness from HEAD $(git rev-parse --short HEAD)"
+else
+  git archive HEAD | tar -x -C "$WORKD/repo" --exclude="carhybrid/results" --exclude="audit/results"
+fi
 git archive HEAD vendor/adjoint | tar -x -C "$WORKD/repo/adj" --strip-components=2     # the vendored adjoint code
 tar -czf "$WORKD/code.tgz" -C "$WORKD" repo
-say "code: repo $(git rev-parse --short HEAD) (builder vendored), adjoint ${ADJ_SHA:0:7}; $(du -h "$WORKD/code.tgz" | cut -f1)"
+say "code: ${FROZEN:0:10} (frozen; harness $(git rev-parse --short HEAD)), adjoint ${ADJ_SHA:0:7}; $(du -h "$WORKD/code.tgz" | cut -f1)"
 fi
 NCASES=$(python3 -c "import json; print(len(json.load(open('$WORKD/manifest.json'))['cases']))")
 MH=$(python3 -c "import json; print(json.load(open('$WORKD/manifest.json')).get('aws_max_hours') or '')")

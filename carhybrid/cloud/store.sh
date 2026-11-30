@@ -18,8 +18,18 @@ _bucket() { local r=${1#*://}; echo "${r%%/*}"; }
 _key() { local r=${1#*://}; [[ "$r" == */* ]] && echo "${r#*/}" || echo ""; }
 _oci() { oci os object "$@" ${OCI_NS:+--namespace "$OCI_NS"} ${OCI_CLI_AUTH:+--auth "$OCI_CLI_AUTH"}; }
 
+_fpath() { echo "/${1#file://}" | sed 's#^//*#/#'; }
+
 store_cp() {
   local src=$1 dst=$2
+  if [[ "$src" == file://* ]]; then
+    local f; f=$(_fpath "$src"); [ -f "$f" ] || return 1
+    if [ "$dst" = - ]; then cat "$f"; else cp "$f" "$dst"; fi; return
+  fi
+  if [[ "$dst" == file://* ]]; then
+    local f; f=$(_fpath "$dst"); mkdir -p "$(dirname "$f")"
+    if [ "$src" = - ]; then cat > "$f"; else cp "$src" "$f"; fi; return
+  fi
   if [[ "$src" == *://* ]]; then
     case $(_scheme "$src") in
       s3) $STORE_AWS s3 cp --only-show-errors "$src" "$dst" ;;
@@ -43,6 +53,7 @@ store_ls() {
   local u=$1 k
   k=$(_key "$u")
   case $(_scheme "$u") in
+    file) local d; d=$(_fpath "$u"); [ -d "$d" ] && find "$d" -maxdepth 1 -type f -printf '%f\n' ;;
     s3) $STORE_AWS s3 ls "$u" 2>/dev/null | awk '$1 != "PRE" {print $4}' ;;
     gs) gcloud storage ls "$u" 2>/dev/null | grep -v '/$' | sed "s#^gs://$(_bucket "$u")/${k}##" ;;
     oci) _oci list --bucket-name "$(_bucket "$u")" --prefix "$k" --all --query 'data[].name' --raw-output 2>/dev/null \
@@ -52,6 +63,7 @@ store_ls() {
 
 store_rm() {
   case $(_scheme "$1") in
+    file) rm "$(_fpath "$1")" 2>/dev/null ;;
     s3) $STORE_AWS s3 rm --only-show-errors "$1" ;;
     gs) gcloud storage rm --quiet "$1" ;;
     oci) _oci delete --bucket-name "$(_bucket "$1")" --name "$(_key "$1")" --force > /dev/null ;;
@@ -60,6 +72,7 @@ store_rm() {
 
 store_exists() {
   case $(_scheme "$1") in
+    file) [ -e "$(_fpath "$1")" ] ;;
     s3) $STORE_AWS s3 ls "$1" > /dev/null 2>&1 ;;
     gs) gcloud storage ls "$1" > /dev/null 2>&1 ;;
     oci) _oci head --bucket-name "$(_bucket "$1")" --name "$(_key "$1")" > /dev/null 2>&1 ;;
