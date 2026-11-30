@@ -184,6 +184,9 @@ else
   . "$VENV_DIR/bin/activate"
 fi
 python seedhybrid/patch_adj.py adj || finish "failed: patch_adj"
+# before the first score, not only before DAFoam (fine_adjoint.sh applies it again; idempotent): M1 fixes the score's
+# decomposePar (carhybrid/patch_daf.py)
+python carhybrid/patch_daf.py adj || finish "failed: patch_daf"
 # the builder is vendored in the repository (no run-time patches)
 # OpenFOAM's bashrc reads unset variables: source it without -u (as the workflow, whose steps have no -u)
 set +u; [ -f /usr/lib/openfoam/openfoam2412/etc/bashrc ] && . /usr/lib/openfoam/openfoam2412/etc/bashrc; set -u

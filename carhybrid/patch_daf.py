@@ -226,6 +226,29 @@ _MD.DAFoamSolver.solve_linear = _solve_linear
         old='''docker run --rm -u dafoamuser --shm-size=2g \\''',
         new='''docker run --rm -u dafoamuser --shm-size=${DAF_SHM:-16g} ${DAF_MEM:+--memory=$DAF_MEM --memory-swap=${DAF_MEMSWAP:-$DAF_MEM}} -e DAF_FUNCS -e DAF_KEEP_UNCONVERGED -e DAF_MAX_ASPECT -e DAF_MAX_NONORTH -e DAF_MAX_SKEW -e DAF_MAX_BADFACES \\''',
     ),
+    dict(
+        # AWS deploy 2026-11-30. snappyHexMesh -overwrite writes the LAYER stage's points to 0/polyMesh/points (time 0
+        # exists: the fields), while faces/owner/neighbour/pointLevel go to constant/polyMesh. constant/polyMesh/points
+        # keeps the SNAP stage's fewer points (team fixture, OpenFOAM 2412.260127, the build install_openfoam.sh pins:
+        # bg 4.5 120,321 vs nPoints 153,705; bg 8.12 547,252 vs 690,274). checkMesh and a serial solve read time 0 and
+        # see the right mesh; decomposePar reads constant, so it indexes past the end of the stale points: processor
+        # points of uninitialised memory (-nan, 1e-309) and SIGFPE in boundBox, for every cut tried (scotch and
+        # hierarchical, 4 to 64 ranks). This is the "intermittent" decomposePar SIGFPE of plumb2/plumb3. With the
+        # layer points moved into constant both meshes decompose at 32 and 64 ranks and checkMesh reads the same mesh.
+        # Only where the files sit changes: no cell, face or point moves.
+        id="M1_layer_points_to_constant",
+        file="part2-simulation/openfoam_case.py",
+        old='''        _run("snappyHexMesh -overwrite", run, bashrc, "snappyHexMesh.log", timeout_s)
+''',
+        new='''        _run("snappyHexMesh -overwrite", run, bashrc, "snappyHexMesh.log", timeout_s)
+        # carhybrid/patch_daf.py M1: the layer stage's points, written to 0/polyMesh, belong with its faces in constant
+        _stray = run / "0" / "polyMesh"
+        if (_stray / "points").exists():
+            shutil.move(str(_stray / "points"), str(run / "constant" / "polyMesh" / "points"))
+            shutil.rmtree(_stray, ignore_errors=True)
+            print("[openfoam_case] snappy wrote the final points to 0/polyMesh: moved to constant/polyMesh", flush=True)
+''',
+    ),
 ]
 
 
