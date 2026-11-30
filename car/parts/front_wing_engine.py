@@ -153,12 +153,13 @@ def _ray_hit(m, o, d):
     return loc[np.argmin(np.linalg.norm(loc - o, axis=1))]
 
 
-def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None):
+def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None, judged_nose_m=None):
     """The wing and its pylons, right halves (trimesh, metres), for this nose. wheel = (x_axle, y_inner,
     R) of the front wheel. Returns {"wing": trimesh, "pylons": trimesh or None, "gates": {...}, "info": {...}}.
     A wing the nose does not hold, closer than 5 mm to it, is lowered by what it lacks and built again
-    (down to the track's own 5 mm)."""
-    r = _build_once(d, nose_half_m, x_front_mm, wheel, body_half_m)
+    (down to the track's own 5 mm). judged_nose_m: the nose as printed and judged (nose_split's piece), if it is not
+    nose_half_m (the drawn nose the wing is placed on): T8.7 is measured to it."""
+    r = _build_once(d, nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
     if d.pieces == 1 and not r["info"].get("held_by_nose") and not r["info"].get("struts"):
         # one wing across the centre line is held only by the nose it runs through (T1.7): moved to the
         # nose's own height at its chord, then built again
@@ -167,7 +168,7 @@ def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None):
         sx = nose.section(plane_origin=[xm, 0, 0], plane_normal=[1.0, 0, 0])
         if sx is not None:
             zc = 0.5 * float(sx.vertices[:, 2].min() + sx.vertices[:, 2].max())
-            r2 = _build_once(dataclasses.replace(d, z_mm=zc), nose_half_m, x_front_mm, wheel, body_half_m)
+            r2 = _build_once(dataclasses.replace(d, z_mm=zc), nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
             r2["info"]["moved_to_the_nose_mm"] = round(zc - r["info"]["z_mm"], 2)
             r = r2
     for _ in range(3):
@@ -175,7 +176,7 @@ def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None):
         if short <= 0 or r["info"].get("held_by_nose"):
             break
         d = dataclasses.replace(d, z_mm=r["info"]["z_mm"] - short - MARGIN_MM)
-        r2 = _build_once(d, nose_half_m, x_front_mm, wheel, body_half_m)
+        r2 = _build_once(d, nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
         r2["info"]["lowered_for_clear_air_mm"] = r["info"].get("lowered_for_clear_air_mm", 0.0) + short + MARGIN_MM
         r = r2
     # evo_patches L4: T8.6.1 is measured from the side strut where it leaves the wing's root (its flare), not
@@ -185,19 +186,19 @@ def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None):
         if short <= 0:
             break
         d = dataclasses.replace(d, z_mm=r["info"]["z_mm"], tip_y_mm=r["info"]["tip_y_mm"] + short + MARGIN_MM + 0.2)
-        r2 = _build_once(d, nose_half_m, x_front_mm, wheel, body_half_m)
+        r2 = _build_once(d, nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
         r2["info"]["tip_moved_for_T8.6.1_mm"] = r["info"].get("tip_moved_for_T8.6.1_mm", 0.0) + short + MARGIN_MM + 0.2
         if min(r2["gates"].values()) < min(r["gates"].values()) and -r2["gates"].get("T8.6.1_fw_segment", 0.0) >= short:
             break                                          # no better: keep the first
         r = r2
-    return _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m)
+    return _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
 
 
 T87_PARTS = ("T8.7_fw_nose", "T8.7_fw_body")
 T87_MOVES = ((-1.0, 0.0), (1.0, 0.0), (-2.0, 0.0), (2.0, 0.0), (0.0, 2.0), (0.0, 4.0), (-2.0, 2.0), (2.0, 2.0))
 
 
-def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m):
+def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m=None):
     """A wing short of T8.7 against the nose, the body or its own pylons (a nose that runs close over it beyond
     the joint, which lowering alone does not fix when the nose holds the wing) is tried at a few other heights
     (mm) and trailing-edge gaps ahead of Ref A: the first placement passing every gate is kept, else the one
@@ -234,7 +235,7 @@ def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m):
             z_c += step * (1.0 if v[2] > 0 else -1.0)
         else:
             g_c += step if v[0] < 0 else -step               # te_gap up = the wing forward (-x)
-        q = _build_once(dataclasses.replace(d, z_mm=z_c, te_gap_mm=g_c), nose_half_m, x_front_mm, wheel, body_half_m)
+        q = _build_once(dataclasses.replace(d, z_mm=z_c, te_gap_mm=g_c), nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
         tried.append(("directed", round(z_c - z0, 2), round(g_c - gap0, 2), round(min(q["gates"].values()), 3)))
         if min(q["gates"].values()) >= 0:
             q["info"]["placed_for_T8.7"] = {"from": [z0, gap0], "tried": tried, "short_before_mm": round(short(r), 3)}
@@ -244,7 +245,7 @@ def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m):
         cur = q
     for dz, dg in moves:
         q = _build_once(dataclasses.replace(d, z_mm=z0 + dz, te_gap_mm=gap0 + dg), nose_half_m, x_front_mm, wheel,
-                        body_half_m)
+                        body_half_m, judged_nose_m)
         tried.append((dz, dg, round(min(q["gates"].values()), 3)))
         if min(q["gates"].values()) >= 0:
             best = q
@@ -255,7 +256,7 @@ def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m):
     return best
 
 
-def _build_once(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None):
+def _build_once(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None, judged_nose_m=None):
     import support_engine as se
     import trimesh
     ref_a = x_front_mm - 16.0
@@ -382,7 +383,10 @@ def _build_once(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=
         Pm = mf.Manifold.batch_boolean(pylons, mf.OpType.Add) ^ se._box(-1e3, 1e3, 0.0, 1e3, -1e3, 1e3)
         pyl = wl.to_trimesh(Pm)
     info["supported"] = bool(held or placed)
-    gates = measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info)
+    judged = nose
+    if judged_nose_m is not None:
+        judged = judged_nose_m.copy(); judged.apply_scale(1e3)
+    gates = measure(d, wing, pyl, judged, ref_a, wheel, body_half_m, info)
     wing.apply_scale(1e-3)
     if pyl is not None:
         pyl.apply_scale(1e-3)

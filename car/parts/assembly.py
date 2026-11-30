@@ -415,7 +415,10 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
         # with the nose (nose.stl), and every T8 rule measured
         if nm is None:
             raise ValueError("the generated front wing needs a nose to hold it")
-        res = fwe.build(front, (nm_drawn or nm)["nose"], x_front_mm, (x_front_mm, FY, R), body)   # (nose_material)
+        # placed on the drawn nose (it holds the wing behind the print's cut too); T8.7 judged on the printed nose,
+        # the file the referee reads (the two differ: OS5 passed the engine at the drawn nose, 4.30 mm at the print)
+        res = fwe.build(front, (nm_drawn or nm)["nose"], x_front_mm, (x_front_mm, FY, R), body,
+                        judged_nose_m=nm["nose"] if (nm_drawn is not None and nm is not nm_drawn) else None)
         if front_field is not None:                       # support_field.py: the pylons as a field the searches design
             import support_field as sf
             pyl, fg, finf = sf.build_front(res, (nm_drawn or nm)["nose"], body, x_front_mm, front_field)
