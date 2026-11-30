@@ -692,7 +692,8 @@ def share(src_results, campaign, evo=None):
     if len(P.get("parts") or {}) <= 1 and missing:
         print(f"{campaign}: {len(missing)} cases not in {sb}: {missing[:4]}", file=sys.stderr)
         return EXIT_REFUSED
-    return advance(str(dst), f"shared:{sb}", evo)
+    # repo-relative, as the workflow passes it: the other part of a two-part generation is ingested on a runner
+    return advance(rel(dst), f"shared:{sb}", evo)
 
 
 def screen(rec_p, case_p, out_p):
