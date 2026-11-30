@@ -373,7 +373,11 @@ Legal (strict referee, O12): geo_fix3 OS0, OS8; geo_fix4 OS0, OL1 (OS8 then fail
   - *Finalist joints hang:* `joints.make_all` does not finish in 65 min on the simple box bodies of
     test_components::test_manufacturing_files_are_whole_closed_parts_in_mm and
     test_strip_fit::test_floor_high_car_is_built_milled_judged_and_timed_as_one_rod (every other test in those files
-    passes). It hung before d803a53 too. Phase 2 (finalist joints).
+    passes). It hung before d803a53 too. Phase 2 (finalist joints). Where (a 20 min stack dump, both tests):
+    `joints.sliver_wedges`, the morphological opening `work.minkowski_difference(ball)` (manifold3d 3.5.4) on the
+    pocketed foam: on these bodies it does not finish, and on the sliver tests' small parts it returns a wrong
+    opening (the three failing sliver tests). Needs another opening (e.g. a distance transform on a fine grid
+    within the pocket's band).
   - *Axle height (Phase 2):* the wheel supports and the wheels' mass are placed at R - 0.3 mm (the CFD's wheel
     sink); the real car sits on R, 0.3 mm higher than designed.
 
