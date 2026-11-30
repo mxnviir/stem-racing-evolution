@@ -208,8 +208,17 @@ def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m):
     if short(r) <= 0:
         return r
     z0, gap0 = r["info"]["z_mm"], r["info"].get("te_gap_used_mm", d.te_gap_mm)
+    moves = list(T87_MOVES)
+    # a wing already at its lowest (5 mm over the track) that runs under the nose's belly can only go up: into
+    # the nose's own height at its chord, where the nose surrounds the roots instead of hanging over them
+    nose = nose_half_m.copy(); nose.apply_scale(1e3)
+    xm = r["info"]["x_le_root_mm"] + 0.5 * d.chord_mm
+    sx = nose.section(plane_origin=[xm, 0, 0], plane_normal=[1.0, 0, 0])
+    if sx is not None:
+        zc = 0.5 * float(sx.vertices[:, 2].min() + sx.vertices[:, 2].max())
+        moves += [(zc - z0 + dz, 0.0) for dz in (0.0, -1.5, 1.5)]
     best, tried = r, []
-    for dz, dg in T87_MOVES:
+    for dz, dg in moves:
         q = _build_once(dataclasses.replace(d, z_mm=z0 + dz, te_gap_mm=gap0 + dg), nose_half_m, x_front_mm, wheel,
                         body_half_m)
         tried.append((dz, dg, round(min(q["gates"].values()), 3)))

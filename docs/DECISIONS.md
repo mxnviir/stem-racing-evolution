@@ -354,6 +354,9 @@ Campaign dispatch is paused (`carhybrid/DISPATCH_PAUSED`, owner 2026-11-30) unti
     (foam over slot 0.03 mm), OS11 (no front support).
   - *Rear wing export:* the test case "nothing under the tips: curving in to the spine" is not a volume after an
     ASCII STL round trip (failing before d803a53 too).
+  - *Test shards that never finished:* tests.yml's car/parts shards 1 and 3 ran into the 90 min cap and were
+    cancelled on every run since at least 2026-11-29, so their failures were never seen. Among them, three
+    sliver-wedge tests (finalist joints: `joints.sliver_wedges`) fail identically at 011b7d9, before d803a53.
   - *Axle height (Phase 2):* the wheel supports and the wheels' mass are placed at R - 0.3 mm (the CFD's wheel
     sink); the real car sits on R, 0.3 mm higher than designed.
 
