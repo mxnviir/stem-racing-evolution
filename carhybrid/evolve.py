@@ -6,7 +6,7 @@
                                     [--bo-children N] [--bo-mode operator|champion]
         where the layout search sits (ARCHITECTURES §4b): none (default; BO-0), --layouts warm start (BO-2),
         --layouts + --freeze-layout (BO-1), --bo-children N (BO-4, operator) or with --bo-mode champion (BO-3)
-                                    [--grad-backend github|aws]
+                                    [--grad-backend github|aws] [--inheritance lamarck|baldwin] [--frames 1|2]
     python carhybrid/evolve.py advance <results dir> <run id>      (exit 0 next generation written: NEXT_BATCH= and,
                                     with the aws backend, NEXT_AWS_BATCH=; 5 waiting for the generation's other half;
                                     3 campaign done)
@@ -443,7 +443,10 @@ def next_batch(S):
                 child = GN.mutate(ga, rng)
             child["id"] = None
             gid = add_design(S, child, S["gen"], kind)
-            mine.append(score_case(S, batch, gid, int(rng.integers(4))))
+            k0 = int(rng.integers(4))
+            mine.append(score_case(S, batch, gid, k0))
+            if S.get("frames", 1) >= 2:                       # Q11: every new car on two frames (k, k + 2)
+                mine.append(score_case(S, batch, gid, (k0 + 2) % 4))
         sent = {c.get("id") for c in mine[:max(J, 1)]}
         for c in mine[max(J, 1):]:                            # past the cap: not dispatched, so not left "pending"
             r = S["designs"].get(c.get("id"))
@@ -477,7 +480,10 @@ def ingest(S, Rs, evo):
         if r is None:
             continue
         pg = D / "genome.json"
-        if pg.exists():                                       # the projected genome: what was built (Lamarckian)
+        if pg.exists() and S.get("inheritance", "lamarck") == "baldwin":
+            # Q5 Baldwinian: the genome is kept as given (the car is still scored as built); the built one is kept apart
+            r["built_genome"] = rel(D / "genome.json")
+        elif pg.exists():                                     # the projected genome: what was built (Lamarckian)
             GN.save(GN.load(pg), ROOT / r["genome"])
             (camp_dir(S["campaign"]) / "shapes" / f"{gid}.npy").unlink(missing_ok=True)   # its cached shape is stale
         rec = load(D / "rec.json")
@@ -578,7 +584,7 @@ def update_shares(S):
 # ------------------------------------------------------------------ commands
 def init(campaign, kinds=("surfaces", "levelset"), seeds=8, gens=12, jobs=20, seed=20261128, adjoint_from=1,
          grad_backend="github", arch="B", retune=False, layouts=None, freeze_layout=False, bo_children=0,
-         bo_mode="operator"):
+         bo_mode="operator", inheritance="lamarck", frames=1):
     """arch (carhybrid/ARCHITECTURES.md): A = evolution without the adjoint (then `polish`), B = memetic, D = memetic
     with the adjoint screening most new children. C runs as loop arms per individual (`bilevel`)."""
     assert arch in ("A", "B", "D"), arch
@@ -589,7 +595,8 @@ def init(campaign, kinds=("surfaces", "levelset"), seeds=8, gens=12, jobs=20, se
     S = {"campaign": campaign, "kinds": list(kinds), "seeds": seeds, "gens": gens, "jobs": jobs, "seed": seed,
          "adjoint_from": adjoint_from, "grad_backend": grad_backend, "arch": arch, "retune": bool(retune),
          "layouts": [list(map(float, x)) for x in (layouts or [])], "freeze_layout": bool(freeze_layout and layouts),
-         "bo_children": int(bo_children), "bo_mode": bo_mode, "gen": 0, "designs": {}, "share": {k: 1.0 / len(kinds) for k in kinds},
+         "bo_children": int(bo_children), "bo_mode": bo_mode, "inheritance": inheritance, "frames": int(frames),
+         "gen": 0, "designs": {}, "share": {k: 1.0 / len(kinds) for k in kinds},
          "noise": {"prior_s": NOISE_PRIOR_S, "prior_dof": NOISE_PRIOR_DOF, "ss": 0.0, "dof": 0}, "runs": []}
     rng = np.random.default_rng(seed)
     batch = f"evo_{campaign}_g0"
@@ -601,6 +608,8 @@ def init(campaign, kinds=("surfaces", "levelset"), seeds=8, gens=12, jobs=20, se
             g = GN.seed(kind, gen, rng, genes=lays[j % len(lays)] if lays else None)   # BO-1 / BO-2: the BO's layouts
             gid = add_design(S, g, 0, kind)
             cases.append(score_case(S, batch, gid, j % 4, screen=False))
+            if int(frames) >= 2:
+                cases.append(score_case(S, batch, gid, (j + 2) % 4, screen=False))
     save(EVO / "batches" / f"{batch}.json", cases)
     S["pending"] = {"batch": batch, "parts": {batch: None},
                     "cases": [{k: c.get(k) for k in ("name", "id", "mode", "k")} for c in cases]}
@@ -707,7 +716,8 @@ def main(argv):
                     retune="--retune" in argv,
                     layouts=json.loads(Path(opt("--layouts")).read_text()) if opt("--layouts") else None,
                     freeze_layout="--freeze-layout" in argv, bo_children=int(opt("--bo-children", 0)),
-                    bo_mode=opt("--bo-mode", "operator"))
+                    bo_mode=opt("--bo-mode", "operator"), inheritance=opt("--inheritance", "lamarck"),
+                    frames=int(opt("--frames", 1)))
     if cmd == "advance":
         return advance(argv[1], argv[2], opt("--evo"))
     if cmd == "status":

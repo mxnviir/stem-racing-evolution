@@ -160,3 +160,30 @@ def test_bo_placement_operator_and_champion(env):
         for r in bo:
             p = S["designs"][r["parents"][0]]
             assert r["kind"] == p["kind"] and r.get("body_from")
+
+
+def test_two_frames_and_baldwinian(env):
+    """Q11 --frames 2: every seed and every new child on two frames. Q5 --inheritance baldwin: the built genome is kept
+    apart; the design's own genome file is not rewritten."""
+    assert EV.init("tf", seeds=2, gens=2, jobs=8, arch="A", adjoint_from=99, frames=2, inheritance="baldwin") == 0
+    S = json.loads((EV.EVO / "tf" / "state.json").read_text())
+    assert len(S["pending"]["cases"]) == 8                       # 2 seeds x 2 kinds x 2 frames
+    ks = {}
+    for c in S["pending"]["cases"]:
+        ks.setdefault(c["id"], set()).add(c["k"])
+    assert all(len(v) == 2 for v in ks.values())
+    gid = next(iter(S["designs"]))
+    p = CH.parent / S["designs"][gid]["genome"]
+    before = p.read_text()
+    R = fake_results(env, S, lambda gid, k: 233.0 + (int(gid[1:]) % 7))
+    built = json.loads(before); built["fitted_from_build"] = True
+    (R / S["pending"]["cases"][0]["name"] / "genome.json").write_text(json.dumps(built))
+    EV.advance(str(R), "0")
+    S = json.loads((EV.EVO / "tf" / "state.json").read_text())
+    assert p.read_text() == before                               # Baldwinian: the genome as given
+    assert any(d.get("built_genome") for d in S["designs"].values())
+    cases = json.loads((EV.EVO / "batches" / f"{S['pending']['batch']}.json").read_text())
+    new = {}
+    for c in cases:
+        new.setdefault(c["id"], set()).add(c["k"])
+    assert any(len(v) == 2 for v in new.values())                # children on two frames
