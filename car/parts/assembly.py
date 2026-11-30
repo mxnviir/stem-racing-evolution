@@ -313,8 +313,11 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
         rk = MODEL_BLOCK_BORE_DIA_MM / 2 + MIN_MACHINED_WALL_MM
         x0 = face - MODEL_BLOCK_BORE_DEPTH_MM - MIN_MACHINED_WALL_MM
         chamber = mf.Manifold.cylinder(face - x0, rk, rk, 96).rotate([0.0, 90.0, 0.0]).translate([x0, 0.0, CHAMBER_AXIS_Z_MM])
-        res = se.build(support, body, [("front", x_front_mm, R - SINK_MM, R, FY, f.total_width, hubs[0]),
-                                       ("rear", x_rear, R - SINK_MM, R, RY, r.total_width, hubs[1])], out_dir=out,
+        # the axle at R: the car stands on its wheels (SINK_MM is the CFD's contact patch only, the wheel meshes and
+        # their rotation origins above). At R - 0.3 the real car rode 0.3 mm higher than designed (T5.2, T4.4.4, the
+        # COM: R12) and the supports sat 0.3 mm off Part 1's axle zones, which are at R
+        res = se.build(support, body, [("front", x_front_mm, R, R, FY, f.total_width, hubs[0]),
+                                       ("rear", x_rear, R, R, RY, r.total_width, hubs[1])], out_dir=out,
                        keep_out_mm=chamber)
         sup = [res["support"]]
         support_kg = tuple(res["net_kg_each"])               # per side: the part and its hubcap, less the foam it replaces
@@ -340,16 +343,16 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
                 (support.disc_front, support.disc_rear), wh.hub_span_mm()):
             # the pod's channel comes from THIS body at this axle, so the
             # support follows the body through the search and the sizing
-            ch = bsm.pod_channel(support, body, x, R - SINK_MM, R) if support.pod else {}
-            bm = bsm.build(support, x, R - SINK_MM, y_in, w, disc, hub_mm=hub, R_mm=R, channel=ch,
+            ch = bsm.pod_channel(support, body, x, R, R) if support.pod else {}
+            bm = bsm.build(support, x, R, y_in, w, disc, hub_mm=hub, R_mm=R, channel=ch,
                            mode=(support_modes or {}).get(tag))
             info.setdefault("support_mode", {})[tag] = bm["support_mode"]
-            gates.update(bsm.gates(support, bm, x, R - SINK_MM, R, tag))
+            gates.update(bsm.gates(support, bm, x, R, R, tag))
             if bm["_pod"]:
                 info.setdefault("pod", {})[tag] = ch
                 half = ch["length_mm"] / 2
-                corner = max(math.hypot(half, R - SINK_MM - ch["z_floor_mm"]),
-                             math.hypot(half, ch["z_arch_mm"] - (R - SINK_MM)))
+                corner = max(math.hypot(half, R - ch["z_floor_mm"]),
+                             math.hypot(half, ch["z_arch_mm"] - R))
                 gates[f"T7.12.1_{tag}_pod_in_cylinder"] = R - corner
                 gates[f"machining_{tag}_foam_over_pod"] = ch["z_body_top_mm"] - ch["z_arch_mm"] - 4.0
             sup.append(bm["support"])
@@ -572,7 +575,7 @@ def write_mass_report(asm: dict, path) -> dict:
     wd, fhk = asm["wheel_design"], asm["fixed_hardware_kwargs"]
     for tag, x in (("front", asm["x_front_mm"]), ("rear", asm["x_front_mm"] + asm["W_mm"])):
         R = wd[tag]["R_mm"]
-        rows[f"wheels_{tag}_x2"] = (2.0 * wd[tag]["mass_g"], [x, 0.0, R - SINK_MM])
+        rows[f"wheels_{tag}_x2"] = (2.0 * wd[tag]["mass_g"], [x, 0.0, R])         # the real car's axle
     hc = fhk["halo_com"]
     rows["halo_and_helmet"] = (fhk["halo_mass_kg"] * 1e3, [hc[0] * 1e3, 0.0, hc[2] * 1e3])
     if asm.get("ballast_g"):
