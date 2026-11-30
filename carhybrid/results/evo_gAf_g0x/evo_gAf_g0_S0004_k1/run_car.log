@@ -1,0 +1,36 @@
+[run_car 12:48:32] 1-2 BODY + PARTS: parametric body sized against the manufactured parts [peak 0.1 GB]
+[run_car 12:48:43]   nose: printed ahead of x 39.40 mm (thin), foam 0.00 mm to Ref A, tenon no [peak 0.5 GB]
+Traceback (most recent call last):
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 509, in <module>
+    main()
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 459, in main
+    geom, S["body"], asm = build_car(a, out, **dict(p4kw))
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 168, in build_car
+    geom, info, asm, body, err = run(t, pass_)
+                                 ^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 157, in run
+    asm = parts_and_joints(a, out, geom, out / "body_half.stl", "parts",
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 80, in parts_and_joints
+    asm = p4.build(a.W, a.x_front, a.d_halo, str(body_stl), str(out / parts_dir), **p4kw)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/parts/assembly.py", line 250, in build
+    res = se.build(support, body, [("front", x_front_mm, R - SINK_MM, R, FY, f.total_width, hubs[0]),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/parts/support_engine.py", line 864, in build
+    r, _g = _build_axle_checked(sd, body_mm, x, z, R, y_in, w, hub, tag)     # evo_patches L3
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/parts/support_engine.py", line 839, in _build_axle_checked
+    g = gates(r, tag)
+        ^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/parts/support_engine.py", line 809, in gates
+    step = underside_step(_to_trimesh(r["body_local"]), part, g["x_axle"] + np.array([-0.3, 0.0, 0.3]) * c,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/parts/support_engine.py", line 771, in underside_step
+    z = np.minimum(first(body_tm), first(part_tm)).reshape(X.shape)
+                                   ^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/parts/support_engine.py", line 769, in first
+    np.minimum.at(z, ri, loc[:, 2])
+                         ~~~^^^^^^
+IndexError: too many indices for array: array is 1-dimensional, but 2 were indexed
