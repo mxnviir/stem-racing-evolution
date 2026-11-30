@@ -2986,10 +2986,9 @@
     "layout": "team",
     "u": "zero",
     "fixture": "team",
-    "name": "fz_gmres_team_fill1_k0",
+    "name": "fz_gmres_team_restart400_k0",
     "k": 0,
     "bg_div": 12.889,
-    "pc_fill": 1,
     "gmres_restart": 400
    },
    {
@@ -2997,12 +2996,11 @@
     "layout": "team",
     "u": "zero",
     "fixture": "team",
-    "name": "fz_gmres_team_lvl2_k0",
+    "name": "fz_gmres_team_fill1_k0",
     "k": 0,
     "bg_div": 12.889,
-    "pc_level": 2,
     "pc_fill": 1,
-    "gmres_restart": 400
+    "gmres_restart": 200
    }
   ]
  },
@@ -3032,7 +3030,7 @@
  "_plumb2_note": "2026-11-28: plumb1 lost both runners ~85 min into DAFoam (bg_div 4.5 ~129 k cells outgrew 16 GB). plumb2: bg_div 4.2 (~110 k cells), the DAFoam container capped at 13 GB RAM + 8 GB swap (patch_daf R1), and a level-set genome's gradient (the projected streamline seed, legal locally) through genome_grad.py.",
  "_plumb3_note": "plumb2's three cases again (2026-11-29) on the current code: decomposePar SIGFPE retried in both wordings; DAFoam on hosted runners capped at 12 GB with no swap (plumb2's L01 case lost its runner); rule CSG, the 24 mm halo joint and the support sizing fix in the builder; wing_grad holding non-smooth numbers and clipped sides as faces",
  "_plumb4_note": "plumb3 found: the Krylov adjoint's Jacobian colouring needs more than the 12 GB cap at 120 k cells (both killed cleanly, logs kept); DAFoam's primal agrees with the pipeline's score to 0.04 % (drag and lift); the level-set car's decomposePar SIGFPE is deterministic (4 of 4). plumb4: the team car and the level-set genome at bg_div 3.4 (~70 k cells, to fit at ~150 kB per cell), with decomposePar falling back to a hierarchical cut",
- "_fz_note": "Frozen-geometry AWS tests (docs/AWS_TESTS.md; owner 2026-11-30: no geometry engine in the tests): every car is a fixture (carhybrid/fixtures, built once at the frozen commit and checked legal), the code shipped is the frozen commit plus the test harness (launch.sh FROZEN). fz_smoke: the chain at 129 k cells; fz_f0: F0 memory law and F1-F3 at 0.74 / 1.24 / 2.12 M cells, plus the geometry-free gradient check (fd_check) at 2.12 M; fz_p1f: frames 1-3; fz_org_adj: the 5 legal organic seeds' production gradients, each with fd_check (G3 without the builder); fz_gmres: only if F3 misses in fz_f0.",
+ "_fz_note": "Frozen-geometry AWS tests (docs/AWS_TESTS.md; owner 2026-11-30: no geometry engine in the tests): every car is a fixture (carhybrid/fixtures, built once at the frozen commit and checked legal), the code shipped is the frozen commit plus the test harness (launch.sh FROZEN). fz_smoke: the chain at 129 k cells; fz_f0: F0 memory law and F1-F3 at 0.74 / 1.24 / 2.12 M cells, plus the geometry-free gradient check (fd_check) at 2.12 M; fz_p1f: frames 1-3; fz_org_adj: the 5 legal organic seeds' production gradients, each with fd_check (G3 without the builder); fz_gmres: only if F3 misses in fz_f0; on the 512 GB machine the longer restart first, the fuller preconditioner second (more memory: run it only if fz_f0's 2.12 M peak left > 100 GB free). The runner skips any case whose predicted peak exceeds 92 % of RAM (instance_run.sh memory guard).",
  "_fz_f0_aws_max_hours": 24,
  "_fz_p1f_aws_max_hours": 24,
  "_fz_org_adj_aws_max_hours": 36,

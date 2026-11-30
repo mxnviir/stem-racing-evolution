@@ -34,7 +34,9 @@ for BATCH in "$@"; do
   fi
   say "$BATCH: run $RUN_ID in $RW"
   if [ -f "$SETUP_DONE" ]; then SKIP=1; VENV_USE=$(cat "$SETUP_DONE"); else SKIP=0; VENV_USE=$RW/venv; fi
-  ( export W=$RW RUN_ID STORE=file://$STORE_DIR BUCKET=local NO_POWEROFF=1 WORKER=0 SKIP_SETUP=$SKIP VENV=$VENV_USE CLOUD=local
+  # MEM_HISTORY: earlier fz_ batches' measured peaks feed the memory guard (instance_run.sh)
+  ( export W=$RW RUN_ID STORE=file://$STORE_DIR BUCKET=local NO_POWEROFF=1 WORKER=0 SKIP_SETUP=$SKIP VENV=$VENV_USE CLOUD=local \
+           MEM_HISTORY=$ROOT/carhybrid/results
     bash "$RW/repo/carhybrid/aws/instance_run.sh" ) 2>&1 | tee -a "$RW/instance.log"
   PHASE=$(python3 -c "import json; print(json.load(open('$RW/status.json')).get('phase', '?'))" 2>/dev/null || echo "?")
   [ "$SKIP" = 0 ] && [ -f "$RW/venv/bin/activate" ] && [[ "$PHASE" != failed:* ]] && echo "$RW/venv" > "$SETUP_DONE"

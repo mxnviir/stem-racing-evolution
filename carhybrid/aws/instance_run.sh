@@ -173,6 +173,54 @@ for E in "$W"/cases/*.env; do
   status running "$NAME"; say "case $NAME: start"; push_status
   # resume (launch.sh RESUME=<run_id>): a case already finished in this run's S3 folder is not run again
   if store_exists "$PREFIX/out/$NAME/fine_adjoint.json"; then say "case $NAME: already in storage, skipped"; continue; fi
+  # memory guard (owner 2026-11-30: the machine has 512 GB): the case's peak predicted from the cases already measured
+  # (this run's out/ and MEM_HISTORY, e.g. the repository's carhybrid/results): peak = a + b x cells, cells from
+  # bg_div by the measured power law. A case predicted over MEM_FRAC (0.92) of RAM is skipped, not run into the OOM
+  # killer hours in. MEM_GUARD=0 turns it off.
+  if [ "${MEM_GUARD:-1}" = 1 ]; then
+    MEMV=$(python3 - "$E" "out" "${MEM_HISTORY:-}" "${MEM_FRAC:-0.92}" <<'PY'
+import glob, json, re, sys
+import numpy as np
+env, here, hist, frac = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
+kv = dict(re.findall(r"export (\w+)='?([^'\n]*)'?", open(env).read()))
+bg = float(kv.get("BG_DIV") or 12.889)
+ram = int(open("/proc/meminfo").read().split("MemTotal:")[1].split()[0]) / 1048576
+pts = []
+for f in glob.glob(f"{here}/*/fine_adjoint.json") + (glob.glob(f"{hist}/fz_*/*/fine_adjoint.json") if hist else []):
+    try:
+        j = json.load(open(f)); r = j.get("resources") or {}
+        cells, pk = j.get("cells"), r.get("peak_GB_whole_machine")
+        case = json.load(open(f.replace("fine_adjoint.json", "result.json"))).get("case") or {}
+        b = float(case.get("bg_div")) if isinstance(case, dict) and case.get("bg_div") else None
+        if cells and pk and not j.get("primal_only"):
+            pts.append((float(cells), float(pk), b))
+    except Exception:
+        pass
+cb = [(c, b) for c, _, b in pts if b]
+if len({round(c) for c, _, _ in pts}) < 2 or not cb:
+    print(f"ok no prediction yet ({len(pts)} measured case(s)); RAM {ram:.0f} GB"); sys.exit()
+c_, b_ = np.array([x[0] for x in cb]), np.array([x[1] for x in cb])
+p = np.polyfit(np.log(b_), np.log(c_), 1) if len(set(b_)) >= 2 else (2.4, np.log(c_[0]) - 2.4 * np.log(b_[0]))
+cells = float(np.exp(np.polyval(p, np.log(bg))))
+C, P = np.array([x[0] for x in pts]), np.array([x[1] for x in pts])
+a1, a0 = np.polyfit(C, P, 1)
+pred = a0 + a1 * cells
+print(("skip" if pred > frac * ram else "ok") + f" predicted {pred:.0f} GB at ~{cells / 1e6:.2f} M cells (RAM {ram:.0f} GB, limit {frac * ram:.0f})")
+PY
+)
+    say "case $NAME: memory: $MEMV"
+    if [[ "$MEMV" == skip* ]]; then
+      mkdir -p "out/$NAME"; echo "{\"skipped\": \"memory: $MEMV\"}" > "out/$NAME/skipped.json"
+      store_sync_results "out/$NAME" "$PREFIX/out/$NAME"
+      python3 - "$W/status.json" "$NAME" "$MEMV" <<'PY'
+import json, sys
+p, n, why = sys.argv[1:4]
+s = json.load(open(p)); s.setdefault("cases", {})[n] = {"exit": None, "skipped": "memory: " + why}
+json.dump(s, open(p, "w"), indent=1)
+PY
+      continue
+    fi
+  fi
   ( . "$E"; NP=${NP:-$PHYS}; SCORE_NP=${SCORE_NP:-$PHYS}
     export NP SCORE_NP CAR=$W/car_$NAME RUNNER_TEMP=$W/tmp ADJ=adj EVO=. OUT=out/$NAME
     rm -rf "$CAR"

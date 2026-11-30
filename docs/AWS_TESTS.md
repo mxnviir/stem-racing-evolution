@@ -1,7 +1,7 @@
 # AWS tests: what runs, how to run it, what to do with the results
 
 Owner, 2026-11-30: *"AWS is here. Get me a report with all of the tests, how to execute them, what to do, and an ETA on a
-64-core 768 GB machine. The tests must not use the geometry engine and other unproved parts of the repo, only the things
+64-core 768 GB machine [later: 512 GB]. The tests must not use the geometry engine and other unproved parts of the repo, only the things
 we are actually testing."*
 
 ## 1. The rule: frozen geometry, nothing built
@@ -25,8 +25,8 @@ crashes every car it builds (section 7). So the tests never run it:
 
 ## 2. The tests, in order
 
-All run on one machine, one case at a time, using every physical core. A 2.12 M-cell case needs a few hundred GB, so
-two cases at once would gain nothing.
+All run on one machine, one case at a time, using every physical core. A 2.12 M-cell case needs a few hundred GB of
+the machine's 512, so two cases at once cannot run.
 
 | # | batch | cases | what it proves | gate | stop rule |
 |---|---|---|---|---|---|
@@ -35,7 +35,7 @@ two cases at once would gain nothing.
 | T2 | `fz_f0` | team at 0.74 / 1.24 / 2.12 M cells (frame 0) + **fd_check** at 2.12 M | **F0** peak memory against cells; **F1** DAFoam drag within 2 % of the pipeline's; **F2** steady state; **F3** the drag adjoint's GMRES converges (1e-6); **gradient check** | F1–F3 at 2.12 M; fd_check passes | run with `STOP_ON_FAIL=0` so all three sizes report. **If F3 misses at 2.12 M → run `fz_gmres`, not T3/T4.** |
 | T3 | `fz_p1f` | team at 2.12 M, frames 1, 2, 3 | the gradient is the same on 4 mesh frames: its direction is above mesh noise. This is what the loop's steps rely on. | F1–F3 on each; cosine of the 4 gradients | stops on a missed F1/F3 |
 | T4 | `fz_org_adj` | 5 organic seeds (2 surfaces, 3 level set) at 2.12 M, each + **fd_check** | **G3 without the builder**: the adjoint converges on organic shapes, not only the team car, and its predictions hold there. It exercises both gradient maps (`grad.py` for surfaces, `genome_grad.py` for level sets). | F3 on ≥ 4 of 5 and fd_check on ≥ 4 of 5 | `STOP_ON_FAIL=0` (judge all 5) |
-| (T2b) | `fz_gmres` | team at 2.12 M, stronger preconditioner (ILU fill 1, level 2), restart 400 | only if F3 missed in T2: does a stronger solver converge? | F3 | n/a |
+| (T2b) | `fz_gmres` | team at 2.12 M: first a longer GMRES restart (400; ~+35 GB), then a fuller preconditioner (ILU fill 1: more memory, run only if T2 left > 100 GB free) | only if F3 missed in T2: does a stronger solver converge? | F3 | n/a |
 
 **fd_check's pre-registered verdict.** At both step sizes, the measured central difference (D₊ − D₋)/2 has the
 predicted sign, and measured / predicted is between 0.5 and 2. The step is sized so the predicted change is 1.5 % of
@@ -47,7 +47,7 @@ The raw numbers are kept as well (`fd_check.json`):
 - the curvature, (D₊ + D₋)/2 − D₀;
 - the moves' peak and RMS.
 
-## 3. ETA on 64 physical cores and 768 GB
+## 3. ETA on 64 physical cores and 512 GB
 
 How these were made:
 - From the measured hosted runs: the 2.12 M-cell score took 1.9 h on 4 vCPU; DAFoam's GMRES took 0.48 s per
@@ -66,8 +66,25 @@ How these were made:
 | **all of it, back to back** | | | **≈ 26–42 h of machine time: about 1½ days** |
 | (T2b `fz_gmres`, only if needed) | 2.5–4 h | 2 | 5–8 h |
 
-- **Memory:** the coarse runs extrapolate to roughly 160–420 GB at 2.12 M cells; T2's F0 measures it. 768 GB has room
-  either way.
+- **Time does not depend on the RAM**: the same 26–42 h with 512 GB as with 768, as long as the cases fit.
+- **Memory is the risk with 512 GB.** The coarse runs extrapolate to 160–420 GB at 2.12 M cells, and the README's
+  per-cell model to ~370–420 GB. Both fit, but the top of the range leaves ~90 GB, and nothing at 2.12 M has been
+  measured yet. Guarded three ways:
+  - **Order:** `fz_f0` runs 0.74 M, then 1.24 M, then 2.12 M.
+  - **The memory guard** (new in `instance_run.sh`): before each case it fits peak memory against cells from every
+    case already measured, in this batch and earlier `fz_` batches. If the case's predicted peak exceeds 92 % of RAM
+    (~470 GB), it **skips** the case: it is recorded as `skipped: memory` instead of being killed hours in. After
+    `fz_f0`, every later case is predicted from three measured points.
+  - **If 2.12 M does not fit:** the mesh the adjoint can afford on 512 GB is the largest the fit allows. That is a
+    finer-than-1.24 M mesh: re-run with that `bg_div`. The score's own production mesh is unchanged; the gradient
+    would then come from a slightly coarser mesh. That is a decision to record, and it is measured by fd_check
+    either way.
+  - Swap would not save it: DAFoam paging to disk would take days.
+- **fz_gmres on 512 GB:** a longer restart costs ~35 GB more, so it runs first. A fuller preconditioner can cost far
+  more, so it runs only if `fz_f0` left room.
+- **The machine:** on EC2, 64 cores with 512 GB is **r7a.16xlarge**: 64 vCPU = 64 physical cores (AMD Genoa),
+  512 GiB, ~4.9 USD/h on-demand, ~1.5 USD/h spot in Ohio. Other 512 GB types: m7a.32xlarge (128 cores, faster, ~7.4
+  USD/h), r8a.16xlarge.
 - **Disk:** ~150 GB free, for the meshes, the kept state, scratch and the ~10 GB DAFoam image.
 - **"64 cores" means physical cores.** On a machine whose 64 are vCPUs with hyperthreading (32 physical: Intel, or
   AMD 6th generation such as r6a), expect about 1.7× the times above.
