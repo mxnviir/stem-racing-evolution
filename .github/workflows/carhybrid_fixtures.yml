@@ -53,6 +53,7 @@ jobs:
         run: |
           for i in 1 2 3 4; do sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 && break; sleep 30; done
           pip install -q $PY_DEPS
+          pip freeze | grep -iE "^(shapely|scikit-image|numba|cadquery|pandas|jax|trimesh|manifold3d|numpy|scipy)" | tee /tmp/pip_versions.txt
       - name: build ${{ matrix.car }} with the frozen builder
         run: |
           set +e
@@ -69,6 +70,8 @@ jobs:
             python -c "import json; print(json.load(open('$G')).get('kind') or '')" > $F/kind.txt
           fi
           tail -c 1500 /tmp/make_car.log
+          python3 -c "import json; r = json.load(open('$F/rec.json')); print(json.dumps({k: v for k, v in (r.get('checks') or r.get('gates') or {}).items() if 'halo' in k}))" 2>/dev/null || true
+          grep -iE "halo" $F/evo/run_car.log | tail -8 || true
           python3 -c "import json, sys; r = json.load(open('$F/rec.json')); print('legal', r.get('legal'), r.get('failed')); sys.exit(0 if r.get('legal') and not r.get('failed') else 1)"
       - name: pack (only what the CFD and the gradient maps read)
         run: |
@@ -102,9 +105,17 @@ jobs:
           d, sha, run = sys.argv[1:4]
           man = {"frozen_sha": sha, "run": run, "note": "built once by carhybrid_fixtures.yml with the builder at frozen_sha; "
                  "the AWS tests use these files and build nothing", "cars": {}}
+          old = {}
+          try: old = json.load(open(f"{d}/manifest.json"))
+          except Exception: pass
+          if old.get("frozen_sha") == sha:                   # a later run adds cars: the earlier ones stay as they were
+              man["cars"].update(old.get("cars") or {}); man["runs"] = sorted(set(old.get("runs", [old.get("run")]) + [run]) - {None})
           for p in sorted(glob.glob(f"{d}/*.tgz")):
               n = os.path.basename(p)[:-4]
-              rec = json.load(open(glob.glob(f"/tmp/fx/fixture-{n}/{n}.rec.json")[0]))
+              recs = glob.glob(f"/tmp/fx/fixture-{n}/{n}.rec.json")
+              if not recs:
+                  continue
+              rec = json.load(open(recs[0]))
               man["cars"][n] = {"sha256": hashlib.sha256(open(p, "rb").read()).hexdigest(), "bytes": os.path.getsize(p),
                                 "legal": bool(rec.get("legal")), "mass": rec.get("mass", {}).get("race_mass_g") if rec.get("mass") else None}
           json.dump(man, open(f"{d}/manifest.json", "w"), indent=1)
