@@ -193,7 +193,7 @@ def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None):
     return _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m)
 
 
-T87_PARTS = ("T8.7_fw_nose", "T8.7_fw_body", "T8.7_fw_pylons")
+T87_PARTS = ("T8.7_fw_nose", "T8.7_fw_body")
 T87_MOVES = ((-1.0, 0.0), (1.0, 0.0), (-2.0, 0.0), (2.0, 0.0), (0.0, 2.0), (0.0, 4.0), (-2.0, 2.0), (2.0, 2.0))
 
 
@@ -408,7 +408,7 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
     exempt_r = JOINT_EXEMPT_MM - MARGIN_MM
 
     def clear_of(part, joining=None):
-        """The smallest gap (mm) from the wing's points outside part's own joint to part (0 inside it). joining: the
+        """The smallest gap (mm) from the wing's points outside part's own joint to part's surface. joining: the
         piece of part that can join the wing (default all of it)."""
         if part is None or len(part.faces) == 0:
             return None
@@ -424,19 +424,18 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
             q = pts[cKDTree(C).query(pts)[0] > exempt_r]
         if not len(q):
             return None
-        if part.is_volume:
-            sd = _chunked(lambda x: trimesh.proximity.signed_distance(part, x), q)
-            return float(np.where(sd > 0, 0.0, np.abs(sd)).min())
+        # the distance to the part's SURFACE, as the referee (_nearest_gap_m): wing surface buried in the part (a wing
+        # run through the nose) is joint, not a 0 mm gap (scoring it 0 failed wings the referee passes, geo_fix3)
         return float(_chunked(lambda x: trimesh.proximity.closest_point(part, x)[1], q).min())
 
-    dn = clear_of(nose)
+    # the nose and its pylons are printed as one piece (assembly unions them into nose.stl, which the referee judges):
+    # one part, whose joint with the wing is the pylons' feet and wherever the wing runs into the nose. Measured apart,
+    # the bare nose near a pylon's foot had no joint of its own and failed (OL1 in geo_fix3, which the referee passed)
+    front = nose if pyl is None else trimesh.util.concatenate([nose, pyl])
+    dn = clear_of(front)
     if dn is not None:
         g["T8.7_fw_nose"] = dn - CLEAR_MM
         info["fw_nose_clear_mm"] = dn
-    if pyl is not None:
-        dp = clear_of(pyl)                                   # the wing's own supports are another part too
-        if dp is not None:
-            g["T8.7_fw_pylons"] = dp - CLEAR_MM
     if body_half_m is not None:
         body = body_half_m.copy(); body.apply_scale(1e3)
         # only the foam ahead of Ref A can hold the wing (the referee takes its joint from there too); the gap is
