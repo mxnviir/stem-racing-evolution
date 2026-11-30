@@ -3029,6 +3029,128 @@
     "pc_fill": 1,
     "gmres_restart": 200
    }
+  ],
+  "fz_org_OS0": [
+   {
+    "name": "fz_org_adj_OS0_g",
+    "type": "evo",
+    "mode": "grad",
+    "kind": "surfaces",
+    "k": 0,
+    "bg_div": 12.889,
+    "id": "OS0",
+    "runner": "aws",
+    "grid": "24,9,12,9",
+    "fixture": "OS0",
+    "genome": "carhybrid/evolve/org/genomes/OS0.json",
+    "fd": true
+   }
+  ],
+  "fz_org_OS1": [
+   {
+    "name": "fz_org_adj_OS1_g",
+    "type": "evo",
+    "mode": "grad",
+    "kind": "surfaces",
+    "k": 0,
+    "bg_div": 12.889,
+    "id": "OS1",
+    "runner": "aws",
+    "grid": "24,9,12,9",
+    "fixture": "OS1",
+    "genome": "carhybrid/evolve/org/genomes/OS1.json",
+    "fd": true
+   }
+  ],
+  "fz_org_OL0": [
+   {
+    "name": "fz_org_adj_OL0_g",
+    "type": "evo",
+    "mode": "grad",
+    "kind": "levelset",
+    "k": 0,
+    "bg_div": 12.889,
+    "id": "OL0",
+    "runner": "aws",
+    "grid": "",
+    "fixture": "OL0",
+    "genome": "carhybrid/evolve/org/genomes/OL0.json",
+    "fd": true
+   }
+  ],
+  "fz_org_OL1": [
+   {
+    "name": "fz_org_adj_OL1_g",
+    "type": "evo",
+    "mode": "grad",
+    "kind": "levelset",
+    "k": 0,
+    "bg_div": 12.889,
+    "id": "OL1",
+    "runner": "aws",
+    "grid": "",
+    "fixture": "OL1",
+    "genome": "carhybrid/evolve/org/genomes/OL1.json",
+    "fd": true
+   }
+  ],
+  "fz_org_OL4": [
+   {
+    "name": "fz_org_adj_OL4_g",
+    "type": "evo",
+    "mode": "grad",
+    "kind": "levelset",
+    "k": 0,
+    "bg_div": 12.889,
+    "id": "OL4",
+    "runner": "aws",
+    "grid": "",
+    "fixture": "OL4",
+    "genome": "carhybrid/evolve/org/genomes/OL4.json",
+    "fd": true
+   }
+  ],
+  "fz_p1f_team_k1": [
+   {
+    "name": "fz_p1f_team_k1",
+    "type": "evo",
+    "mode": "grad",
+    "kind": "surfaces",
+    "genome": "carhybrid/results/support_field_test_2026-11-29/genomes2/team_u0_base.json",
+    "id": "team",
+    "fixture": "team",
+    "k": 1,
+    "bg_div": 12.889,
+    "grid": "24,9,12,9"
+   }
+  ],
+  "fz_p1f_team_k2": [
+   {
+    "name": "fz_p1f_team_k2",
+    "type": "evo",
+    "mode": "grad",
+    "kind": "surfaces",
+    "genome": "carhybrid/results/support_field_test_2026-11-29/genomes2/team_u0_base.json",
+    "id": "team",
+    "fixture": "team",
+    "k": 2,
+    "bg_div": 12.889,
+    "grid": "24,9,12,9"
+   }
+  ],
+  "fz_p1f_team_k3": [
+   {
+    "name": "fz_p1f_team_k3",
+    "type": "evo",
+    "mode": "grad",
+    "kind": "surfaces",
+    "genome": "carhybrid/results/support_field_test_2026-11-29/genomes2/team_u0_base.json",
+    "id": "team",
+    "fixture": "team",
+    "k": 3,
+    "bg_div": 12.889,
+    "grid": "24,9,12,9"
+   }
   ]
  },
  "_sweep1_note": "readiness sweep, build only (no CFD): 24 scrambled-Sobol layouts over the 12 stage-1 genes (seed 20261128) and 8 stage-2 perturbations of the team layout (45 free-form numbers ~ N(0, 0.5), clipped +-2, as CMA's sigma 0.5)",
@@ -3061,5 +3183,6 @@
  "_fz_f0_aws_max_hours": 24,
  "_fz_p1f_aws_max_hours": 24,
  "_fz_org_adj_aws_max_hours": 36,
- "_fz_smoke_aws_max_hours": 6
+ "_fz_smoke_aws_max_hours": 6,
+ "_fz_parallel_note": "Phase 2 fan-out: fz_org_<seed> (OS0, OS1, OL0, OL1, OL4) and fz_p1f_team_k<1-3> are one-case batches with the same cases as fz_org_adj / fz_p1f; run either the grouped or the split ones, not both."
 }
