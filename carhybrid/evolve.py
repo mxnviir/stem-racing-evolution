@@ -11,6 +11,7 @@
                                     with the aws backend, NEXT_AWS_BATCH=; 5 waiting for the generation's other half;
                                     3 campaign done)
     python carhybrid/evolve.py status <campaign>
+    python carhybrid/evolve.py share <results dir of a generation> <campaign>   (the same seeds' scores, copied)
     python carhybrid/evolve.py polish <campaign> [--top 2] [--grad-backend aws] [--max-iter 10]   (architecture A)
     init --arch A | B | D (carhybrid/ARCHITECTURES.md; default B)
     python carhybrid/evolve.py screen <rec.json> <case json> <out result.json>   (in the job; a no-op unless a case
@@ -57,6 +58,7 @@ SHAPE_GRID_MM = 7.0                                 # the fixed grid each body's
 BG_DIV_GRAD = 4.2                                   # github backend: the coarse adjoint a 16 GB runner fits
 BG_DIV_PROD = 12.889                                # aws backend: the production mesh
 EXIT_NEXT, EXIT_REFUSED, EXIT_DONE, EXIT_WAIT = 0, 2, 3, 5
+RESULTS = HERE / "results"                                   # where share() writes a copied generation
 
 
 def load(p, default=None):
@@ -663,6 +665,36 @@ def advance(results, run_id, evo=None):
     return EXIT_NEXT
 
 
+def share(src_results, campaign, evo=None):
+    """A generation scored once for several campaigns with the same seeds (gA0's generation 0 for gA3, gA4, gAr, gAb,
+    gAf): src_results' case folders are copied under the campaign's own case names into
+    carhybrid/results/<its pending batch>/, and the campaign advances on them. Only cases the campaign waits on are
+    copied; refused if any of them is missing from the source."""
+    import shutil
+    S = load(camp_dir(campaign) / "state.json")
+    P = S["pending"]
+    src = Path(src_results)
+    sb = src.name
+    dst = RESULTS / P["batch"]
+    names = [c["name"] for c in P["cases"]]
+    have = {d.name for d in src.iterdir() if d.is_dir()}
+    want = {n: sb + n[len(P["batch"]):] for n in names}
+    missing = [n for n, s_ in want.items() if s_ not in have]
+    shared = [n for n in names if n not in missing]
+    if not shared:
+        print(f"{campaign}: nothing in {src} matches {P['batch']}", file=sys.stderr)
+        return EXIT_REFUSED
+    dst.mkdir(parents=True, exist_ok=True)
+    for n in shared:
+        if not (dst / n).exists():
+            shutil.copytree(src / want[n], dst / n)
+    (dst / "SHARED_FROM.txt").write_text(f"{sb}: {len(shared)} cases copied (same seeds and frames)\n")
+    if len(P.get("parts") or {}) <= 1 and missing:
+        print(f"{campaign}: {len(missing)} cases not in {sb}: {missing[:4]}", file=sys.stderr)
+        return EXIT_REFUSED
+    return advance(str(dst), f"shared:{sb}", evo)
+
+
 def screen(rec_p, case_p, out_p):
     """In the job, after the build: skip the CFD when the car's mass alone (with the best car's drag and lift) makes it
     slower than the best by more than the margin. Exit 0: score it; 10: screened out (result.json written)."""
@@ -720,6 +752,8 @@ def main(argv):
                     frames=int(opt("--frames", 1)))
     if cmd == "advance":
         return advance(argv[1], argv[2], opt("--evo"))
+    if cmd == "share":
+        return share(argv[1], argv[2], opt("--evo"))
     if cmd == "status":
         return status(argv[1])
     if cmd == "polish":

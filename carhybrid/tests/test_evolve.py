@@ -187,3 +187,17 @@ def test_two_frames_and_baldwinian(env):
     for c in cases:
         new.setdefault(c["id"], set()).add(c["k"])
     assert any(len(v) == 2 for v in new.values())                # children on two frames
+
+
+def test_share_a_generation(env, monkeypatch):
+    """evolve.py share: two campaigns with the same seeds; the first's generation 0, scored once, is copied to the
+    second, which advances on it exactly as on its own."""
+    monkeypatch.setattr(EV, "RESULTS", env / "shared")
+    assert EV.init("sa", seeds=2, gens=2, jobs=8, arch="A", adjoint_from=99) == 0
+    assert EV.init("sb", seeds=2, gens=2, jobs=8, arch="A", adjoint_from=99, retune=True) == 0
+    Sa = json.loads((EV.EVO / "sa" / "state.json").read_text())
+    R = fake_results(env, Sa, lambda gid, k: 233.0 + (int(gid[1:]) % 7))
+    assert EV.share(str(R), "sb") == EV.EXIT_NEXT
+    Sb = json.loads((EV.EVO / "sb" / "state.json").read_text())
+    assert Sb["gen"] == 1 and sum(d["status"] == "scored" for d in Sb["designs"].values()) == 4
+    assert {d["kind"] for d in Sb["designs"].values()} == {"surfaces", "levelset"}
