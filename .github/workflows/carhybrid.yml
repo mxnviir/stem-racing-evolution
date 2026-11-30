@@ -113,6 +113,13 @@ jobs:
         run: |
           mkdir -p out/${{ matrix.case.name }}
           rm -rf /tmp/car                                     # a self-hosted machine keeps /tmp between jobs
+          if [ -n "${{ matrix.case.fixture }}" ]; then        # frozen geometry (carhybrid/fixtures, DECISIONS Z1): nothing built
+            FX=carhybrid/fixtures/${{ matrix.case.fixture }}.tgz
+            python3 -c "import hashlib, json, sys; m = json.load(open('carhybrid/fixtures/manifest.json'))['cars']['${{ matrix.case.fixture }}']; sys.exit(0 if hashlib.sha256(open('$FX', 'rb').read()).hexdigest() == m['sha256'] and m['legal'] else 'fixture: sha256 or legality does not match the manifest')"
+            mkdir -p /tmp/car && tar -xzf $FX -C /tmp/car
+            cp /tmp/car/rec.json /tmp/car/cfd/adapt.json out/${{ matrix.case.name }}/ 2>/dev/null || true
+            echo "fixture ${{ matrix.case.fixture }} unpacked: $(sha256sum $FX | cut -c1-12)"; exit 0
+          fi
           set +e
           if [ "${{ matrix.case.type }}" = "evo" ] || [ -n "${{ matrix.case.genome }}" ]; then   # a genome (evo, or a build-only genome case)
             # carhybrid/EVOLUTION.md, DECISIONS G6: the genome is built as given (the builder's masks add or cut only what a
