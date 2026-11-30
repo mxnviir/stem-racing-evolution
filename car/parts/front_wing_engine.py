@@ -328,7 +328,7 @@ def _build_once(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=
             b = t.bounds
             return (b[1, 1] <= SUPPORT_BAND_MM - MARGIN_MM and b[1, 2] <= 25.0 - MARGIN_MM
                     and b[1, 0] <= ref_a - MARGIN_MM and b[0, 0] >= ref_a - OVERHANG_MM + MARGIN_MM
-                    and b[0, 2] >= TRACK_CLEAR_MM)
+                    and b[0, 2] >= TRACK_CLEAR_MM and _off_tether_line(M))
         # "out" for the front: leaning from straight in (-y) towards down (-z)
         M, sinfo = ws.design(face_xz, face_pt, np.array([0.0, -1.0, 0.0]), ws.whole(nose), np.array([0.0, -1.0, 0.0]),
                              dict(dataclasses.asdict(sp)), reach_mm=30.0, accept=accept, wall_mm=cc.BUILD_WALL_MM)
@@ -360,7 +360,7 @@ def _build_once(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=
             b = wl.to_trimesh(M ^ half_).bounds
             return (b[1, 1] <= SUPPORT_BAND_MM - MARGIN_MM and b[1, 2] <= 25.0 - MARGIN_MM
                     and b[1, 0] <= ref_a - MARGIN_MM and b[0, 0] >= ref_a - OVERHANG_MM + MARGIN_MM
-                    and b[0, 2] >= TRACK_CLEAR_MM)
+                    and b[0, 2] >= TRACK_CLEAR_MM and _off_tether_line(M))
         tried = []
         for y_s in (np.linspace(lo_y, hi_y, 3) if hi_y > lo_y else []):
             fxz = np.array([[x_le + 0.2 * d.chord_mm, y_s - 0.5 * w], [x_le + 0.8 * d.chord_mm, y_s - 0.5 * w],
@@ -391,6 +391,15 @@ def _build_once(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=
     if pyl is not None:
         pyl.apply_scale(1e-3)
     return {"wing": wing, "pylons": pyl, "gates": gates, "info": info}
+
+
+def _off_tether_line(M) -> bool:
+    """A strut or pylon (manifold3d, mm, whole) clear of T6.1's tether line: off the referee's bundle (y +-1, z line +-1
+    mm) by 0.3 mm, all along the car (owner O12). A strut cast in toward the nose's centre could cross it."""
+    import manifold3d as mf
+    from geometry_contract import TETHER_LINE_Z_MM as zl
+    band = mf.Manifold.cube([1000.0, 2.6, 2.6]).translate([-500.0, -1.3, zl - 1.3])
+    return (M ^ band).volume() <= 1e-3
 
 
 def _chunked(f, pts, n=256):
