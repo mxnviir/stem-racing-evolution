@@ -339,6 +339,8 @@ def _columns(body_tm, xs, ys):
     D = np.tile([0.0, 0.0, 1.0], (len(O), 1))
     loc, ri, _ = body_tm.ray.intersects_location(O, D, multiple_hits=True)
     zb = np.full(len(O), np.nan); zt = np.full(len(O), np.nan)
+    if len(loc) == 0:                                        # no ray hits (e.g. a keep-out far from this axle):
+        return zb.reshape(X.shape), zt.reshape(X.shape)      # the empty result is 1-D, loc[:, 2] would raise
     order = np.lexsort((loc[:, 2], ri))
     loc, ri = loc[order], ri[order]
     starts = np.r_[0, np.flatnonzero(np.diff(ri)) + 1]
