@@ -32,7 +32,7 @@ the machine's 512, so two cases at once cannot run.
 |---|---|---|---|---|---|
 | T0 | fixtures (GitHub, automatic) | team, OS0, OS1, OL0, OL1, OL4 | the frozen cars exist and are legal | team legal | already triggered |
 | T1 | `fz_smoke` | team, 129 k cells | the whole chain on your machine: setup, score with state kept, DAFoam D and L, the gradient map, the results files | everything ran | any job failure: fix setup first. Run with `STOP_ON_FAIL=0`: at 129 k cells the flow is unsteady and GMRES may not converge (it stalled at 65 k on GitHub). That is not a failure here. |
-| T2 | `fz_f0` | team at 0.74 / 1.24 / 2.12 M cells (frame 0) + **fd_check** at 2.12 M | **F0** peak memory against cells; **F1** DAFoam drag within 2 % of the pipeline's; **F2** steady state; **F3** the drag adjoint's GMRES converges (1e-6); **gradient check** | F1–F3 at 2.12 M; fd_check passes | run with `STOP_ON_FAIL=0` so all three sizes report. **If F3 misses at 2.12 M → run `fz_gmres`, not T3/T4.** |
+| T2 | `fz_f0` | team at 0.74 / 1.24 / 2.12 M cells (frame 0) + **fd_check** at 1.24 M and 2.12 M | **F0** peak memory against cells; **F1** DAFoam drag within 2 % of the pipeline's; **F2** steady state; **F3** the drag adjoint's GMRES converges (1e-6); **gradient check** | F1–F3 at 2.12 M; fd_check passes | run with `STOP_ON_FAIL=0` so all three sizes report. **If F3 misses at 2.12 M → run `fz_gmres`, not T3/T4.** |
 | T3 | `fz_p1f` | team at 2.12 M, frames 1, 2, 3 | the gradient is the same on 4 mesh frames: its direction is above mesh noise. This is what the loop's steps rely on. | F1–F3 on each; cosine of the 4 gradients | stops on a missed F1/F3 |
 | T4 | `fz_org_adj` | 5 organic seeds (2 surfaces, 3 level set) at 2.12 M, each + **fd_check** | **G3 without the builder**: the adjoint converges on organic shapes, not only the team car, and its predictions hold there. It exercises both gradient maps (`grad.py` for surfaces, `genome_grad.py` for level sets). | F3 on ≥ 4 of 5 and fd_check on ≥ 4 of 5 | `STOP_ON_FAIL=0` (judge all 5) |
 | (T2b) | `fz_gmres` | team at 2.12 M: first a longer GMRES restart (400; ~+35 GB), then a fuller preconditioner (ILU fill 1: more memory, run only if T2 left > 100 GB free) | only if F3 missed in T2: does a stronger solver converge? | F3 | n/a |
@@ -60,9 +60,9 @@ How these were made:
 |---|---|---|---|
 | machine setup (packages, OpenFOAM, Python, DAFoam image) | 0.4 h | once | 0.4 h |
 | T1 `fz_smoke` | 0.3–0.6 h | 1 | **0.5 h** |
-| T2 `fz_f0` | 0.74 M: 0.8–1.2 h; 1.24 M: 1.2–2 h; 2.12 M: 2–3.5 h; fd_check: 0.75–1 h (4 scores in parallel, 16 cores each) | 1 | **5–8 h** |
-| T3 `fz_p1f` | 2–3.5 h | 3 | **6–10.5 h** |
-| T4 `fz_org_adj` | 2.75–4.5 h (gradient + fd_check) | 5 | **14–22.5 h** |
+| T2 `fz_f0` | 0.74 M: 0.8–1.2 h; 1.24 M: 1.2–2 h + fd_check ~0.5 h; 2.12 M: 2–3.5 h + fd_check 0.75–1 h (4 scores in parallel, 16 cores each) | 1 | **5.5–8.5 h** |
+| T3 `fz_p1f` | 2–3.5 h (at 1.24 M if Z4 allows: 1.2–2 h) | 3 | **6–10.5 h** (3.5–6 h) |
+| T4 `fz_org_adj` | 2.75–4.5 h (gradient + fd_check; at 1.24 M: 1.7–2.5 h) | 5 | **14–22.5 h** (8.5–12.5 h) |
 | **all of it, back to back** | | | **≈ 26–42 h of machine time: about 1½ days** |
 | (T2b `fz_gmres`, only if needed) | 2.5–4 h | 2 | 5–8 h |
 
@@ -180,7 +180,7 @@ The same frozen code and fixtures are shipped. Use this when you want spot prici
 
 | result | means | next |
 |---|---|---|
-| T2: F1 ≤ 2 %, F3 converged at 2.12 M, fd_check passes | the adjoint gradient is right on the production mesh: **the core claim of the pipeline holds** | T3 + T4 |
+| T2: F1 ≤ 2 %, F3 converged at 2.12 M, fd_check passes | the adjoint gradient is right on the production mesh: **the core claim of the pipeline holds** | T3 + T4. First run `python carhybrid/mesh_compare.py carhybrid/results/fz_f0/fz_f0_team_bg12.889_k0 carhybrid/results/fz_f0/fz_f0_team_bg10.23_k0` (DECISIONS Z4, pre-registered). Exit 0: run the `*_m` batches (`fz_p1f_team_k1_m` … `fz_org_OL4_m`, 1.24 M: about half the time and memory). Exit 1: run the 2.12 M batches |
 | T2: F3 misses at 2.12 M | DAFoam's adjoint does not converge on our flow with the current solver settings | `fz_gmres`; if that misses too, the adjoint arm is not usable as is. Evolution then runs without gradients (architectures A/E), and the solver choice becomes its own investigation. |
 | T2: F3 converges but fd_check fails (wrong sign, or ratio outside 0.5–2) | the solver converged to a gradient that does not predict the drag: a discretisation mismatch between DAFoam and the scoring mesh, or the score's remeshing noise is larger than the step | check the curvature and the per-step ratios; a larger step (`fd_target`) separates noise from error |
 | T2: F0 peak memory | sets the mesh sizes the adjoint can afford (memory against cells) | recorded in DECISIONS |
