@@ -39,7 +39,7 @@ the machine's 512, so two cases at once cannot run.
 
 **fd_check's pre-registered verdict.** At both step sizes, the measured central difference (D₊ − D₋)/2 has the
 predicted sign, and measured / predicted is between 0.5 and 2. The step is sized so the predicted change is 1.5 % of
-the drag (≈ 3.5 mN), with at most 1 mm of surface movement. The pipeline's time-averaging error is ≈ 0.1 mN, so the
+the drag (≈ 3.5 mN), with the longest surface move kept between 0.25 mm (smaller is below what remeshing resolves) and 1 mm. The pipeline's time-averaging error is ≈ 0.1 mN, so the
 test can see a wrong gradient.
 The raw numbers are kept as well (`fd_check.json`):
 - predicted and measured drag and lift changes;
@@ -125,7 +125,13 @@ tmux new -s aws
 ```
 
 ```bash
-sudo -E STOP_ON_FAIL=0 bash carhybrid/aws/run_here.sh fz_smoke fz_f0
+sudo -E STOP_ON_FAIL=0 bash carhybrid/aws/run_here.sh fz_smoke
+```
+
+Read its result first (section 8: it is the only real test of setup, OpenFOAM and DAFoam). Then:
+
+```bash
+sudo -E STOP_ON_FAIL=0 bash carhybrid/aws/run_here.sh fz_f0
 ```
 
 **4. Read T2's verdict** (section 5). If F3 passed at 2.12 M:
@@ -210,3 +216,35 @@ changed `saddle()` / `slot_ceiling()` there: a new `z_cap` from `_columns(keep_o
 suite (`tests` workflow) also fails on that commit. I did not touch it (it belongs to the other person); the evolution
 runs generation-0 builds of gA0 and gAL already started on the old builder were mostly illegal or are invalid now, and
 will be restarted from generation 0 once the builder is fixed, so every campaign compares on one builder.
+
+## 8. Independent review (2026-11-30) and what was fixed
+
+A separate agent ran the harness end to end in a container, with OpenFOAM and DAFoam replaced by stubs. It used the
+real fixtures, frozen code, gradient maps and file store. Its verdict on the version reviewed: **would not run as
+planned.** Fixed since:
+
+| finding | severity | fix |
+|---|---|---|
+| fd_check's distance test (`signed_distance`, a ray-cast containment check without embree) needed ~7–25 MB and 30–100 ms **per point**: out of memory with 1,540 points, terabytes at the real ~100 k | blocker | unsigned `closest_point` distance in chunks, computed only for points near a wheel (only the absolute value was ever used). Retesting at full scale then found a second out-of-memory, in the smoothing kernel (every neighbour list at once): now in chunks. **On the real team mesh** (483 k faces, 90 k synthetic sensitivity points): 460 s on 4 cores, 7.7 GB peak, all four moved surfaces watertight. It also showed that a 1.5 % predicted change can come from a move too small to resolve, so the longest move is now kept between 0.25 and 1 mm (pre-registered before any result) |
+| The memory guard's cell-count fit included the 129 k-cell smoke point and predicted 2.50 M cells at bg 12.889 (really 2.12 M): it would skip the key 2.12 M case whenever the true peak was over ~390 GB | likely failure | the known cell counts per bg_div (team car: 0.129 / 0.74 / 1.24 / 2.121 M); fits only on cases ≥ 0.5 M cells. Retested on the reviewer's scenario: predicts 412 GB at 2.12 M (true 412), runs it |
+| `RESUME` re-patched an already-patched tree (patch_adj.py is not idempotent) and stopped; failed cases were skipped as "finished" | likely failure | RESUME unpacks a fresh copy of the shipped code; only a case with its product (grad.json) counts as finished |
+| With STOP_ON_FAIL=0, a completely failed `fz_smoke` did not stop `fz_f0` | likely waste | run_here stops the list when every case of a batch failed, and flags memory-guard skips loudly |
+| fd score logs were not kept (`file://` sync not recursive); the 1 mm cap was per axis; later batches depended on the first run's venv folder; no OS or disk check; plan.py commands without STOP_ON_FAIL=0 | minor | all fixed: recursive sync, cap on the move's length, one venv at `/opt/ch/venv`, run_here refuses non-x86 or < 150 GB free and warns off Ubuntu 24.04 |
+| Memory at 2.12 M: ~340–420 GB from plumb4's ~140–150 kB per cell plus 64 ranks and the Krylov basis; fits under 471 GB with 50–130 GB margin. `fz_gmres`'s ILU fill 1 probably does **not** fit (colouring alone ran out at 120 k cells on 16 GB) | risk | as planned: the guard measures it; fill 1 runs last and only with room |
+
+Verified OK by the review:
+- the shipped archive is the frozen tree plus the harness; `grad.py`, `genome_grad.py`, `audit/`, `vendor/adjoint`,
+  `fine_adjoint.sh` and `patch_daf.py` are byte-identical between the frozen commit and HEAD;
+- the patches apply;
+- all 6 fixtures match their sha256 and hold every file the job reads; the build is skipped;
+- the gradient maps run from the frozen code on the fixtures in ~30 s;
+- the whole harness runs with the CFD stubbed: gates, maps, fd_check's 4 parallel scores and judge, store, status;
+- no EC2 or S3 calls in run_here mode.
+
+**Still only verifiable on the real machine:**
+- apt, OpenFOAM and Docker setup;
+- the 64-rank score;
+- DAFoam's real output, memory and GMRES convergence;
+- the fd scores' timing.
+
+**Run `fz_smoke` on its own first** (`run_here.sh fz_smoke`). It is the cheap test of exactly these.

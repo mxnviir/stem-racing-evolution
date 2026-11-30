@@ -36,7 +36,7 @@ def test_make_descends_and_keeps_plane_and_wheel(tmp_path):
     p1, m1 = plan["steps"]["p1"], plan["steps"]["m1"]
     assert p1["pred_dD_mN"] < 0 and abs(p1["pred_dD_mN"] + m1["pred_dD_mN"]) < 1e-12
     assert abs(p1["pred_dD_mN"] - (-0.01 * 250.0)) < 1e-6 or p1["peak_move_mm"] <= FD.MAX_MM + 1e-9
-    assert p1["watertight"] and 0 < p1["peak_move_mm"] <= FD.MAX_MM + 1e-9
+    assert p1["watertight"] and FD.MIN_MM - 1e-9 <= p1["peak_move_mm"] <= FD.MAX_MM + 1e-9
     moved = trimesh.load(tmp_path / "fd" / "p1" / "car_half.stl", force="mesh", process=True)
     car = trimesh.load(d / "car_half.stl", force="mesh", process=True)
     assert np.allclose(moved.vertices[:, 1], car.vertices[:, 1])                   # no y move: the plane stays

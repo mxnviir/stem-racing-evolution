@@ -172,15 +172,16 @@ if [ "${SKIP_SETUP:-0}" != 1 ]; then
   systemctl enable --now docker
   # Python 3.11, as actions/setup-python gives the workflow (the pinned deps are tested there): uv's standalone build
   curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh || finish "failed: uv install"
-  uv python install 3.11 && uv venv -q -p 3.11 "$W/venv" || finish "failed: python 3.11"
-  . "$W/venv/bin/activate"
+  uv python install 3.11 && uv venv -q --allow-existing -p 3.11 "$VENV_DIR" || finish "failed: python 3.11"
+  . "$VENV_DIR/bin/activate"
   # shellcheck disable=SC2086
   uv pip install -q $PY_DEPS || finish "failed: python deps"
   OF_DEBS=$W/ofdebs bash adj/.github/scripts/install_openfoam.sh || finish "failed: OpenFOAM install"
   for i in 1 2 3; do docker pull -q dafoam/opt-packages:v5.1.1 && break; sleep 30; done
   docker image inspect dafoam/opt-packages:v5.1.1 > /dev/null || finish "failed: DAFoam image"
 else
-  [ -f "${VENV:-$W/venv}/bin/activate" ] && . "${VENV:-$W/venv}/bin/activate"
+  [ -f "$VENV_DIR/bin/activate" ] || finish "failed: no Python environment at $VENV_DIR (SKIP_SETUP=1 needs the one setup made)"
+  . "$VENV_DIR/bin/activate"
 fi
 python seedhybrid/patch_adj.py adj || finish "failed: patch_adj"
 # the builder is vendored in the repository (no run-time patches)
@@ -232,7 +233,10 @@ for E in "$W"/cases/*.env; do
   ( . "$E"; echo "$NAME" ) > "$W/current_name"; NAME=$(cat "$W/current_name")
   status running "$NAME"; say "case $NAME: start"; push_status
   # resume (launch.sh RESUME=<run_id>): a case already finished in this run's S3 folder is not run again
-  if store_exists "$PREFIX/out/$NAME/fine_adjoint.json"; then say "case $NAME: already in storage, skipped"; continue; fi
+  # (only a case that produced its product: fine_adjoint.json is written by failed cases too, which are run again;
+  # review 2026-11-30)
+  if store_exists "$PREFIX/out/$NAME/grad.json" || store_exists "$PREFIX/out/$NAME/dafoam_primal.json"; then
+    say "case $NAME: already in storage, skipped"; continue; fi
   # memory guard (owner 2026-11-30: the machine has 512 GB): the case's peak predicted from the cases already measured
   # (this run's out/ and MEM_HISTORY, e.g. the repository's carhybrid/results): peak = a + b x cells, cells from
   # bg_div by the measured power law. A case predicted over MEM_FRAC (0.92) of RAM is skipped, not run into the OOM
@@ -256,14 +260,31 @@ for f in glob.glob(f"{here}/*/fine_adjoint.json") + (glob.glob(f"{hist}/fz_*/*/f
             pts.append((float(cells), float(pk), b))
     except Exception:
         pass
-cb = [(c, b) for c, _, b in pts if b]
-if len({round(c) for c, _, _ in pts}) < 2 or not cb:
+# the case's cells: measured at this bg_div if any case was, else the team car's known counts (f0 note in
+# request.json, p0's 2,121,126 at 12.889), else a power law on cases >= 0.5 M cells only (a 129 k-cell smoke point
+# steepened the fit to 2.50 M at 12.889 and skipped a case that fits: review 2026-11-30)
+KNOWN = {4.5: 0.129e6, 8.12: 0.74e6, 10.23: 1.24e6, 12.889: 2.121e6}
+same = [c for c, _, b in pts if b and abs(b - bg) < 1e-3]
+big = [(c, b) for c, _, b in pts if b and c >= 0.5e6]
+if same:
+    cells = float(np.mean(same))
+elif any(abs(bg - k) < 1e-3 for k in KNOWN):
+    cells = next(v for k, v in KNOWN.items() if abs(bg - k) < 1e-3)
+elif len({b for _, b in big}) >= 2:
+    p = np.polyfit(np.log([b for _, b in big]), np.log([c for c, _ in big]), 1)
+    cells = float(np.exp(np.polyval(p, np.log(bg))))
+elif pts:
+    c0, _, b0 = max((x for x in pts if x[2]), key=lambda x: x[0], default=(pts[0][0], 0, bg))
+    cells = c0 * (bg / b0) ** 2.4
+else:
+    cells = None
+if cells is None or len({round(c) for c, _, _ in pts}) < 2:
     print(f"ok no prediction yet ({len(pts)} measured case(s)); RAM {ram:.0f} GB"); sys.exit()
-c_, b_ = np.array([x[0] for x in cb]), np.array([x[1] for x in cb])
-p = np.polyfit(np.log(b_), np.log(c_), 1) if len(set(b_)) >= 2 else (2.4, np.log(c_[0]) - 2.4 * np.log(b_[0]))
-cells = float(np.exp(np.polyval(p, np.log(bg))))
-C, P = np.array([x[0] for x in pts]), np.array([x[1] for x in pts])
-a1, a0 = np.polyfit(C, P, 1)
+# peak against cells: the cases >= 0.5 M cells when there are two, else all
+use = [(c, pk) for c, pk, _ in pts if c >= 0.5e6]
+if len({round(c) for c, _ in use}) < 2:
+    use = [(c, pk) for c, pk, _ in pts]
+a1, a0 = np.polyfit([c for c, _ in use], [pk for _, pk in use], 1)
 pred = a0 + a1 * cells
 print(("skip" if pred > frac * ram else "ok") + f" predicted {pred:.0f} GB at ~{cells / 1e6:.2f} M cells (RAM {ram:.0f} GB, limit {frac * ram:.0f})")
 PY

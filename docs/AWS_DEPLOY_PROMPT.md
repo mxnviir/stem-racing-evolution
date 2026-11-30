@@ -92,10 +92,11 @@ the geometry engine. Read these first, completely:
   - `run_here.sh` or `launch.sh`, then `instance_run.sh` (case env, the fixture unpack, the memory guard);
   - then `fine_adjoint.sh`: score, steadiness, DAFoam, gates, gradient maps;
   - then `fd_check.sh` / `fd_check.py`.
-- An earlier reviewer's findings, if pushed, may be in the repository history or docs. Check `git log`.
+- An independent review (`docs/AWS_TESTS.md` §8) found and fixed a blocker in fd_check and a memory-guard error.
+  Treat its "only verifiable on the real machine" list as your first checklist; reviewed is not the same as proven.
 
 **Phase 1: one machine, the gate.**
-- `fz_smoke`, then `fz_f0`, both with `STOP_ON_FAIL=0`.
+- `fz_smoke` **alone first**, then `fz_f0`, both with `STOP_ON_FAIL=0`.
   - `fz_smoke`: 129 k cells, ~0.5 h after ~0.5 h of setup. It proves the chain runs on AWS. At this mesh GMRES may
     not converge (the flow is unsteady); that is not a failure.
   - `fz_f0`: the team car at 0.74 / 1.24 / 2.12 M cells, then fd_check at 2.12 M, ~6–9 h. It measures memory against

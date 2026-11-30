@@ -84,6 +84,8 @@ store_sync_results() {
   case $(_scheme "$dst") in
     s3) $STORE_AWS s3 sync --only-show-errors "$dir" "$dst" --exclude "*" --include "*.json" --include "*.log" \
           --include "*.out" --include "*.md" --include "*.png" --include "*.npz" ;;
+    file) (cd "$dir" && find . -type f \( -name "*.json" -o -name "*.log" -o -name "*.out" -o -name "*.md" -o -name "*.png" \
+             -o -name "*.npz" \) -print0) | while IFS= read -r -d '' f; do store_cp "$dir/${f#./}" "$dst/${f#./}"; done; true ;;
     *) for f in "$dir"/*.json "$dir"/*.log "$dir"/*.out "$dir"/*.md "$dir"/*.png "$dir"/*.npz; do
          [ -f "$f" ] && store_cp "$f" "$dst/$(basename "$f")"
        done; true ;;
