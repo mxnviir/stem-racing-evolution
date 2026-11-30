@@ -2,6 +2,10 @@ name: tests
 # The car builder's and the searches' tests, split across parallel machines.
 on:
   push:
+    # results, campaign state and docs only (the campaigns commit every generation): no builder code changed, nothing
+    # to re-test; any code change still runs the whole suite
+    paths-ignore: ["carhybrid/results/**", "carhybrid/evolve/**", "carhybrid/loop/**", "carhybrid/bo/**",
+                   "carhybrid/request.json", "docs/**", "**/*.md"]
   workflow_dispatch:
 
 concurrency:
