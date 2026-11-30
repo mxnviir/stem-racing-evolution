@@ -907,13 +907,17 @@ def sliver_wedges(foam, cuts: dict):
     out = {}
     for name, cut in cuts.items():
         cut_mm = cut.copy(); cut_mm.apply_scale(1e3)
+        foam_mm = tm(F); foam_mm.apply_scale(1e3)
         reach = SLIVER_BAND_MM + 4.0 * r + 1.0
-        lo, hi = cut_mm.bounds[0] - reach, cut_mm.bounds[1] + reach
+        # round the cut, and no further than the foam goes (a finer grid where the foam ends sooner)
+        lo = np.maximum(cut_mm.bounds[0] - reach, foam_mm.bounds[0] - 0.5)
+        hi = np.minimum(cut_mm.bounds[1] + reach, foam_mm.bounds[1] + 0.5)
+        if np.any(hi <= lo):
+            continue
         h = SLIVER_GRID_MM
         while float(np.prod(np.ceil((hi - lo) / h) + 1)) > SLIVER_MAX_CELLS:
             h *= 1.25
         g = AP.Grid(lo, hi, h)
-        foam_mm = tm(F); foam_mm.apply_scale(1e3)
         work = AP.occupancy(foam_mm, g)
         cocc = AP.occupancy(cut_mm, g)
         if not work.any() or not cocc.any():
@@ -923,7 +927,8 @@ def sliver_wedges(foam, cuts: dict):
         # the region's own faces are not the foam's: the foam runs on past them (edge padding), so they open nothing
         pad = int(np.ceil(2.0 * r / h)) + 2
         inner = tuple(slice(pad, -pad) for _ in range(3))
-        E = (edt(np.pad(work, pad, mode="edge")) * h >= r)                  # centres of every wall-thick ball
+        # a cell centre's EDT is to the nearest empty cell's CENTRE: the surface lies half a cell nearer
+        E = (edt(np.pad(work, pad, mode="edge")) * h - 0.5 * h >= r)       # centres of every wall-thick ball
         dE = (edt(~E) * h)[inner]
         removed = work & (dE > r + 0.5 * h) & band                         # what the ball cannot reach
         if not removed.any():
@@ -953,6 +958,11 @@ def sliver_wedges(foam, cuts: dict):
         w = sum((p for p in w.decompose() if p.volume() > 1e-12), m3.Manifold())
         if w.is_empty() or w.volume() <= 1e-12:
             continue
+        import os
+        if os.environ.get("SLIVER_DEBUG"):
+            print(f"SLIVER {name}: h {h:.3f} grid {g.shape} work {work.sum()} removed {removed.sum()} core {core.sum()}"
+                  f" thin {thin.sum()} near {near.sum()} wedge {w.volume() * 1e9:.2f} mm3"
+                  f" bbox {np.round(np.asarray(w.bounding_box()) * 1e3, 2).tolist()}", flush=True)
         out[name] = w
         F = F - w
     wedges = {k: tm(v) for k, v in out.items()}
