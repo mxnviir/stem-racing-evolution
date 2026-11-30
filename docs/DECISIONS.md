@@ -318,7 +318,44 @@ Each claim was checked against the code (BO, loop and evolution claims by a sepa
 | Z3 | OPEN until fz_f0: the GMRES fallback (`fz_gmres`: ILU fill 1, level 2, restart 400) | The coarse meshes never converged (plumb4: 3.2e-2 → 2.4e-2 in 6000 iterations on an unsteady flow). Whether production does is what T2 measures. The fallback is defined beforehand so the next step after a miss is not chosen after seeing the result. |
 | X13 | CHOSEN: with **no legal car** in a representation, parents are drawn by tournament on the number of failed rules (feasibility first; Deb 2000). A generation with nothing to breed from is never dispatched: the campaign is marked "stalled". | gAL generation 0 (16 random legal layouts, old builder) was 16 of 16 illegal. The tournament had an empty pool, and an empty generation 1 was dispatched; its collect job failed. The rule count is the referee's own measure (its checks are pass/fail), not a hand-made judgement. |
 
+## 6f. 2026-11-30: the geometry engine's Phase 1 (d803a53) repaired and checked (branch `claude/geo-engine-fix`)
+
+d803a53 (an outside audit's "Phase 1", 851 lines in 27 files, pushed untested) built **0 of 18 seeds and not the
+team car** (5 of 18 and the team car before), and broke 11 unit tests. Every claim in it was checked against the
+regulations' text and measured on GitHub (batches geo_fix1, geo_fix2; diagnostic runs on `claude/geo-bisect`).
+
+| # | finding | what was done |
+|---|---|---|
+| P1 | Two crashes in every build: the chamber keep-out ray-cast at the FRONT axle (no hit: a 1-D array indexed as 2-D), and `np` not imported in assembly | fixed, with regression tests (test_support_engine) |
+| P2 | `cut_boxes` rewritten to mirror the body to full width with 0.1 um overlaps and clip at y = 0: valid in manifold3d, but below float32 at the centre plane; the STL came back in pieces on the test body, team, OS0, OL1, OS3 (0 of 5; the old cut 5 of 5, with or without the new zones). The mass test's 1.49 cm3 was the uncut ballast slot | the half-body cut restored, with d803a53's exact T5.1 bore, T7.9.2 / T7.9.3 wedges and T8.5.1 boxes added; if no offset cuts with them, the cut is retried without them and `build_report.cut_exact_new_zones` says so. Edge collapse kept <= 0.5 um (d803a53: 10 um) |
+| P3 | The exact bore was a 96-gon INSIDE the circle: 0.005 mm of body in the bore | circumscribed (faces outside the round, as the halo seat's ball) |
+| P4 | Support field T9.6 / T8.7 zone: kept the plastic 5.8 mm from every wing voxel unless the plastic lay near the tip. The referee exempts the WING near a joint and measures the rest of the wing to the plastic: a leg straight down from the tip end was cut in two (0 cells) though the referee passes it | the zone is the referee's dual: 5 mm + margin from the wing outside 5.5 - margin of the joint (rear and front) |
+| P5 | Referee T8.7 (d803a53): exempt only near a part's own joint with the wing, against that part. Right by the text ("5.0 mm ... to any other part", the fillet only "where a wing joins a support structure"); the old y-band passed wings 0.9-4 mm under their nose. 15 of 18 seeds fail it; **the team car passes it** | kept. Added: the front wing's own supports are measured too (neither version did). The front wing engine now measures T8.7 the same way and searches a few heights / gaps for a placement that passes (`_place_for_clear_air`); the nose is the body's and is not reshaped |
+| P6 | Rear wing engine's own final T9.6 gate: a 5 mm y band, stricter than the referee's 5.5 mm (3-D); the team car failed it by 0.06 mm while the referee passed | 3-D, 5.4 mm from the tip face (0.1 mm inside the referee) |
+| P7 | z-plane crossover (surfaces): d803a53 blended top / bottom 0.75 / 0.25 everywhere whatever the plane | each control point from the parent on its side of the plane, by its own height |
+| P8 | "Unpinned" virtual cargo: unpinned only when a height is passed, and nothing in the searches passes one, so every car still has the cargo at 14-24 mm under the halo | owner (2026-11-30): unpin, with an option to pin it back below the halo (`--pin-cargo-below-halo`, `pin_below_halo`); HOW the height is chosen is open (see §7) |
+| P9 | Checked and kept: T4.6 decal horizontal 30 x vertical 15 (T1.12's text); T4.2 cargo not in the halo pocket ("can coincide with the legal ballast container but not the halo pocket"); T9.6 / T8.7 not excusing the body or wheels near a joint; the bore 52 mm from the rear face (T5.3 45-58; App. ii) and the cartridge's centre 19.5 mm ahead of the rear face (65 mm cartridge seated at the bore's end, 13 mm out: T5.6 >= 5); rule_csg cutting air after the solid blend; fitback reading the nose without its pylons; tests.yml shards with no test file now pass (they collected vendor/ and failed) | – |
+| P10 | Stale tests (failing before d803a53 too): the loft "arrives at the canister" (V5 made the forced part a joint one ball wide) and "no attachment strips" (V12's seat walls are specified solid) | brought to V5 / V12 |
+
+Campaign dispatch is paused (`carhybrid/DISPATCH_PAUSED`, owner 2026-11-30) until the engine builds legal again.
+
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
+
+- **Geometry engine, after the Phase 1 repair (2026-11-30, §6f):**
+  - *Cargo height:* how an unpinned cargo's height is chosen (a gene the searches move, or placed where the drawn
+    body already holds it) is the owner's call; until then the default is still 14-24 mm.
+  - *T6.1 ahead of and behind the guides:* the line "must only pass through the two tether line guides"; the
+    referee checks only between them. A nose under the line's height ahead of the front guide (the team car's
+    drops to about 3.9 mm, the line at about 6 mm) would touch it. Not changed: it could fail the team car, so it is
+    the owner's reading to give.
+  - *OS9:* 48 mm3 of body in the chamber and 15.8 cm3 outside the official block as the referee places it.
+  - *OS6:* the CFD solid has a 4 mm3 floating piece.
+  - *Wheel supports on organic floors:* OS3 (flush underside 0.01-0.08 mm), OS10 (rear fit, foam over slot), OL5
+    (foam over slot 0.03 mm), OS11 (no front support).
+  - *Rear wing export:* the test case "nothing under the tips: curving in to the spine" is not a volume after an
+    ASCII STL round trip (failing before d803a53 too).
+  - *Axle height (Phase 2):* the wheel supports and the wheels' mass are placed at R - 0.3 mm (the CFD's wheel
+    sink); the real car sits on R, 0.3 mm higher than designed.
 
 - ~~The halo joint~~: fixed (V5).
 - **Bugs found and fixed in the inherited code** (none of them visible in the unit tests that existed):
