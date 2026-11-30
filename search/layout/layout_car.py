@@ -392,7 +392,8 @@ def export_cfd(out: Path, d, pitch_mm: float | None = None) -> dict:
     for s in asm["extra_surfaces"]:
         if s["name"] in ("wheelF", "wheelR"):
             wheels[s["name"]] = tuple(s["rotating"]["origin"])
-            src = Path(s["stl"]) if Path(s["stl"]).exists() else out / "parts" / Path(s["stl"]).name
+            f = s.get("cfd_stl") or s["stl"]                    # the CFD's wheel, sunk (assembly), on its own axis
+            src = Path(f) if Path(f).exists() else out / "parts" / Path(f).name
             (out / f"{s['name']}.stl").write_bytes(src.read_bytes())
     (out / "wheels.json").write_text(json.dumps(wheels))
     rep["wheels"] = wheels
