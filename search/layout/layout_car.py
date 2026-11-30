@@ -363,8 +363,10 @@ def export_cfd(out: Path, d, pitch_mm: float | None = None) -> dict:
                     rep.setdefault("sunk_mm", {})[n] = round(float(gap), 2)
             whole += piece
     pcs = sorted(whole.decompose(), key=lambda q: -q.volume())
-    rep["floating_mm3"] = round(sum(abs(q.volume()) for q in pcs[1:]), 2)
-    # enclosed cavities are separate pieces with negative volume: dropped with the specks above
+    # loose pieces (positive volume) only: an enclosed cavity is a separate piece of NEGATIVE volume, dropped with the
+    # specks (pcs[0] is the solid the CFD gets, void-free); abs() counted it as floating and refused OS6 for a
+    # 4.22 mm3 sealed void (geo_fix3)
+    rep["floating_mm3"] = round(sum(q.volume() for q in pcs[1:] if q.volume() > 0), 2)
     rep["cavity_mm3"] = round(float(sum(-q.volume() for q in pcs[1:] if q.volume() < 0)), 2)
     M = pcs[0].simplify(0.02)                                   # no edge under 20 um (Boolean slivers)
 
