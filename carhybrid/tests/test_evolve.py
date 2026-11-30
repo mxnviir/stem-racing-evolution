@@ -201,3 +201,19 @@ def test_share_a_generation(env, monkeypatch):
     Sb = json.loads((EV.EVO / "sb" / "state.json").read_text())
     assert Sb["gen"] == 1 and sum(d["status"] == "scored" for d in Sb["designs"].values()) == 4
     assert {d["kind"] for d in Sb["designs"].values()} == {"surfaces", "levelset"}
+
+
+def test_no_legal_car_breeds_from_the_least_illegal(tmp_path, monkeypatch):
+    """gAL 2026-11-30: generation 0 all illegal gave an empty generation 1; now the tournament ranks illegal cars by
+    their number of failed rules (feasibility first) until one is legal."""
+    import numpy as np
+    S = {"designs": {
+        "S1": {"kind": "surfaces", "status": "illegal", "why": ["a", "b", "c"], "frames": {}},
+        "S2": {"kind": "surfaces", "status": "illegal", "why": ["a"], "frames": {}},
+        "S3": {"kind": "surfaces", "status": "failed", "why": "crash", "frames": {}}}}
+    monkeypatch.setattr(EV, "archive", lambda S, kind: {})
+    assert EV.illegal_ranked(S, "surfaces") == ["S2", "S1"]
+    picks = {EV.tournament(S, "surfaces", np.random.default_rng(i), k=2) for i in range(10)}
+    assert picks == {"S2"}
+    S["designs"]["S1"]["status"] = S["designs"]["S2"]["status"] = "failed"
+    assert EV.tournament(S, "surfaces", np.random.default_rng(0)) is None

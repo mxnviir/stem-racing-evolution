@@ -309,6 +309,15 @@ Each claim was checked against the code (BO, loop and evolution claims by a sepa
     (`ballast.lead_fill_mm`: 0.85 g at 17.92 mm, 10 g at 19.79 mm), in layout_car's mass and in Part 1's
     `ballast.add_to_state`. bo.py corrects older records as it reads them (`bo.lead_corrected`).
 
+## 6e. 2026-11-30: frozen geometry for the AWS tests; evolution with no legal car
+
+| # | decision | reasoning |
+|---|---|---|
+| Z1 | CHOSEN (owner 2026-11-30: "the tests must not use the geometry engine and other unproved parts"): the AWS tests run on **fixtures**. The team car and the 5 legal organic seeds (OS0, OS1, OL0, OL1, OL4) are built once at commit 011b7d9 (`carhybrid_fixtures.yml`), checked legal and hashed. The instances ship that commit's code with the test harness from HEAD on top (`launch.sh` FROZEN). | The geometry engine is now someone else's and changing: d803a53 built 0 of 18 seeds (5 before). A gradient test must not move with it. Freezing the code too keeps the gradient maps on the parametrisation the fixtures were built with. 011b7d9 is the last commit before the hand-over; these cars were legal on it (org_build2, org_cand). |
+| Z2 | CHOSEN: G3's "along beats against" (which needed the builder to make the stepped cars) is replaced on AWS by **fd_check**. The fixture's CFD surface moves along the kernel-smoothed drag gradient (σ 4 mm, no y move, wheels and 1.5 mm around them fixed), by ±a and ±a/2 with a predicted change of 1.5 % of the drag (≤ 1 mm). The four cars are scored on the same frame and mesh settings. Pre-registered pass: right sign and 0.5 ≤ measured / predicted ≤ 2 at both amplitudes. | It tests the adjoint's dD/dXs itself, independent of any parametrisation or builder. With a positive-definite kernel the move is a descent direction by construction. Both faces of a thin part move together, so nothing is thinned through. The two amplitudes separate a wrong gradient (both ratios off) from non-linearity (they differ) and from remeshing noise (the curvature term). The parametrised check (G3 part 2) comes back when the builder does. |
+| Z3 | OPEN until fz_f0: the GMRES fallback (`fz_gmres`: ILU fill 1, level 2, restart 400) | The coarse meshes never converged (plumb4: 3.2e-2 → 2.4e-2 in 6000 iterations on an unsteady flow). Whether production does is what T2 measures. The fallback is defined beforehand so the next step after a miss is not chosen after seeing the result. |
+| X13 | CHOSEN: with **no legal car** in a representation, parents are drawn by tournament on the number of failed rules (feasibility first; Deb 2000). A generation with nothing to breed from is never dispatched: the campaign is marked "stalled". | gAL generation 0 (16 random legal layouts, old builder) was 16 of 16 illegal. The tournament had an empty pool, and an empty generation 1 was dispatched; its collect job failed. The rule count is the referee's own measure (its checks are pass/fail), not a hand-made judgement. |
+
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
 
 - ~~The halo joint~~: fixed (V5).

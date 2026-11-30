@@ -23,14 +23,12 @@ RES = ROOT / "carhybrid" / "results"
 
 # the fast unit tests that guard what the AWS stages use (each file well under a minute; the slow builder suites run on
 # GitHub in evo_tests.yml)
-UNIT_TESTS = [
+UNIT_TESTS = [   # what the AWS tests use (owner 2026-11-30: not the geometry engine; the fixtures are frozen)
     "carhybrid/tests/test_com_grad.py", "carhybrid/tests/test_bo_model.py", "carhybrid/tests/test_loop.py",
-    "carhybrid/tests/test_evolve.py", "carhybrid/tests/test_grad.py",
-    "car/build/tests/test_wing_span.py", "car/build/tests/test_wing_joint.py", "car/build/tests/test_independence.py",
-    "car/build/tests/test_ballast_rules.py", "car/parts/tests/test_support_field.py",
-    "car/parts/tests/test_ballast_com.py", "car/parts/tests/test_mass_report.py", "car/race/tests",
+    "carhybrid/tests/test_evolve.py", "carhybrid/tests/test_grad.py", "carhybrid/tests/test_fd_check.py",
+    "car/race/tests",
 ]
-AWS_BATCHES = ["aws_smoke", "aws_scaling", "f0", "org_adj", "p1f"]
+AWS_BATCHES = ["fz_smoke", "fz_f0", "fz_p1f", "fz_org_adj", "fz_gmres"]
 
 
 def _cases(batch):
@@ -91,6 +89,23 @@ def check_aws(batch, min_ok=None):
     return ("done" if ok >= need else "failed"), f"{ok} of {n} cases passed F1-F3 ({bad} missed a gate)"
 
 
+def check_fixtures():
+    p = ROOT / "carhybrid/fixtures/manifest.json"
+    if not p.exists():
+        return "pending", "not built (push carhybrid/fixtures/request.json: carhybrid_fixtures.yml)"
+    m = json.loads(p.read_text())
+    want = json.loads((ROOT / "carhybrid/fixtures/request.json").read_text())["cars"]
+    have = [c for c in want if (m.get("cars") or {}).get(c, {}).get("legal")]
+    return ("done" if "team" in have else "failed"), f"{len(have)} of {len(want)} legal fixtures: {', '.join(have)}"
+
+
+def check_fd(batch, min_ok=1):
+    cs = _cases(batch)
+    ok = sum(1 for c in cs if (c / "fd_check.json").exists() and json.loads((c / "fd_check.json").read_text()).get("pass"))
+    n = sum(1 for c in cs if (c / "fd_check.json").exists())
+    return ok >= min_ok, f"fd_check {ok} of {n} passed"
+
+
 def check_selected():
     """S1: org_cand built and 6 legal seeds selected into org_adj (org_gates.py select)."""
     st = ROOT / "carhybrid/evolve/org/state.json"
@@ -121,52 +136,29 @@ def check_campaign(name):
     return ("done" if s.get("status") == "done" else "running"), f"generation {s.get('gen')} of {s.get('gens')}"
 
 
-STAGES = [
-    dict(id="S0", name="preflight", where="local", needs=[], cmd="python carhybrid/aws/plan.py preflight",
-         proves="the unit tests pass and every AWS batch packages (no AWS call)", check=None),
-    dict(id="S1", name="org_cand", where="github", needs=["S0"],
-         cmd="python carhybrid/org_gates.py prepare --candidates 6; set \"launch\": \"org_cand\" in carhybrid/request.json, commit, push; then python carhybrid/org_gates.py select carhybrid/results/org_cand",
-         proves="12 candidate seeds built; the first 3 LEGAL per representation become the G3 seeds (org_gates select): "
-                "no AWS money on a car that can not be built", check=check_selected, cost="free (GitHub)"),
-    dict(id="S2", name="aws_smoke", where="aws", needs=["S0"], gate="G1",
-         cmd="bash carhybrid/aws/launch.sh aws_smoke",
-         proves="the whole chain on AWS at 129 k cells: setup, score, DAFoam D and L, F1-F3, the gradient map, S3",
-         check=lambda: check_aws("aws_smoke"), cost="< 1 USD, 1-2 h"),
-    dict(id="S3", name="aws_scaling", where="aws", needs=["S2"], gate="G2",
-         cmd="TYPE=m7a.32xlarge STOP_ON_FAIL=0 bash carhybrid/aws/launch.sh aws_scaling",
-         proves="DAFoam's time against cores (128 / 64 / 32 ranks, 1.24 M cells): the instance size, from data",
-         check=lambda: check_aws("aws_scaling", min_ok=1), cost="5-10 USD, 3-5 h"),
-    dict(id="S4", name="f0", where="aws", needs=["S2"], gate="G2",
-         cmd="bash carhybrid/aws/launch.sh f0",
-         proves="peak memory at 0.74 / 1.24 / 2.12 M cells (< 450 GB at 2.1 M) and the first production gradient",
-         check=lambda: check_aws("f0"), cost="5-15 USD, 3-6 h"),
-    dict(id="S5", name="org_adj", where="aws", needs=["S1", "S4"], gate="G3 (part 1)",
-         cmd="bash carhybrid/aws/launch.sh org_adj",
-         proves="the production adjoint converges on organic seeds (>= 5 of 6)",
-         check=lambda: check_aws("org_adj", min_ok=5), cost="10-30 USD, 6-18 h"),
-    dict(id="S6", name="org_p1", where="github", needs=["S5"], gate="G3 (part 2)",
-         cmd="python carhybrid/org_gates.py steps carhybrid/results/org_adj; then launch org_p1 on GitHub",
-         proves="steps along the gradient beat steps against it (paired, frames 0-1)",
-         check=lambda: check_build("org_p1", need_all=False), cost="free (GitHub)"),
-    dict(id="S7", name="G3 judged", where="local", needs=["S6"], gate="G3",
-         cmd="python carhybrid/org_gates.py judge carhybrid/results/org_adj carhybrid/results/org_noise "
-             "carhybrid/results/org_p1",
-         proves="G3: >= 5 of 6 converge AND along beats against by >= 3 SE on >= 4 of 6", check=check_g3),
-    dict(id="S8", name="p1f", where="aws", needs=["S4"], gate="(the team car's loop)",
-         cmd="bash carhybrid/aws/launch.sh p1f",
-         proves="the team car's production gradient on frames 1-3 (the loop's first step on the team car)",
-         check=lambda: check_aws("p1f"), cost="6-20 USD, 4-8 h"),
-    dict(id="S9", name="R", where="github+aws", needs=["S7"], gate="Q2 (representation)",
-         cmd="python carhybrid/evolve.py init R --kinds surfaces,levelset --seeds 8 --gens 6 --grad-backend aws; "
-             "each generation: the GitHub part, and <batch>_aws by launch.sh (or carhybrid_cloud.yml)",
-         proves="surfaces against level set inside architecture B, equal shares",
-         check=lambda: check_campaign("R"), cost="~30 USD, ~1 day"),
-    dict(id="S10", name="bake-off", where="github+aws", needs=["S9"], gate="Q1 (architecture)",
-         cmd="evolve.py init bA --arch A / bB --arch B / bD --arch D, bilevel.py init bC: same seeds, equal budgets "
-             "(ARCHITECTURES section 5)",
-         proves="the architecture, by the fixed decision rule (best car by >= 3 SE paired on 4 frames, else cheaper)",
-         check=lambda: ("done", "") if all(check_campaign(c)[0] == "done" for c in ("bA", "bB", "bD")) else
-         ("pending", "not all four done"), cost="300-450 USD, ~3 days"),
+STAGES = [   # the frozen-geometry AWS tests (docs/AWS_TESTS.md)
+    dict(id="T0", name="fixtures", where="github", needs=[],
+         cmd="push carhybrid/fixtures/request.json (carhybrid_fixtures.yml builds them at the frozen commit)",
+         proves="the test cars exist as frozen, legal geometry: no test builds anything", check=check_fixtures,
+         cost="free (GitHub)"),
+    dict(id="T1", name="preflight", where="local", needs=["T0"], cmd="python carhybrid/aws/plan.py preflight",
+         proves="the unit tests pass and every AWS batch packages (frozen code + harness)", check=None),
+    dict(id="T2", name="fz_smoke", where="aws", needs=["T1"], gate="G1",
+         cmd="STOP_ON_FAIL=0 sudo -E bash carhybrid/aws/run_here.sh fz_smoke",
+         proves="the chain runs on the machine: setup, score with kept state, DAFoam D and L, gradient map",
+         check=lambda: check_aws("fz_smoke", min_ok=0), cost="~0.5 h"),
+    dict(id="T3", name="fz_f0", where="aws", needs=["T2"], gate="G2 + gradient check",
+         cmd="sudo -E bash carhybrid/aws/run_here.sh fz_f0",
+         proves="F0 memory law; F1-F3 at 0.74 / 1.24 / 2.12 M cells; fd_check on the team car at 2.12 M",
+         check=lambda: check_aws("fz_f0"), cost="~4.5 h"),
+    dict(id="T4", name="fz_p1f", where="aws", needs=["T3"], gate="frame consistency",
+         cmd="sudo -E bash carhybrid/aws/run_here.sh fz_p1f",
+         proves="the team car's gradient on frames 1-3 (with frame 0: is the gradient's direction above mesh noise)",
+         check=lambda: check_aws("fz_p1f"), cost="~5.5 h"),
+    dict(id="T5", name="fz_org_adj", where="aws", needs=["T3"], gate="G3 (without the builder)",
+         cmd="STOP_ON_FAIL=0 sudo -E bash carhybrid/aws/run_here.sh fz_org_adj",
+         proves="the adjoint converges (F3) on >= 4 of 5 organic seeds and fd_check passes on >= 4 of 5",
+         check=lambda: check_aws("fz_org_adj", min_ok=4), cost="~14 h"),
 ]
 
 

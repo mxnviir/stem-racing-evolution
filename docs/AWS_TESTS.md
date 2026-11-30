@@ -1,0 +1,195 @@
+# AWS tests: what runs, how to run it, what to do with the results
+
+Owner, 2026-11-30: *"AWS is here. Get me a report with all of the tests, how to execute them, what to do, and an ETA on a
+64-core 768 GB machine. The tests must not use the geometry engine and other unproved parts of the repo, only the things
+we are actually testing."*
+
+## 1. The rule: frozen geometry, nothing built
+
+The AWS tests check the **adjoint gradient chain**:
+1. the production-mesh score;
+2. DAFoam's drag and lift adjoints on that mesh;
+3. the convergence gates;
+4. the gradient's correctness;
+5. the maps from surface sensitivities to the genome's numbers.
+
+The geometry engine (`car/`, `search/`, `cfd/`) is still being changed by someone else. Its latest commit (d803a53)
+crashes every car it builds (section 7). So the tests never run it:
+
+| | how |
+|---|---|
+| **The cars are fixtures.** | The team car and the 5 organic seeds are built **once**, on GitHub, with the whole repository at commit `011b7d9`. That is the last commit before the geometry engine was handed over; on it these 6 cars built legal (org_build2 and org_cand, 2026-11-29). Each car is checked legal and committed as `carhybrid/fixtures/<car>.tgz` with its sha256 (`carhybrid_fixtures.yml`). On the machine, each case unpacks its fixture and checks the hash; **no test builds anything**. |
+| **The code is frozen too.** | `launch.sh` / `run_here.sh` ship the repository as it was at `011b7d9`. This keeps the gradient maps reading the same body parametrisation the fixtures were built with. Only the test harness is taken from the current branch on top: the AWS scripts, `fine_adjoint.sh`, `fd_check`, the batch definitions and the fixtures. Later builder commits cannot change a result. |
+| **The gradient check needs no builder.** | `carhybrid/fd_check.py` (new) moves the fixture's CFD surface directly along the adjoint's drag gradient, by +a, −a, +a/2 and −a/2. It scores the four moved cars with the same pipeline, frame and mesh settings, and compares the measured drag change with the adjoint's prediction. This replaces G3's "along vs against" step, which needed the builder to make the stepped cars. |
+| **Left out on purpose** | `wing_grad.py`, which rebuilds the rear wing for its finite differences. Also: the loop's line search, the evolution campaigns and the bake-off. Each builds new geometry at every step, so they wait until the geometry engine builds legal again. |
+
+## 2. The tests, in order
+
+All run on one machine, one case at a time, using every physical core. A 2.12 M-cell case needs a few hundred GB, so
+two cases at once would gain nothing.
+
+| # | batch | cases | what it proves | gate | stop rule |
+|---|---|---|---|---|---|
+| T0 | fixtures (GitHub, automatic) | team, OS0, OS1, OL0, OL1, OL4 | the frozen cars exist and are legal | team legal | already triggered |
+| T1 | `fz_smoke` | team, 129 k cells | the whole chain on your machine: setup, score with state kept, DAFoam D and L, the gradient map, the results files | everything ran | any job failure: fix setup first. Run with `STOP_ON_FAIL=0`: at 129 k cells the flow is unsteady and GMRES may not converge (it stalled at 65 k on GitHub). That is not a failure here. |
+| T2 | `fz_f0` | team at 0.74 / 1.24 / 2.12 M cells (frame 0) + **fd_check** at 2.12 M | **F0** peak memory against cells; **F1** DAFoam drag within 2 % of the pipeline's; **F2** steady state; **F3** the drag adjoint's GMRES converges (1e-6); **gradient check** | F1–F3 at 2.12 M; fd_check passes | run with `STOP_ON_FAIL=0` so all three sizes report. **If F3 misses at 2.12 M → run `fz_gmres`, not T3/T4.** |
+| T3 | `fz_p1f` | team at 2.12 M, frames 1, 2, 3 | the gradient is the same on 4 mesh frames: its direction is above mesh noise. This is what the loop's steps rely on. | F1–F3 on each; cosine of the 4 gradients | stops on a missed F1/F3 |
+| T4 | `fz_org_adj` | 5 organic seeds (2 surfaces, 3 level set) at 2.12 M, each + **fd_check** | **G3 without the builder**: the adjoint converges on organic shapes, not only the team car, and its predictions hold there. It exercises both gradient maps (`grad.py` for surfaces, `genome_grad.py` for level sets). | F3 on ≥ 4 of 5 and fd_check on ≥ 4 of 5 | `STOP_ON_FAIL=0` (judge all 5) |
+| (T2b) | `fz_gmres` | team at 2.12 M, stronger preconditioner (ILU fill 1, level 2), restart 400 | only if F3 missed in T2: does a stronger solver converge? | F3 | n/a |
+
+**fd_check's pre-registered verdict.** At both step sizes, the measured central difference (D₊ − D₋)/2 has the
+predicted sign, and measured / predicted is between 0.5 and 2. The step is sized so the predicted change is 1.5 % of
+the drag (≈ 3.5 mN), with at most 1 mm of surface movement. The pipeline's time-averaging error is ≈ 0.1 mN, so the
+test can see a wrong gradient.
+The raw numbers are kept as well (`fd_check.json`):
+- predicted and measured drag and lift changes;
+- the ratio;
+- the curvature, (D₊ + D₋)/2 − D₀;
+- the moves' peak and RMS.
+
+## 3. ETA on 64 physical cores and 768 GB
+
+How these were made:
+- From the measured hosted runs: the 2.12 M-cell score took 1.9 h on 4 vCPU; DAFoam's GMRES took 0.48 s per
+  iteration on 4 ranks at 65 k cells.
+- Scaled by cells and cores, with the README §6 model.
+- The largest unknown is GMRES's iteration count on the production mesh (1,500–6,000 per function, two functions).
+  T2 measures it, and the later ETAs can then be re-estimated.
+
+| | per item | count | total |
+|---|---|---|---|
+| machine setup (packages, OpenFOAM, Python, DAFoam image) | 0.4 h | once | 0.4 h |
+| T1 `fz_smoke` | 0.3–0.6 h | 1 | **0.5 h** |
+| T2 `fz_f0` | 0.74 M: 0.8–1.2 h; 1.24 M: 1.2–2 h; 2.12 M: 2–3.5 h; fd_check: 0.75–1 h (4 scores in parallel, 16 cores each) | 1 | **5–8 h** |
+| T3 `fz_p1f` | 2–3.5 h | 3 | **6–10.5 h** |
+| T4 `fz_org_adj` | 2.75–4.5 h (gradient + fd_check) | 5 | **14–22.5 h** |
+| **all of it, back to back** | | | **≈ 26–42 h of machine time: about 1½ days** |
+| (T2b `fz_gmres`, only if needed) | 2.5–4 h | 2 | 5–8 h |
+
+- **Memory:** the coarse runs extrapolate to roughly 160–420 GB at 2.12 M cells; T2's F0 measures it. 768 GB has room
+  either way.
+- **Disk:** ~150 GB free, for the meshes, the kept state, scratch and the ~10 GB DAFoam image.
+- **"64 cores" means physical cores.** On a machine whose 64 are vCPUs with hyperthreading (32 physical: Intel, or
+  AMD 6th generation such as r6a), expect about 1.7× the times above.
+- **Cost:** on an EC2 r7a/m7a-class machine at roughly 1.5–5 USD/h, all of it is about 40–200 USD (spot at the low end).
+
+## 4. How to run it
+
+### On the machine you have (no S3, no IAM: `run_here.sh`)
+
+Requirements:
+- x86-64 Ubuntu 24.04: the OpenFOAM packages are built for it, and DAFoam's Docker image is amd64;
+- root (sudo);
+- outbound internet: apt, PyPI, Docker Hub, GitHub;
+- ~150 GB free in `/opt`.
+
+**1. Get the code:**
+
+```bash
+git clone -b claude/focused-turing-sk9uhe https://github.com/mxnviir/stem-racing-evolution.git
+```
+
+```bash
+cd stem-racing-evolution
+```
+
+**2. Check the fixtures are in.** Every car should say `legal: true`. They are being built now; `git pull` if the
+file is missing.
+
+```bash
+cat carhybrid/fixtures/manifest.json
+```
+
+**3. Run everything** in a `tmux` session, so it survives your SSH connection dropping. One case at a time; results
+land in `carhybrid/results/<batch>/`; the first batch also sets the machine up.
+
+```bash
+tmux new -s aws
+```
+
+```bash
+sudo -E STOP_ON_FAIL=0 bash carhybrid/aws/run_here.sh fz_smoke fz_f0
+```
+
+**4. Read T2's verdict** (section 5). If F3 passed at 2.12 M:
+
+```bash
+sudo -E STOP_ON_FAIL=0 bash carhybrid/aws/run_here.sh fz_p1f fz_org_adj
+```
+
+If F3 missed at 2.12 M:
+
+```bash
+sudo -E STOP_ON_FAIL=0 bash carhybrid/aws/run_here.sh fz_gmres
+```
+
+**5. Hand the results back.** Push them from the machine (it needs your GitHub login there):
+
+```bash
+git add carhybrid/results && git commit -m "AWS frozen tests: results" && git push origin claude/focused-turing-sk9uhe
+```
+
+Or copy `carhybrid/results/fz_*` to a computer that can push.
+
+**Watching and resuming.** Each running case's log is `/opt/ch/runs/<run id>/current_job.log`; `tail -f` it. Each
+batch prints its gates per case when it ends. `RESUME=<run id>` re-runs a stopped batch and skips its finished cases.
+Detach from tmux with Ctrl-b d; come back with `tmux attach -t aws`.
+
+### Or: let the scripts start EC2 instances themselves (`launch.sh`, S3)
+
+`carhybrid/aws/README.md` §1–3. Run `aws_setup.sh` once, then for each batch:
+
+```bash
+TYPE=<instance type> STOP_ON_FAIL=0 bash carhybrid/aws/launch.sh fz_f0
+```
+
+Then fetch the results:
+
+```bash
+bash carhybrid/aws/fetch.sh <run id>
+```
+
+The same frozen code and fixtures are shipped. Use this when you want spot pricing and self-terminating instances.
+
+## 5. What to look at (and what I do with it)
+
+`carhybrid/results/<batch>/<case>/fine_adjoint.json` has every gate and number in one place. `python carhybrid/aws/plan.py status` reads them all.
+
+| result | means | next |
+|---|---|---|
+| T2: F1 ≤ 2 %, F3 converged at 2.12 M, fd_check passes | the adjoint gradient is right on the production mesh: **the core claim of the pipeline holds** | T3 + T4 |
+| T2: F3 misses at 2.12 M | DAFoam's adjoint does not converge on our flow with the current solver settings | `fz_gmres`; if that misses too, the adjoint arm is not usable as is. Evolution then runs without gradients (architectures A/E), and the solver choice becomes its own investigation. |
+| T2: F3 converges but fd_check fails (wrong sign, or ratio outside 0.5–2) | the solver converged to a gradient that does not predict the drag: a discretisation mismatch between DAFoam and the scoring mesh, or the score's remeshing noise is larger than the step | check the curvature and the per-step ratios; a larger step (`fd_target`) separates noise from error |
+| T2: F0 peak memory | sets the mesh sizes the adjoint can afford (memory against cells) | recorded in DECISIONS |
+| T3: the four frames' gradients agree (cosine) | steps along a single frame's gradient are real, not mesh noise | the loop's step rule (FINE_ADJOINT.md) |
+| T4: ≥ 4 of 5 converge and check | **G3 passes**: the adjoint works on organic shapes, so the memetic architectures (B, C, D) stay in the bake-off | when the geometry engine builds legal again: the R campaign and the bake-off |
+| T4: fails | gradients only on near-team shapes | architecture A (gradient polish of a finished car) only |
+
+When results are pushed, I'll read them and record the verdicts in `docs/DECISIONS.md` with the numbers. Then I'll
+set the next stage from the table, without hand-picking.
+
+## 6. What still waits (not AWS now)
+
+Everything that builds new cars waits for the geometry engine to build legal cars again:
+- the evolution campaigns gA0, gAL, gA3, gA4, gAr, gAb and gAf;
+- the loop's line search;
+- the R campaign and the bake-off;
+- BO on the newer car.
+
+Dispatch is paused (`carhybrid/DISPATCH_PAUSED`).
+
+## 7. Why the geometry engine is out (2026-11-30)
+
+The builder commit d803a53, "Geometry engine Phase 1", built **0 of 18** seed candidates; 5 of 18 were legal before it.
+Every one crashes the same way:
+
+```
+support_engine: no variant of the front support could be built (x_axle 55.4 mm, z_axle 13.8 mm;
+8x IndexError: too many indices for array: array is 1-dimensional, but 2 were indexed)
+```
+
+All 8 design variants of the front wheel support fail inside `car/parts/support_engine.build_axle_sized`. The commit
+changed `saddle()` / `slot_ceiling()` there: a new `z_cap` from `_columns(keep_out_tm, ...)`. The builder's own test
+suite (`tests` workflow) also fails on that commit. I did not touch it (it belongs to the other person); the evolution
+runs generation-0 builds of gA0 and gAL already started on the old builder were mostly illegal or are invalid now, and
+will be restarted from generation 0 once the builder is fixed, so every campaign compares on one builder.

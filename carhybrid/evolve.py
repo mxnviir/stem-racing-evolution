@@ -201,12 +201,33 @@ def grad_case(S, batch, gid):
             "grid": "24,9,12,9" if r["kind"] == "surfaces" else ""}
 
 
+def violation(r):
+    """How illegal a built car is: the number of rules it failed (Deb's feasibility rule ranks infeasible designs by
+    their constraint violation; the referee's checks are pass/fail, so their count). None: not built at all."""
+    w = r.get("why")
+    if r.get("status") != "illegal":
+        return None
+    return len(w) if isinstance(w, list) else 1
+
+
+def illegal_ranked(S, kind):
+    """Built-but-illegal designs of one representation, least violation first (only used while no car is legal)."""
+    rs = [(violation(r), i) for i, r in S["designs"].items() if r["kind"] == kind and violation(r) is not None]
+    return [i for v, i in sorted(rs)]
+
+
 def tournament(S, kind, rng, k=3):
     pool = list(archive(S, kind).values()) or ranked(S, kind, 1)[:8]
-    if not pool:
+    if pool:
+        pick = rng.choice(pool, size=min(k, len(pool)), replace=False)
+        return min(pick, key=lambda i: value(S, S["designs"][i])[0])
+    # no legal car yet (gAL generation 0: 16 of 16 illegal): feasibility first, i.e. tournaments on the violation, so
+    # the search moves toward legality instead of stopping with an empty generation (Deb 2000; DECISIONS X13)
+    ill = illegal_ranked(S, kind)[:8]
+    if not ill:
         return None
-    pick = rng.choice(pool, size=min(k, len(pool)), replace=False)
-    return min(pick, key=lambda i: value(S, S["designs"][i])[0])
+    pick = rng.choice(ill, size=min(k, len(ill)), replace=False)
+    return min(pick, key=lambda i: violation(S["designs"][i]))
 
 
 def adjoint_children(S, kind, rng):
@@ -659,6 +680,11 @@ def advance(results, run_id, evo=None):
         print(f"{S['campaign']}: done after {S['gen']} generations")
         return EXIT_DONE
     batch, cases = next_batch(S)
+    if not cases:                                             # nothing to breed from (every car failed to build):
+        S["pending"], S["status"] = None, "stalled"           # never dispatch an empty batch (evo_gAL_g1, 2026-11-30)
+        save(camp_dir(S["campaign"]) / "state.json", S)
+        print(f"{S['campaign']}: stalled at generation {S['gen']}: no car was built, nothing to breed from", file=sys.stderr)
+        return EXIT_REFUSED
     save(camp_dir(S["campaign"]) / "state.json", S)
     print(f"{S['campaign']}: generation {S['gen']} -> {batch} ({len(cases)} cases)")
     print_next(S)
