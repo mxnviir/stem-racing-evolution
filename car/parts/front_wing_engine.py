@@ -218,6 +218,30 @@ def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m):
         zc = 0.5 * float(sx.vertices[:, 2].min() + sx.vertices[:, 2].max())
         moves += [(zc - z0 + dz, 0.0) for dz in (0.0, -1.5, 1.5)]
     best, tried = r, []
+    # first, directed: away from the part where the gap is shortest (up / down if it is over / under the wing, forward
+    # if it is behind), by the shortfall and the margin, up to 3 steps; then the fixed moves below
+    cur, z_c, g_c = r, z0, gap0
+    for _ in range(3):
+        sh = short(cur)
+        wk = [cur["info"].get(k) for k in ("fw_nose_worst", "fw_body_worst")]
+        wk = [w for w in wk if w is not None]
+        if sh <= 0 or not wk:
+            break
+        _, pw, pp = min(wk, key=lambda w: w[0])
+        v = np.asarray(pw, float) - np.asarray(pp, float)    # from the part to the wing
+        step = sh + MARGIN_MM
+        if abs(v[2]) >= abs(v[0]):
+            z_c += step * (1.0 if v[2] > 0 else -1.0)
+        else:
+            g_c += step if v[0] < 0 else -step               # te_gap up = the wing forward (-x)
+        q = _build_once(dataclasses.replace(d, z_mm=z_c, te_gap_mm=g_c), nose_half_m, x_front_mm, wheel, body_half_m)
+        tried.append(("directed", round(z_c - z0, 2), round(g_c - gap0, 2), round(min(q["gates"].values()), 3)))
+        if min(q["gates"].values()) >= 0:
+            q["info"]["placed_for_T8.7"] = {"from": [z0, gap0], "tried": tried, "short_before_mm": round(short(r), 3)}
+            return q
+        if min(q["gates"].values()) > min(best["gates"].values()):
+            best = q
+        cur = q
     for dz, dg in moves:
         q = _build_once(dataclasses.replace(d, z_mm=z0 + dz, te_gap_mm=gap0 + dg), nose_half_m, x_front_mm, wheel,
                         body_half_m)
@@ -406,6 +430,7 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
     xa, y_in, R = wheel
     g["T8.7_fw_wheel"] = (xa - R) - float(b[1, 0]) - CLEAR_MM
     exempt_r = JOINT_EXEMPT_MM - MARGIN_MM
+    worst = []
 
     def clear_of(part, joining=None):
         """The smallest gap (mm) from the wing's points outside part's own joint to part's surface. joining: the
@@ -426,7 +451,11 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
             return None
         # the distance to the part's SURFACE, as the referee (_nearest_gap_m): wing surface buried in the part (a wing
         # run through the nose) is joint, not a 0 mm gap (scoring it 0 failed wings the referee passes, geo_fix3)
-        return float(_chunked(lambda x: trimesh.proximity.closest_point(part, x)[1], q).min())
+        cp = [trimesh.proximity.closest_point(part, q[i:i + 256]) for i in range(0, len(q), 256)]
+        P2 = np.vstack([c[0] for c in cp]); d = np.concatenate([c[1] for c in cp])
+        k = int(np.argmin(d))
+        worst.append((float(d[k]), q[k].tolist(), P2[k].tolist()))   # where it is shortest: wing point, part point
+        return float(d[k])
 
     # the nose and its pylons are printed as one piece (assembly unions them into nose.stl, which the referee judges):
     # one part, whose joint with the wing is the pylons' feet and wherever the wing runs into the nose. Measured apart,
@@ -442,6 +471,7 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
     if dn is not None:
         g["T8.7_fw_nose"] = dn - CLEAR_MM
         info["fw_nose_clear_mm"] = dn
+        info["fw_nose_worst"] = worst[-1]
     if body_half_m is not None:
         body = body_half_m.copy(); body.apply_scale(1e3)
         # only the foam ahead of Ref A can hold the wing (the referee takes its joint from there too); the gap is
@@ -451,6 +481,8 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
         except Exception:  # noqa: BLE001
             ahead = None
         db = clear_of(body, joining=ahead if ahead is not None and len(ahead.faces) else None)
+        if db is not None:
+            info["fw_body_worst"] = worst[-1]
         if db is not None:
             g["T8.7_fw_body"] = db - CLEAR_MM
     return g
