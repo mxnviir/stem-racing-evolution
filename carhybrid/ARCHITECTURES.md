@@ -228,6 +228,13 @@ thing to try if the direct model proves rough.
 > layout, and its EI used noisy predictions, with BO-4 picking two neighbouring layouts. With the archive on the body
 > alone, BO-0 found the combined car in 15 %, not 70 %. The numbers below are kept only as a record; the test is to
 > be redone to match the code.
+>
+> **Redone (2026-11-30; DECISIONS "X12 redone"):** the tests now drive `evolve.py`, `genome.py`, `bo_model.py` and
+> `bo.py`'s logic themselves on the toy (12 real layout numbers, w = fw_tip_y). Found the combined car, 20 seeds each,
+> Wilson 95 %: from the team layout BO-0 30 % [15, 52], BO-1 0 % [0, 16], BO-2 0 % [0, 16], BO-3 5 % [1, 24],
+> BO-4 0 % [0, 16], BO-5 5 % [1, 24]; from random legal layouts (gAL) BO-0, BO-3 and BO-4 all 0 % [0, 16]. BO-0's lead
+> over BO-1/2/4 is p 0.02 each (Fisher; nominal, many comparisons): a hint. Only BO-1's 0 % is structural. B8 stays
+> OPEN for test L.
 
 **Synthetic test** (`tests/test_bo_placement.py`). The catamaran-structured problem (the best layout without
 the tunnel is the wrong one with it), 20 seeds, 400 evaluations each, and nothing in any search knows the answer:
