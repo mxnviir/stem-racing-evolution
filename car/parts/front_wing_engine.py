@@ -407,13 +407,17 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
     g["T8.7_fw_wheel"] = (xa - R) - float(b[1, 0]) - CLEAR_MM
     exempt_r = JOINT_EXEMPT_MM - MARGIN_MM
 
-    def clear_of(part):
-        """The smallest gap (mm) from the wing's points outside part's own joint to part (0 inside it)."""
+    def clear_of(part, joining=None):
+        """The smallest gap (mm) from the wing's points outside part's own joint to part (0 inside it). joining: the
+        piece of part that can join the wing (default all of it)."""
         if part is None or len(part.faces) == 0:
             return None
-        P = np.vstack([part.vertices, part.sample(int(min(40000, max(4000, part.area * 4))), seed=17)])
-        sdw = _chunked(lambda q: trimesh.proximity.signed_distance(wing, q), P)
-        C = P[sdw > -0.5]                                    # the part's surface on or in the wing: its joint
+        j = part if joining is None else joining
+        C = np.zeros((0, 3))
+        if j is not None and len(j.faces):
+            P = np.vstack([j.vertices, j.sample(int(min(40000, max(4000, j.area * 4))), seed=17)])
+            sdw = _chunked(lambda q: trimesh.proximity.signed_distance(wing, q), P)
+            C = P[sdw > -0.5]                                # the part's surface on or in the wing: its joint
         q = pts
         if len(C):
             from scipy.spatial import cKDTree
@@ -435,7 +439,13 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
             g["T8.7_fw_pylons"] = dp - CLEAR_MM
     if body_half_m is not None:
         body = body_half_m.copy(); body.apply_scale(1e3)
-        db = clear_of(body)
+        # only the foam ahead of Ref A can hold the wing (the referee takes its joint from there too); the gap is
+        # to the whole body
+        try:
+            ahead = body.slice_plane([ref_a, 0.0, 0.0], [-1.0, 0.0, 0.0], cap=True)
+        except Exception:  # noqa: BLE001
+            ahead = None
+        db = clear_of(body, joining=ahead if ahead is not None and len(ahead.faces) else None)
         if db is not None:
             g["T8.7_fw_body"] = db - CLEAR_MM
     return g
