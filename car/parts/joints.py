@@ -863,6 +863,10 @@ def _ball(r_mm):
     return m3.Manifold.sphere(r_mm * 1e-3 / math.cos(math.pi / 24) ** 2, 24)
 
 
+SLIVER_GRID_MM = 0.1        # the opening's voxel size (grown when the region would pass SLIVER_MAX_CELLS)
+SLIVER_MAX_CELLS = 4.0e7
+
+
 def sliver_wedges(foam, cuts: dict):
     """The foam a pocket leaves thinner than the machined wall: where a straight cut face meets
     the curved skin at a shallow angle the foam between them runs to a knife edge (start car:
@@ -875,11 +879,19 @@ def sliver_wedges(foam, cuts: dict):
     and hold a corner sharper than 60 deg are taken (a thin skin edge no pocket made is the
     body's, for the referee to judge; a square pocket rim is not thin), grown by r + 0.2 so
     neither the plastic nor the foam is left with an edge under 60 deg. Returns {part: wedge}
-    and the foam without them. The opening runs on the foam within the band plus 4r, so
-    the clip faces of that working piece cannot reach the result; the wedge reaches at most
-    SLIVER_BAND_MM + 3r + 0.2 from the cut."""
+    and the foam without them. The wedge reaches at most SLIVER_BAND_MM + 3r + 0.2 (+ a cell)
+    from the cut.
+
+    The opening is a distance transform on a voxel grid round each cut (SLIVER_GRID_MM), the
+    wedge's surface drawn from a distance field and then cut exactly by the foam's own mesh, so
+    the skin it leaves is the body's. It was manifold3d's minkowski_difference: on the pocketed
+    foam of a whole car it did not finish in an hour (both finalist joint tests, 2026-11-30), and
+    on small parts it returned a wrong opening (the sliver tests failed, before d803a53 too)."""
     import manifold3d as m3
     import trimesh
+    from scipy import ndimage
+    from skimage import measure
+    import appendage as AP
 
     def man(t):
         return m3.Manifold(m3.Mesh(vert_properties=np.array(t.vertices, np.float32, order="C"),
@@ -889,32 +901,60 @@ def sliver_wedges(foam, cuts: dict):
         o = M.to_mesh()
         return trimesh.Trimesh(np.asarray(o.vert_properties)[:, :3], np.asarray(o.tri_verts), process=False)
 
+    edt = ndimage.distance_transform_edt
     r = MACHINED_WALL_MM / 2.0 + SLIVER_MARGIN_MM
     F = man(foam)
     out = {}
     for name, cut in cuts.items():
-        C = man(cut)
-        band = C.minkowski_sum(_ball(SLIVER_BAND_MM))
-        work = F ^ C.minkowski_sum(_ball(SLIVER_BAND_MM + 4.0 * r))   # past the wedge's reach (3r + 0.2)
-        E = work.minkowski_difference(_ball(r))           # centres of every wall-thick ball
-        removed = (work - E.minkowski_sum(_ball(r))) ^ band
+        cut_mm = cut.copy(); cut_mm.apply_scale(1e3)
+        reach = SLIVER_BAND_MM + 4.0 * r + 1.0
+        lo, hi = cut_mm.bounds[0] - reach, cut_mm.bounds[1] + reach
+        h = SLIVER_GRID_MM
+        while float(np.prod(np.ceil((hi - lo) / h) + 1)) > SLIVER_MAX_CELLS:
+            h *= 1.25
+        g = AP.Grid(lo, hi, h)
+        foam_mm = tm(F); foam_mm.apply_scale(1e3)
+        work = AP.occupancy(foam_mm, g)
+        cocc = AP.occupancy(cut_mm, g)
+        if not work.any() or not cocc.any():
+            continue
+        d_cut = edt(~cocc) * h
+        band = d_cut <= SLIVER_BAND_MM
+        # the region's own faces are not the foam's: the foam runs on past them (edge padding), so they open nothing
+        pad = int(np.ceil(2.0 * r / h)) + 2
+        inner = tuple(slice(pad, -pad) for _ in range(3))
+        E = (edt(np.pad(work, pad, mode="edge")) * h >= r)                  # centres of every wall-thick ball
+        dE = (edt(~E) * h)[inner]
+        removed = work & (dE > r + 0.5 * h) & band                         # what the ball cannot reach
+        if not removed.any():
+            continue
         # Only the referee's thin foam: a corner sharper than 60 deg (its faces >= 120 deg apart,
         # legality._min_wall_mm) reaches past 2r from every ball centre; a 90 deg pocket rim only
         # r*sqrt(2), and stays foam.
-        core = removed - E.minkowski_sum(_ball(2.0 * r))
-        touch = C.minkowski_sum(_ball(0.05))
-        core = [p for p in core.decompose() if p.volume() > 1e-12]
-        thin = [p for p in removed.decompose()
-                if p.volume() > 1e-12 and not (p ^ touch).is_empty() and any(not (p ^ q).is_empty() for q in core)]
-        if thin:
-            near = removed ^ m3.Manifold.batch_boolean(core, m3.OpType.Add).minkowski_sum(_ball(2.0 * r))
-            # grown by r + 0.2: the opened surface meets the skin tangentially, and a plastic edge
-            # there would be the printed part's own knife edge (1.0 mm gate). Grown, the plastic
-            # meets the skin at acos(r / (2r + 0.2)) = 62 deg: past 60, so no printed sliver,
-            # and the foam left meets it at 118 deg.
-            w = (near.minkowski_sum(_ball(r + 0.2)) ^ work)
-            out[name] = w
-            F = F - w
+        core = removed & (dE > 2.0 * r)
+        touch = removed & (d_cut <= 0.05 + h)
+        lab, n = ndimage.label(removed)
+        ok = np.intersect1d(np.unique(lab[core]), np.unique(lab[touch]))
+        ok = ok[ok > 0]
+        if not len(ok):
+            continue
+        thin = np.isin(lab, ok)
+        near = thin & (edt(~(core & thin)) * h <= 2.0 * r)
+        # grown by r + 0.2: the opened surface meets the skin tangentially, and a plastic edge
+        # there would be the printed part's own knife edge (1.0 mm gate). Grown, the plastic
+        # meets the skin at acos(r / (2r + 0.2)) = 62 deg: past 60, so no printed sliver,
+        # and the foam left meets it at 118 deg.
+        phi = edt(~np.pad(near, 2)) * h - (r + 0.2)                          # < 0 inside the grown wedge
+        v, f, _, _ = measure.marching_cubes(phi, 0.0, spacing=(h, h, h))
+        grown = trimesh.Trimesh((v - 2 * h + g.lo) * 1e-3, f, process=True)
+        if grown.volume < 0:
+            grown.invert()
+        w = man(grown) ^ F                                                     # exactly inside the foam
+        w = sum((p for p in w.decompose() if p.volume() > 1e-12), m3.Manifold())
+        if w.is_empty() or w.volume() <= 1e-12:
+            continue
+        out[name] = w
+        F = F - w
     wedges = {k: tm(v) for k, v in out.items()}
     # the same boolean as every other cut of the body (not F: float32 would move every vertex)
     new = _drop_dust(_bool("difference", [foam] + list(wedges.values())), 1e-9) if wedges else foam
