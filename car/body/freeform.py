@@ -312,8 +312,10 @@ def build_nose(ff: Freeform, x_tip, x_rear, ref_a, blend_after_mm=1.0, h=0.25, s
     zs = np.arange(0.0, NOSE_Z_MAX_MM + 1.0 + h, h)
     X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
     phi = field(ff, X, Y, Z, x_tip, x_rear) - float(skin_mm)
+    from geometry_contract import TETHER_CORRIDOR_HALF_Y_MM, TETHER_CORRIDOR_TOP_Z_MM
     box = np.maximum.reduce([np.abs(Y) - (NOSE_HALF_MAX_MM - MARGIN_MM), Z - (NOSE_Z_MAX_MM - MARGIN_MM),
-                             (TRACK_MM + MARGIN_MM) - Z, (ref_a - NOSE_OVERHANG_MM + MARGIN_MM) - X, X - x1])
+                             (TRACK_MM + MARGIN_MM) - Z, (ref_a - NOSE_OVERHANG_MM + MARGIN_MM) - X, X - x1,
+                             np.minimum(TETHER_CORRIDOR_HALF_Y_MM - np.abs(Y), TETHER_CORRIDOR_TOP_Z_MM - Z)])  # T6.1
     phi = np.maximum(phi, box)
     if (phi < 0).sum() < 10:
         return None

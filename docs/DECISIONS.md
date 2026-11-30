@@ -347,7 +347,13 @@ regulations' text and measured on GitHub (batches geo_fix1, geo_fix2; diagnostic
 | P9 | Checked and kept: T4.6 decal horizontal 30 x vertical 15 (T1.12's text); T4.2 cargo not in the halo pocket ("can coincide with the legal ballast container but not the halo pocket"); T9.6 / T8.7 not excusing the body or wheels near a joint; the bore 52 mm from the rear face (T5.3 45-58; App. ii) and the cartridge's centre 19.5 mm ahead of the rear face (65 mm cartridge seated at the bore's end, 13 mm out: T5.6 >= 5); rule_csg cutting air after the solid blend; fitback reading the nose without its pylons; tests.yml shards with no test file now pass (they collected vendor/ and failed) | – |
 | P10 | Stale tests (failing before d803a53 too): the loft "arrives at the canister" (V5 made the forced part a joint one ball wide) and "no attachment strips" (V12's seat walls are specified solid) | brought to V5 / V12 |
 
+| P11 | T6.1 along the whole car (O12) failed 8 of 18 seeds (geo_fix4), every one on the printed nose ahead of the front guide: it is drawn from the genome's field and clipped to T8.5.1 / T8.2 / T3.7 only, while the body behind Ref A has the block's slot. The team car passes | a T6.1 corridor in `geometry_contract` (|y| <= 1.5, z <= 7.5 mm round the line at 6.0) kept out of the printed nose (`nose_split.drawn_phi`, `freeform.build_nose`), the front support field's zone, and the front wing and its pylons (`T6.1_fw_tether_corridor`); test_tether_corridor checks it against the guides' line and the block slot |
+| P12 | The rear wing engine's T9.6 (P6) still read 4.94 mm on the team car's own strut against the referee's 5.10: the referee's joint is the strut's surface within 0.5 mm of the wing, longer than the tip face | the engine computes the referee's measure itself: body and other parts against the whole wing, the struts outside 5.45 mm of their own contact points |
+| P13 | The CFD export counted an enclosed cavity (negative volume) as a floating piece: OS6 refused for a 4.22 mm3 void | only loose pieces count |
+
 Campaign dispatch is paused (`carhybrid/DISPATCH_PAUSED`, owner 2026-11-30) until the engine builds legal again.
+
+Legal (strict referee, O12): geo_fix3 OS0, OS8; geo_fix4 OS0, OL1 (OS8 then failed T6.1 at full length; the team car failed only the engine's own T9.6, P12).
 
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
 
@@ -364,6 +370,10 @@ Campaign dispatch is paused (`carhybrid/DISPATCH_PAUSED`, owner 2026-11-30) unti
   - *Test shards that never finished:* tests.yml's car/parts shards 1 and 3 ran into the 90 min cap and were
     cancelled on every run since at least 2026-11-29, so their failures were never seen. Among them, three
     sliver-wedge tests (finalist joints: `joints.sliver_wedges`) fail identically at 011b7d9, before d803a53.
+  - *Finalist joints hang:* `joints.make_all` does not finish in 65 min on the simple box bodies of
+    test_components::test_manufacturing_files_are_whole_closed_parts_in_mm and
+    test_strip_fit::test_floor_high_car_is_built_milled_judged_and_timed_as_one_rod (every other test in those files
+    passes). It hung before d803a53 too. Phase 2 (finalist joints).
   - *Axle height (Phase 2):* the wheel supports and the wheels' mass are placed at R - 0.3 mm (the CFD's wheel
     sink); the real car sits on R, 0.3 mm higher than designed.
 

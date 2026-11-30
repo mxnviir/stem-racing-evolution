@@ -527,38 +527,23 @@ def measure(d, wing, sup, body, others, fwd, ref_b, wheel_rear, x_front_mm, W_mm
     g["T9.5.4_rw_height_deviation"] = 15.0 - (max(tops) - min(tops))
     pts, _ = trimesh.sample.sample_surface_even(wing, 2500, seed=3)
     from scipy.spatial import cKDTree as _KD
-    # a tip strut's joint is the wing's tip face (it runs 0.3 mm into the tip): the referee exempts the wing within
-    # 5.5 mm (3-D) of where the strut touches it (legality._visibility_checks). Taken 0.1 mm short of that: a
-    # 5 mm band in y (before) also measured wing points 5.0-5.5 mm from the joint, which the referee exempts, and
-    # failed the team car by 0.06 mm against its own strut (geo_fix2) while the referee passed it
-    tip_face = pts[pts[:, 1] >= b[1, 1] - 0.3]
-    tip_kd = _KD(tip_face) if len(tip_face) else None
-
-    def off_joints(P, extra=0.0):
-        """Points of the wing away from every support's joint (the fillet the rule allows)."""
-        k = np.ones(len(P), bool)
-        for p in placed:
-            if p.get("root", 1.0) >= 1.0 - 1e-6:          # a tip strut: off the tip face's 5.5 mm (3-D)
-                if tip_kd is not None:
-                    k &= tip_kd.query(P)[0] > cc.CLEAR_AIR + 0.4   # never wider than the referee's 5.5
-                else:
-                    k &= P[:, 1] < b[1, 1] - cc.CLEAR_AIR - extra
-            else:                                        # a pylon under the wing: 5 mm either side of its footprint
-                w = 0.5 * max(float(p.get("thick_mm", cc.BUILD_WALL_MM)), cc.BUILD_WALL_MM)
-                k &= np.abs(P[:, 1] - float(p["y_mm"])) > w + cc.CLEAR_AIR + extra
-        return k
-    q = pts[off_joints(pts)]
-    if len(q):
-        gaps = [float(np.concatenate([trimesh.proximity.closest_point(m, q[i:i + 256])[1]
-                                      for i in range(0, len(q), 256)]).min()) for m in [body] + others]
-        # its own struts too, away from the joint (the fillet the rule allows: the strut runs 0.3 mm into the
-        # tip, so 5.5 mm in): a strut that arcs back over or under the wing must not take its clear air
-        if sup is not None:
-            qs = pts[off_joints(pts, 0.5)]
-            if len(qs):
-                gaps.append(float(np.concatenate([trimesh.proximity.closest_point(sup, qs[i:i + 256])[1]
-                                                  for i in range(0, len(qs), 256)]).min()))
-        g["T9.6_rw_clear_air"] = min(gaps + [float(q[:, 2].min())]) - cc.CLEAR_AIR
+    # T9.6 exactly as the referee measures it (legality._visibility_checks): the body and every other part against
+    # the WHOLE wing; the wing's own supports against the wing outside 5.5 mm (3-D) of where they touch it (their
+    # surface within 0.5 mm of the wing: legality.support_contact_points), here 5.45 mm. Before: a 5 mm band in y
+    # (then a 5.4 mm ball round the tip face) also measured wing the referee exempts, failing the team car against
+    # its own strut (engine 4.94 mm, referee 5.10, geo_fix2 / geo_fix4), and exempted the tip against the body,
+    # which the referee does not.
+    gaps = [float(np.concatenate([trimesh.proximity.closest_point(m, pts[i:i + 256])[1]
+                                  for i in range(0, len(pts), 256)]).min()) for m in [body] + others]
+    if sup is not None:
+        S = np.vstack([sup.vertices, sup.sample(int(min(40000, max(4000, sup.area * 4))), seed=17)])
+        sdw = np.concatenate([trimesh.proximity.signed_distance(wing, S[i:i + 2048]) for i in range(0, len(S), 2048)])
+        C = S[sdw > -0.5]
+        qs = pts[_KD(C).query(pts)[0] > cc.CLEAR_AIR + 0.45] if len(C) else pts
+        if len(qs):
+            gaps.append(float(np.concatenate([trimesh.proximity.closest_point(sup, qs[i:i + 256])[1]
+                                              for i in range(0, len(qs), 256)]).min()))
+    g["T9.6_rw_clear_air"] = min(gaps + [float(pts[:, 2].min())]) - cc.CLEAR_AIR
     g["T9.7_rw_seen_from_front"] = float(b[0, 2]) - _front_view_top(wing, fwd)
     Pw = wing.sample(3000)
     zw = ez.t79_zones(Pw[:, 0], np.abs(Pw[:, 1]), Pw[:, 2], W_mm, x_front_mm)

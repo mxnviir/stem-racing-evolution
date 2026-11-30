@@ -432,6 +432,12 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
     # one part, whose joint with the wing is the pylons' feet and wherever the wing runs into the nose. Measured apart,
     # the bare nose near a pylon's foot had no joint of its own and failed (OL1 in geo_fix3, which the referee passed)
     front = nose if pyl is None else trimesh.util.concatenate([nose, pyl])
+    # T6.1 (owner O12): the tether line runs the car's length at its centre; neither the wing nor its pylons may be in
+    # its corridor (geometry_contract). A one-piece wing across the centre line low down would ride on it.
+    from geometry_contract import TETHER_CORRIDOR_HALF_Y_MM as _TY, TETHER_CORRIDOR_TOP_Z_MM as _TZ
+    V = np.vstack([wing.vertices] + ([pyl.vertices] if pyl is not None else []))
+    inc = V[np.abs(V[:, 1]) <= _TY]
+    g["T6.1_fw_tether_corridor"] = (float(inc[:, 2].min()) - _TZ) if len(inc) else 1.0
     dn = clear_of(front)
     if dn is not None:
         g["T8.7_fw_nose"] = dn - CLEAR_MM
