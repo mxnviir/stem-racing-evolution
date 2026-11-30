@@ -191,6 +191,26 @@ The same frozen code and fixtures are shipped. Use this when you want spot prici
 When results are pushed, I'll read them and record the verdicts in `docs/DECISIONS.md` with the numbers. Then I'll
 set the next stage from the table, without hand-picking.
 
+### Phase 2 on one machine (owner 2026-11-30, DECISIONS Z8)
+
+The spot quota allows one 64-vCPU machine (r6a.16xlarge, us-east-1) at a time, so phase 2 is cut to what decides
+something:
+- **T3: team car, frame 1 only.** The loop averages gradients over frames and judges every step on other frames, so a
+  gradient that works on one frame only cannot be accepted. T3 only predicts the loop's efficiency, and the cosine
+  between frames 0 (`fz_f0`) and 1 answers that. Frames 2 and 3 are computed by the loop when it starts at the team car.
+- **T4: stop early.** OS0, OS1, OL0 and OL1 run first. `python carhybrid/aws/t4_verdict.py carhybrid/results/<batch>/*`
+  then gives the verdict:
+  - exit 0: passes;
+  - exit 1: fails;
+  - exit 3: still open, so run OL4 (`fz_org_OL4` or `fz_org_OL4_m`, the same mesh);
+  - exit 2: a result is missing (infrastructure, rerun).
+  The verdict is always the one all five would give (`carhybrid/tests/test_t4_verdict.py` checks every outcome). It
+  saves one case in most outcomes.
+- **The batches:** `fz_p2` (2.12 M) and `fz_p2_m` (1.24 M) hold OS0, OS1, OL0, OL1 and team k1, with the same case
+  definitions as `fz_org_*` and `fz_p1f_team_k1`. Rule Z4's exit picks one of them; never both, and not with
+  `fz_p1f` / `fz_org_adj`.
+- **Unchanged:** `fz_f0`, including the 0.74 M case, and both of Z4's gradient checks.
+
 ## 6. What still waits (not AWS now)
 
 Everything that builds new cars waits for the geometry engine to build legal cars again:

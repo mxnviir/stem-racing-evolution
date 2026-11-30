@@ -1,0 +1,86 @@
+{
+ "name": "fz_smoke_team_bg4.5_k0",
+ "cells": 129999,
+ "y_plus_max": 141.7340624743478,
+ "pipeline_drag_mN": 219.8403681510116,
+ "pipeline_drag_se_mN": 0.04866566529995542,
+ "pipeline_lift_mN": 60.36498608759664,
+ "dafoam_D_mN": 219.98321007451605,
+ "dafoam_L_mN": 61.26392938347617,
+ "F1_dafoam_vs_pipeline_drag": 0.0006497529307554206,
+ "F1_pass": true,
+ "lift_dafoam_vs_pipeline": 0.014891799934734662,
+ "F2_span_mN": 0.05926601952066335,
+ "F2_pass": true,
+ "F3_gmres_converged": {
+  "D": false,
+  "L": false
+ },
+ "F3_pass": false,
+ "F3_lift_converged": false,
+ "lift_dropped": null,
+ "gmres": {
+  "D": {
+   "seconds": 1589.2,
+   "error": "AnalysisError('Adjoint solution failed!')",
+   "iterations": 6000,
+   "reason": -3,
+   "residual_norm": 0.015890975236004617,
+   "converged": false,
+   "gradient_kept_unconverged": true
+  },
+  "L": {
+   "seconds": 1102.0,
+   "error": "AnalysisError('Adjoint solution failed!')",
+   "iterations": 6000,
+   "reason": -3,
+   "residual_norm": 0.03660266820082792,
+   "converged": false,
+   "gradient_kept_unconverged": true
+  }
+ },
+ "gradients": [
+  "D",
+  "L"
+ ],
+ "primal_only": false,
+ "grad_json": true,
+ "norm_dT_du_s": 0.0017670782504412,
+ "resources": {
+  "cells": 129999,
+  "ranks": 32,
+  "score_ranks": 32,
+  "adjoint_states": 1206630,
+  "peak_GB_whole_machine": 34.22,
+  "peak_GB_score": 5.83,
+  "peak_GB_dafoam": 34.22,
+  "baseline_GB": 5.24,
+  "kB_per_cell_dafoam_peak": 276.0,
+  "estimate_GB_at_150kB_per_cell": 19.5,
+  "gmres_restart": 200,
+  "estimate_GB_krylov_basis": 1.94,
+  "wall_s": {
+   "build": 0,
+   "score": 138,
+   "steady": 0,
+   "make_case": 0,
+   "dafoam": 2722,
+   "grad": 27
+  },
+  "score_wall_s": 137.3,
+  "dafoam_primal_s": 17.021066427230835,
+  "dafoam_adjoint_s": 2695.30948138237,
+  "dafoam_adjoint_s_per_function": {
+   "D": 1591.3677859306335,
+   "L": 1103.9404215812683
+  },
+  "job_wall_s": 2887,
+  "host_cores": 64,
+  "host_mem_GB": 493.3,
+  "host_swap_GB": 0.0,
+  "runner": "ec2-i-08247a6e283fb0c41",
+  "runner_environment": "aws-ec2",
+  "memory_samples": 289,
+  "sample_interval_s": 10
+ }
+}
