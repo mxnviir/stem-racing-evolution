@@ -1423,23 +1423,36 @@ def manufactured_checks(assembly: dict, solids: dict | None = None) -> dict:
         r.update(halo_walled(hm, body, pk["z_min_m"] * 1e3))
     r.update(ballast_checks(body, halo_pocket_mm(assembly), float(assembly.get("ballast_g") or 0.0)))
     r.update(_visibility_checks(assembly, solids))
-    # T6.1: run on BOTH search (as_drawn) and finalist builds so curved organic floors obstructing
-    # the tether line are caught immediately during search instead of only at finalist stage.
+    # T6.1: "the track tether line must only pass through the two tether line guides". The line runs the whole track,
+    # so it is checked along the WHOLE car (owner 2026-11-30), from ahead of its nose to past its tail, not only between
+    # the guides: a nose under the line's height ahead of the front guide would ride on it. A bundle 2 mm across through
+    # the guides' centres; the guides themselves (and 1.5 mm either side of each, their own bodies) are the only
+    # parts it may meet. Run on search (as_drawn) and finalist builds alike.
     guides = assembly.get("info", {}).get("tethers", [])
     if len(guides) == 2:
         x0, x1 = guides[0]["x_mm"], guides[1]["x_mm"]
         z = guides[0]["bottom_mm"] + guides[0]["od_mm"] / 2.0
-        o = np.array([(x0, y, z + dz) for y, dz in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))], float)
+        xs_lo = min(float(m.bounds[0, 0]) for m in solids.values()) - 5.0
+        o = np.array([(xs_lo, y, z + dz) for y, dz in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))], float)
         dirs = np.tile([1.0, 0.0, 0.0], (len(o), 1))
-        blocked = []
+        blocked, where = [], []
         for k, m in solids.items():
             if k == "printed_tethers":
                 continue
             loc, _, _ = m.ray.intersects_location(o, dirs)
-            if len(loc) and ((loc[:, 0] > x0 + 1.5) & (loc[:, 0] < x1 - 1.5)).any():
+            if not len(loc):
+                continue
+            xh = loc[:, 0]
+            hit = (np.abs(xh - x0) > 1.5) & (np.abs(xh - x1) > 1.5)
+            if hit.any():
                 blocked.append(k)
+                xb = xh[hit]
+                side = ("ahead of the front guide" if xb.min() < x0 else
+                        "behind the rear guide" if xb.min() > x1 else "between the guides")
+                where.append(f"{k} at x {xb.min():.1f} mm ({side})")
         r["T6.1_tether_line_clear"] = _entry(0.0 if not blocked else -1.0,
-                                             "blocked by " + ", ".join(blocked) if blocked else "clear")
+                                             ("line at z %.2f mm blocked by " % z + "; ".join(where)) if blocked
+                                             else f"line at z {z:.2f} mm clear from nose to tail")
     if as_drawn:
         return r
     nose_row = assembly["joints"]["parts"].get("nose")

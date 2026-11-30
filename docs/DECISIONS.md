@@ -26,7 +26,7 @@ Legend:
 | O4 | No SimScale compute: remove it | removed; history kept in result records |
 | O5 | Try both body representations, millable surfaces and a 3-D level set, and see which is better | `genome.py`, ARCHITECTURES §4 |
 | O6 | Wings: NACA 0015 and 0° AoA are the only limits beyond the regulations | `rear_wing_engine.T_C` |
-| O7 | Track and chamber height stay fixed | unchanged |
+| O7 | Track and chamber height stay fixed (track revised 2026-11-30, O12: the front track may move inboard) | unchanged so far |
 | O8 | The halo–canister loft may be optimised; no internal voids; it must fit the rest of the car | `halo_seat.LOFT_JOIN_MM`, `genome._project_levelset` |
 | O9 | Compute on GitHub Actions now; everything ready for AWS | `carhybrid_cloud.yml`, aws/README §5 |
 | O10 | The owner's audit of bo.py and loop.py: implement what is legitimate | BO.md table, LOOP.md |
@@ -64,6 +64,16 @@ Legend:
   - *Old scores:* frame 0 is comparable; frames 1–3 of earlier results are not the same meshes as the new frames 1–3.
     Evolution's noise prior keeps 0.69 ms with 10 dof instead of 20. The next noise batch re-measures it.
 
+- **O12 (owner, 2026-11-30), four readings and choices for the geometry engine (§6f):**
+  - *T8.7 over the whole wing surface:* every point of the front wing keeps 5 mm from every other part, except
+    within 5.5 mm of where a support or the nose joins it (not only the segments counted toward the minimum span).
+  - *T6.1 along the whole car:* the tether line may meet nothing but the two guides from the nose to the tail, not
+    only between the guides (`legality`: `T6.1_tether_line_clear`).
+  - *Virtual cargo height:* 14-24 mm under the halo stays the default for now; `--pin-cargo-below-halo` /
+    `pin_below_halo` pins it there explicitly, `--cargo-z-mm` / `z_base_mm` sets another height. How the searches
+    would choose a height is left for later.
+  - *O7 revised: the front wheel track may move inboard,* down to T7.2's 38.0 mm between the front wheels' inner
+    faces (46.5 mm today). The chamber height stays fixed. To be built (Phase 5).
 - **R13 (owner, 2026-11-29): the wing span rules as the owner reads them** ("the wing's own supports do not break
   the span for the rear wing; for the front wing, supports can only break the span in the middle, nowhere else").
   - *Rear, T9.5.1* ("a single, unbroken minimum span of 50.0 mm"): the wing's own supports (T1.6.2: the structure
@@ -330,7 +340,7 @@ regulations' text and measured on GitHub (batches geo_fix1, geo_fix2; diagnostic
 | P2 | `cut_boxes` rewritten to mirror the body to full width with 0.1 um overlaps and clip at y = 0: valid in manifold3d, but below float32 at the centre plane; the STL came back in pieces on the test body, team, OS0, OL1, OS3 (0 of 5; the old cut 5 of 5, with or without the new zones). The mass test's 1.49 cm3 was the uncut ballast slot | the half-body cut restored, with d803a53's exact T5.1 bore, T7.9.2 / T7.9.3 wedges and T8.5.1 boxes added; if no offset cuts with them, the cut is retried without them and `build_report.cut_exact_new_zones` says so. Edge collapse kept <= 0.5 um (d803a53: 10 um) |
 | P3 | The exact bore was a 96-gon INSIDE the circle: 0.005 mm of body in the bore | circumscribed (faces outside the round, as the halo seat's ball) |
 | P4 | Support field T9.6 / T8.7 zone: kept the plastic 5.8 mm from every wing voxel unless the plastic lay near the tip. The referee exempts the WING near a joint and measures the rest of the wing to the plastic: a leg straight down from the tip end was cut in two (0 cells) though the referee passes it | the zone is the referee's dual: 5 mm + margin from the wing outside 5.5 - margin of the joint (rear and front) |
-| P5 | Referee T8.7 (d803a53): exempt only near a part's own joint with the wing, against that part. Right by the text ("5.0 mm ... to any other part", the fillet only "where a wing joins a support structure"); the old y-band passed wings 0.9-4 mm under their nose. 15 of 18 seeds fail it; **the team car passes it**. PENDING the owner's reading: T8.7 measures the wing "across its / their minimum existing span"; whether the seeds' worst points lie inside that span is not yet checked | kept for now. Added: the front wing's own supports are measured too (neither version did). The front wing engine now measures T8.7 the same way and searches a few heights / gaps for a placement that passes (`_place_for_clear_air`); the nose is the body's and is not reshaped |
+| P5 | Referee T8.7 (d803a53): exempt only near a part's own joint with the wing, against that part. Right by the text ("5.0 mm ... to any other part", the fillet only "where a wing joins a support structure"); the old y-band passed wings 0.9-4 mm under their nose. 15 of 18 seeds fail it; **the team car passes it**. The owner's reading (O12): over the whole wing surface | kept. Added: the front wing's own supports are measured too (neither version did). The front wing engine now measures T8.7 the same way and searches a few heights / gaps for a placement that passes (`_place_for_clear_air`); the nose is the body's and is not reshaped |
 | P6 | Rear wing engine's own final T9.6 gate: a 5 mm y band, stricter than the referee's 5.5 mm (3-D); the team car failed it by 0.06 mm while the referee passed | 3-D, 5.4 mm from the tip face (0.1 mm inside the referee) |
 | P7 | z-plane crossover (surfaces): d803a53 blended top / bottom 0.75 / 0.25 everywhere whatever the plane | each control point from the parent on its side of the plane, by its own height |
 | P8 | "Unpinned" virtual cargo: unpinned only when a height is passed, and nothing in the searches passes one, so every car still has the cargo at 14-24 mm under the halo | owner (2026-11-30): unpin, with an option to pin it back below the halo (`--pin-cargo-below-halo`, `pin_below_halo`); HOW the height is chosen is open (see §7) |
@@ -342,12 +352,9 @@ Campaign dispatch is paused (`carhybrid/DISPATCH_PAUSED`, owner 2026-11-30) unti
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
 
 - **Geometry engine, after the Phase 1 repair (2026-11-30, §6f):**
-  - *Cargo height:* how an unpinned cargo's height is chosen (a gene the searches move, or placed where the drawn
-    body already holds it) is the owner's call; until then the default is still 14-24 mm.
-  - *T6.1 ahead of and behind the guides:* the line "must only pass through the two tether line guides"; the
-    referee checks only between them. A nose under the line's height ahead of the front guide (the team car's
-    drops to about 3.9 mm, the line at about 6 mm) would touch it. Not changed: it could fail the team car, so it is
-    the owner's reading to give.
+  - *Cargo height:* 14-24 mm stays the default (O12); how the searches would choose a height is for later.
+  - *T6.1 along the whole car (O12):* now checked; whether the team car's nose (about 3.9 mm low, by the audit)
+    clears the line at about 6 mm is to be measured on its next build.
   - *OS9:* 48 mm3 of body in the chamber and 15.8 cm3 outside the official block as the referee places it.
   - *OS6:* the CFD solid has a 4 mm3 floating piece.
   - *Wheel supports on organic floors:* OS3 (flush underside 0.01-0.08 mm), OS10 (rear fit, foam over slot), OL5
