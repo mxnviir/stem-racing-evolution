@@ -1,0 +1,91 @@
+{
+ "case": {
+  "name": "fz_smoke_team_bg4.5_k0",
+  "design": "folder:/opt/ch/car_fz_smoke_team_bg4.5_k0/cfd",
+  "k": 0,
+  "bg_div": 4.5,
+  "np": 32,
+  "keep_state": "/opt/ch/tmp/fine_adjoint/state",
+  "timeout_s": 60000
+ },
+ "converged": true,
+ "adjoint_repo_sha": "",
+ "protocol": "fresh wall-resolved mesh, production linearUpwind, cold, 1000 its, score its 200-1000",
+ "wall_s": 137.3,
+ "prodcheck": {
+  "D20_half_N": 0.21989287736900912,
+  "wall_s": 135.4,
+  "converged": true,
+  "residual_p": 0.00013317753715105844,
+  "force_osc": 0.0035843431485650876,
+  "force_drift": 0.00021215700499135223,
+  "run_dir": "",
+  "force_mean_stderr": 0.00023671518201823975,
+  "morph_fallback": false,
+  "folder": "/opt/ch/car_fz_smoke_team_bg4.5_k0/cfd",
+  "scheme": "production linearUpwind",
+  "mesh": "fresh",
+  "resolution": "resolved",
+  "iterations": 1000,
+  "n_proc": 32,
+  "y_plus_min": 0.18227766082065738,
+  "y_plus_max": 141.7340624743478,
+  "n_cells": 129999,
+  "run_dir_kept": "/opt/ch/repo/out/fz_smoke_team_bg4.5_k0/state"
+ },
+ "cells": 129999,
+ "y_plus_min": 0.18227766082065738,
+ "y_plus_max": 141.7340624743478,
+ "solver_converged": true,
+ "iterations_run": 1000,
+ "drag_mN": 219.8403681510116,
+ "drag_block_se_mN": 0.04866566529995542,
+ "drag_blocks_mN": [
+  219.69560813205433,
+  219.87145397791068,
+  219.90153312507206,
+  219.89287736900923
+ ],
+ "lift_mN": 60.36498608759664,
+ "steady_drag": {
+  "iterations": 500,
+  "block": 100,
+  "block_means_mN": [
+   219.86961614621035,
+   219.928882165731,
+   219.8741840844131,
+   219.90545570694482,
+   219.88029903107352
+  ],
+  "span_mN": 0.05926601952066335
+ },
+ "steady_lift": {
+  "iterations": 500,
+  "block": 100,
+  "block_means_mN": [
+   60.73822750329564,
+   60.76525587902211,
+   60.97406446526013,
+   60.776253087887035,
+   60.93223365393052
+  ],
+  "span_mN": 0.23583696196448756
+ },
+ "body_drag_mN": 83.14322792769485,
+ "wheels_drag_mN": 136.69714022331675,
+ "kept_state": {
+  "path": "/opt/ch/tmp/fine_adjoint/state",
+  "time": "1000",
+  "fields": [
+   "U",
+   "k",
+   "nut",
+   "omega",
+   "p",
+   "phi"
+  ],
+  "mesh_files_from_time_dirs": [],
+  "n_points_owner": 153705,
+  "n_points_file": 153705
+ }
+}
