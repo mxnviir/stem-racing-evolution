@@ -161,6 +161,9 @@ if [ "${DRY_RUN:-0}" = 1 ]; then
   exit 0
 fi
 
+if aws s3api head-object --bucket "${COSTGUARD_BUCKET:-$BUCKET}" --key costguard/STOP > /dev/null 2>&1; then
+  say "the cost guard has stopped all runs (s3://${COSTGUARD_BUCKET:-$BUCKET}/costguard/STOP): nothing launched or queued"; exit 1
+fi
 # worker mode (default WORKER=1): an instance whose heartbeat is under 3 min old takes this run from the queue
 if [ "${WORKER:-1}" = 1 ]; then
   HB=$(aws s3 cp --quiet "s3://$BUCKET/worker.json" - 2>/dev/null || true)
@@ -187,6 +190,11 @@ if [ -z "${RESUME:-}" ]; then
 else
   [ -f "$WORKD/code.tgz" ] && aws s3 cp --only-show-errors "$WORKD/code.tgz" "$PREFIX/code.tgz"
   aws s3 rm --only-show-errors "$PREFIX/DONE" 2>/dev/null || true; aws s3 rm --only-show-errors "$PREFIX/INTERRUPTED" 2>/dev/null || true
+fi
+# the cost guard (carhybrid/aws/costguard, owner 2026-11-30: spend above the cap stops everything): no launch while its
+# STOP flag exists. COSTGUARD_BUCKET (aws.env) is the guard's one bucket, whichever region this launch is in.
+if aws s3api head-object --bucket "${COSTGUARD_BUCKET:-$BUCKET}" --key costguard/STOP > /dev/null 2>&1; then
+  say "the cost guard has stopped all runs (s3://${COSTGUARD_BUCKET:-$BUCKET}/costguard/STOP): nothing launched"; exit 1
 fi
 AMI=$(aws ssm get-parameter --name "$AMI_PARAM" --query Parameter.Value --output text)
 IID=""
