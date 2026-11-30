@@ -252,6 +252,16 @@ def seed_nose_from_section(ff: Freeform, sec: dict, ref_a, x_nose_tip, p=2.0) ->
     if not sec:
         return ff
     T, B, S = (g.copy() for g in ff.grids())
+    if getattr(ff, "bspline", False):
+        # Evaluate current B-spline surface values at nodes, edit ahead of Ref A, then refit coefficients.
+        u_ = np.linspace(0.0, 1.0, ff.nu)
+        v_ = np.linspace(0.0, 1.0, ff.nv)
+        w_ = np.linspace(0.0, 1.0, ff.nw)
+        T, B, S = (
+            _interp(T, u_[:, None], v_[None, :], False),
+            _interp(B, u_[:, None], v_[None, :], False),
+            _interp(S, u_[:, None], w_[None, :], False),
+        )
     xs = ff.x_tip_mm + np.linspace(0.0, 1.0, ff.nu) * (ff.x_rear_mm - ff.x_tip_mm)
     vs = np.linspace(0.0, 1.0, ff.nv) * Y_MAX_MM
     ws = np.linspace(0.0, 1.0, ff.nw) * Z_MAX_MM
@@ -270,7 +280,10 @@ def seed_nose_from_section(ff: Freeform, sec: dict, ref_a, x_nose_tip, p=2.0) ->
         T[i, :] = zc + f * (np.interp(vs / f, yh, ty) - zc)            # off the section: its edge value (as fit)
         B[i, :] = zc + f * (np.interp(vs / f, yh, by) - zc)
         S[i, :] = f * np.interp(zc + (ws - zc) / f, zh, sz)
-    return dataclasses.replace(ff, top=tuple(T.ravel()), bottom=tuple(B.ravel()), side=tuple(np.maximum(S, 0.0).ravel()))
+    S = np.maximum(S, 0.0)
+    if getattr(ff, "bspline", False):
+        T, B, S = coef_of(T), coef_of(B), coef_of(S)
+    return dataclasses.replace(ff, top=tuple(T.ravel()), bottom=tuple(B.ravel()), side=tuple(S.ravel()))
 
 
 def _fill(g):
@@ -286,7 +299,7 @@ def _fill(g):
 
 
 # ------------------------------------------------------------------ the nose
-def build_nose(ff: Freeform, x_tip, x_rear, ref_a, blend_after_mm=1.0, h=0.25):
+def build_nose(ff: Freeform, x_tip, x_rear, ref_a, blend_after_mm=1.0, h=0.25, skin_mm=0.0):
     """The printed nose: the field ahead of Ref A (and blend_after_mm into the body), clipped to T8.5.1's
     box, T8.2's 40 mm and T3.7's 1.5 mm. Returns {"nose": right half (trimesh, m), "_full": both halves (m)},
     like nose.build_nose."""
@@ -298,7 +311,7 @@ def build_nose(ff: Freeform, x_tip, x_rear, ref_a, blend_after_mm=1.0, h=0.25):
     ys = np.arange(-NOSE_HALF_MAX_MM - 1.0, NOSE_HALF_MAX_MM + 1.0 + h, h)
     zs = np.arange(0.0, NOSE_Z_MAX_MM + 1.0 + h, h)
     X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
-    phi = field(ff, X, Y, Z, x_tip, x_rear)
+    phi = field(ff, X, Y, Z, x_tip, x_rear) - float(skin_mm)
     box = np.maximum.reduce([np.abs(Y) - (NOSE_HALF_MAX_MM - MARGIN_MM), Z - (NOSE_Z_MAX_MM - MARGIN_MM),
                              (TRACK_MM + MARGIN_MM) - Z, (ref_a - NOSE_OVERHANG_MM + MARGIN_MM) - X, X - x1])
     phi = np.maximum(phi, box)

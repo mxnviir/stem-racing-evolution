@@ -240,6 +240,17 @@ def stamp(g, X, Y, Z) -> int:
     return changed
 
 
+def _bore_air_mm(g, X, aY, Z):
+    """Signed distance (mm, positive inside) to the T5.1 cartridge bore cylinder."""
+    c = _canister(g)
+    if c is None:
+        return np.full(np.shape(X), -1e3, dtype=float)
+    x0 = (c.x_center_m - c.x_half_width_m) * 1e3
+    zc = c.z_center_m * 1e3
+    r = c.radius_m * 1e3
+    return np.minimum(X - x0, r - np.hypot(aY, Z - zc))
+
+
 def air_at_points(g, P):
     """The zones' air field (as air_field_mm, with its margins) at points P (n, 3) in mm.
     Not the ballast slot: the cargo may share it (T4.2) and Part 4 cuts it exactly.
@@ -254,6 +265,7 @@ def air_at_points(g, P):
         t79_zones(X, aY, Z, g.W_mm, g.x_front_mm) + MARGIN_MM,
         t851_cap(X, aY, Z, ref_A) + MARGIN_MM,
         block_slot(X, aY, Z) - 1e-6,
+        _bore_air_mm(g, X, aY, Z),
         # the seat's field is sampled every 0.05 mm (halo_seat._H): up to half that out at the outline's
         # corners (its distance field has a crease there), where the exact solid (the cut, the authority)
         # is right; read with that much slack
@@ -383,12 +395,58 @@ def _air_boxes(g):
                 (None, wv.T79_ZONE_HEIGHT_MM + m)))
     out.append(((ra - m, ra + wv.T79_RECT_DEPTH_MM + m), (wv.REAR_INNER_GAP_ACTUAL_MM / 2.0 - m, None),
                 (None, wv.T79_ZONE_HEIGHT_MM + m)))
+    # T8.5.1 ahead of Ref A: body material forward of Ref A must stay within |y| <= 15 mm and z <= 25 mm.
+    # Cutting up to ref_A exactly enforces T8.5.1 on any foam nose without eating foam behind Ref A.
+    out.append(((None, ref_A), (15.0 - 0.1, None), (None, None)))
+    out.append(((None, ref_A), (None, None), (25.0 - 0.1, None)))
     # The halo's seat and the air over it, and its view boxes, are not boxes any more: cut_boxes cuts
     # them as solids (halo_seat.seat_manifold_m, view_manifolds_m).
     return out
 
 
-def _loft_join(g):
+def _t79_wedges_m(g, e_mm):
+    """Exact T7.9.2 and T7.9.3 trapezoidal wheel-visibility wedges as manifold3d solids (metres)."""
+    import manifold3d as m3
+    import wheel_visibility_zones as wv
+    from geometry_contract import R_WHEEL_M
+    W, xf, R = g.W_mm, g.x_front_mm, R_WHEEL_M * 1e3
+    m = MARGIN_MM + e_mm
+    z_hi = (wv.T79_ZONE_HEIGHT_MM + m) / 1e3
+    z_lo = -0.02
+    solids = []
+    # T7.9.2 behind front wheel: from x = xf + R to x + 15 + (y - y_in)/tan(60)
+    fa = xf + R
+    fy = wv.FRONT_INNER_GAP_ACTUAL_MM / 2.0 - m
+    fy_out = 500.0
+    dx_f0 = wv.T79_FRONT_NEAR_X_MM + m
+    dx_f1 = dx_f0 + (fy_out - fy) / np.tan(np.radians(wv.T79_FRONT_ANGLE_DEG))
+    pts_f = np.array([[fa - m, fy], [fa + dx_f0, fy], [fa + dx_f1, fy_out], [fa - m, fy_out]], float) / 1e3
+    solids.append(m3.Manifold.extrude(m3.CrossSection([pts_f]), z_hi - z_lo).translate([0.0, 0.0, z_lo]))
+    # T7.9.3 ahead of rear wheel: from x = xf + W - R back by 5 + (y - y_in)/tan(45)
+    ra = xf + W - R
+    ry = wv.REAR_INNER_GAP_ACTUAL_MM / 2.0 - m
+    ry_out = 500.0
+    dx_r0 = wv.T79_REAR_NEAR_X_MM + m
+    dx_r1 = dx_r0 + (ry_out - ry) / np.tan(np.radians(wv.T79_REAR_ANGLE_DEG))
+    pts_r = np.array([[ra - dx_r0, ry], [ra + m, ry], [ra + m, ry_out], [ra - dx_r1, ry_out]], float) / 1e3
+    solids.append(m3.Manifold.extrude(m3.CrossSection([pts_r]), z_hi - z_lo).translate([0.0, 0.0, z_lo]))
+    return solids
+
+
+def _bore_manifold_m(g, e_mm):
+    """Exact T5.1 cartridge bore cylinder as a manifold3d solid (metres), 96 sections."""
+    import manifold3d as m3
+    c = _canister(g)
+    if c is None:
+        return None
+    x0 = (c.x_center_m - c.x_half_width_m) - e_mm / 1e3
+    x1 = (c.x_center_m + c.x_half_width_m) + 0.005
+    r = c.radius_m + e_mm / 1e3
+    cyl = m3.Manifold.cylinder(x1 - x0, r, r, 96).rotate([0.0, 90.0, 0.0]).translate([x0, c.y_center_m, c.z_center_m])
+    return cyl
+
+
+def _loft_join(g, full_sym=False):
     """The body that joins the halo's whole rear face to the cartridge, exact (halo_seat.loft_manifold_m),
     for the body to be united with: the field holds it cell by cell (fixed_hardware's loft mask), and its
     edges at the halo's face rounded off there."""
@@ -403,25 +461,25 @@ def _loft_join(g):
     xc = (c.x_center_m - c.x_half_width_m) * 1e3
     if xc <= x1 + 1.0:
         return None
-    return _loft_at(round(x1, 6), round(xc, 6), round(c.z_center_m * 1e3, 6), fh.CANISTER_CLEARANCE_RADIUS_MM)
+    return _loft_at(round(x1, 6), round(xc, 6), round(c.z_center_m * 1e3, 6), fh.CANISTER_CLEARANCE_RADIUS_MM, full_sym)
 
 
-@__import__("functools").lru_cache(maxsize=8)
-def _loft_at(x1, xc, zc, r):
+@__import__("functools").lru_cache(maxsize=16)
+def _loft_at(x1, xc, zc, r, full_sym=False):
     import halo_seat as hs
-    return hs.loft_manifold_m(x1, xc, zc, r)
+    return hs.loft_manifold_m(x1, xc, zc, r, full_sym=full_sym)
 
 
-def _ring(g):
+def _ring(g, full_sym=False):
     import halo_pocket as hp
     x0 = hp.compute_halo_pocket_box_m(g.landmarks["ref_plane_A_m"], g.d_halo_mm)["x_min_m"] * 1e3
-    return _ring_at(round(x0, 6))
+    return _ring_at(round(x0, 6), full_sym)
 
 
-@__import__("functools").lru_cache(maxsize=8)
-def _ring_at(x0):
+@__import__("functools").lru_cache(maxsize=16)
+def _ring_at(x0, full_sym=False):
     import halo_seat as hs
-    return hs.ring_manifold_m(x0)
+    return hs.ring_manifold_m(x0, full_sym=full_sym)
 
 
 def _seat_cut(g, e):
@@ -468,41 +526,58 @@ def cut_boxes(g, mesh):
     # Five of 40 carved bodies still came back uncut from (2e-4, 3e-4, 1e-4) alone, leaving the
     # block slot and halo corners 35-40 mm3 illegal (Jdiejei 43154160454, 2026-11-12): more
     # offsets, then a smaller edge collapse, before giving up.
-    body0 = body
-    for tol, e in [(t, e) for t in (2e-7, 5e-7, 1e-7) for e in (2e-4, 3e-4, 1e-4, 1.5e-4, 2.5e-4)]:
-        body = body0
+    # Mirror body0 across y = 0 with a 0.1 um overlap so y = 0 is strictly interior during all
+    # unions/differences, then clip cleanly once to y >= 0 at the end. This eliminates the
+    # coincident/sub-um face crashes on y = 0 (orgb2_OL2) and the 0.2 um cargo centreline slit.
+    body_sym = body.translate([0.0, -1e-7, 0.0]) + body.mirror([0, 1, 0]).translate([0.0, 1e-7, 0.0])
+    half_y = m3.Manifold.cube([2.0, 1.0, 2.0]).translate([-1.0, 0.0, -1.0])
+    lf_sym = _loft_join(g, full_sym=True)
+    rg_sym = _ring(g, full_sym=True)
+    # Try tight tolerances first, widening up to 10 um (0.01 mm) before giving up, and strip
+    # zero-volume boolean slivers via decompose() before STL reload validation.
+    attempts = [(t, e) for t in (2e-7, 5e-7, 1e-6, 3e-6, 1e-5) for e in (2e-4, 3e-4, 1e-4, 5e-4, 1e-3)]
+    for tol, e in attempts:
+        body = body_sym
         cut = None
         for box in _air_boxes(g):
             lo = [(b[0] - e) if b[0] is not None else (-1.0 if a == 1 else -500.0) for a, b in enumerate(box)]
             hi = [(b[1] + e) if b[1] is not None else 500.0 for b in box]
             c = m3.Manifold.cube([(h - l) / 1e3 for l, h in zip(lo, hi)]).translate([l / 1e3 for l in lo])
             cut = c if cut is None else cut + c
+        for w_sol in _t79_wedges_m(g, e):
+            cut = cut + w_sol
+        bore = _bore_manifold_m(g, e)
+        if bore is not None:
+            cut = cut + bore
         # The ballast slot, exact (the field draws none: the rounding of a drawn slot's rim
         # took the pocket floor up to 0.025 mm under the T4.2 cargo top, 2026-11-10)
         cap = hp.ballast_capsule_mesh_m(g.landmarks["ref_plane_A_m"], g.d_halo_mm, grow_mm=e)
-        # The T4.2 cargo, exact, added to the body: vertices pushed out of it still left
-        # triangles cutting across its vertical edges (two 3.3 mm3 pieces at its front corners,
-        # Part 4, 2026-11-11). Its y = 0 face 0.2 um inside the body (no face on the cap) and
-        # its top 0.5 um under the floor's cut, so no face of it lies on another one.
+        # The T4.2 cargo, exact, added symmetrically across y = 0 so clipping to y >= 0 leaves no seam.
         cf = cargo_faces(g)
         if cf is not None:
             N, c = cf
             x0, x1, zb, zt = -c[0], c[1], -c[4], c[5] - 5e-4
             k, s = -N[2, 0] / N[2, 1], 1.0 / N[2, 1]
             w = lambda x: c[2] * s + k * x                    # half-width at x
-            pts = [(x, y, z) for x in (x0, x1) for y in (2e-4, None) for z in (zb, zt)]
-            pts = [(x, w(x) if y is None else y, z) for x, y, z in pts]
+            pts = [(x, sgn * w(x), z) for x in (x0, x1) for sgn in (-1.0, 1.0) for z in (zb, zt)]
             body = body + m3.Manifold.hull_points(np.asarray(pts) / 1e3)
         cut = cut + m3.Manifold(m3.Mesh(vert_properties=np.asarray(cap.vertices, np.float32),
                                         tri_verts=np.asarray(cap.faces, np.uint32)))
         # the halo's ball-cut seat with the air over it (exact), and its front and side views (margin):
         # 480 of 1,008 carved cars had 6-13 mm3 ahead of the halo with no margin (Part 4, 2026-11-10)
         cut = cut + _seat_cut(g, e)
-        lf = _loft_join(g)
-        o = ((body + lf) if lf is not None else body)
-        o = o + _ring(g)                                  # the seat's 3 mm walls to the rim (halo_seat.seat_ring)
-        o = (o - cut).simplify(tol).to_mesh()
-        raw = trimesh.Trimesh(np.asarray(o.vert_properties)[:, :3].astype(np.float64), np.asarray(o.tri_verts),
+        o = ((body + lf_sym) if lf_sym is not None else body)
+        o = o + rg_sym                                    # the seat's 3 mm walls to the rim (halo_seat.seat_ring)
+        o = ((o - cut) ^ half_y).simplify(tol)
+        # Strip microscopic disconnected boolean slivers (< 0.01 mm^3 = 1e-11 m^3)
+        pcs = [p for p in o.decompose() if p.volume() > 1e-11]
+        if not pcs:
+            continue
+        o = pcs[0]
+        for p in pcs[1:]:
+            o = o + p
+        om = o.to_mesh()
+        raw = trimesh.Trimesh(np.asarray(om.vert_properties)[:, :3].astype(np.float64), np.asarray(om.tri_verts),
                               process=False)
         out = trimesh.load(io.BytesIO(raw.export(file_type="stl")), file_type="stl", force="mesh")
         if out.is_volume:

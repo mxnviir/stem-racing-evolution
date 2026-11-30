@@ -12,12 +12,14 @@ x is measured from the nose tip, z from the track, mm. Ref A = front axle - 16, 
 | `rear` | **evolve** | 63.75 | 36.0 - 87.0 mm | rear axle -> body rear face (the cartridge bore moves with it); the gene is the fraction of 36 .. 207 - W | the 223 mm block: 16 + W + rear <= 223, so rear <= 207 - W (67 at W 140, 87 at W 120). T9.4.2's 40 mm behind Ref B is the rear wing and its support only (team, 2026-11-22). Below ~35 the rear wing has no body under it. | team car: 63.75. shorter tail: less foam and wetted area, thrust point moves forward |
 | `halo_rear` | **evolve** | 194.6 | 102.0 - 227.0 mm | halo pocket FRONT edge -> body rear face (pocket 50 mm long) | pocket front on/behind the front axle; pocket rear ahead of the rear axle and of the 52 mm bore (the decoder keeps it inside these for each W and rear) | team car: 194.6 (pocket front 7 mm behind the front axle). moves the halo, the 25 g halo + ballast container, and the loft's peak |
 
-## cargo (2 of 2 evolved)
+## cargo (2 of 2 evolved; z unpinned with pin-below-halo option)
 
 | name | mode | value | range | what | rule | why |
 | --- | --- | --- | --- | --- | --- | --- |
-| `cargo_x` | **evolve** | 0.5 | 0.0 - 1.0 0-1 | virtual cargo front -> back: 0 = its front on the front axle line, 1 = its back on the rear axle line | T4.2 wholly between the axle lines; may share the ballast container, not the halo pocket (z 14-24 vs 24+: never overlaps) | where the body must keep 55 mm of width at z 14-24: shapes the sidepods' minimum |
+| `cargo_x` | **evolve** | 0.5 | 0.0 - 1.0 0-1 | virtual cargo front -> back: 0 = its front on the front axle line, 1 = its back on the rear axle line | T4.2 wholly between the axle lines; may share the ballast container, not the halo pocket | where the body must keep 55 mm of width: shapes the sidepods' minimum |
 | `cargo_flip` | **evolve** | 0.0 | 0.0 - 1.0 0/1 | orientation: below 0.5 wide (55 mm) end forward, above 0.5 wide end rearward | T4.2 either way | the wide end sets where the body is widest |
+| `cargo_z_mm` | **option** | unpinned (default 14.0 when omitted) | 2.0 - 42.0 mm | virtual cargo bottom height above track (`--cargo-z-mm`, or `z_base_mm` in `--cargo-json` / `virtual_cargo.find_cargo_placement`) | T4.2 has no z-height rule; 3-D halo-pocket clearance is automatically enforced | lets low-slung or sculpted bodies place the 10 mm cargo wedge anywhere legal inside the block |
+| `pin_below_halo` | **option** | `false` | `false` / `true` | pass `--pin-cargo-below-halo` to `run_car.py` (or `"pin_below_halo": true` in `--cargo-json` / `find_cargo_placement(..., pin_below_halo=True)`) to **pin the virtual cargo directly below the halo pocket floor** (`z = 14.0..24.0 mm`, top face on `HALO_MIN_Z_MM = 24.0 mm`) | T4.2 / T4.4.4 | restores the legacy right-below-the-halo placement whenever desired |
 
 ## body loft (0 of 26 evolved)
 

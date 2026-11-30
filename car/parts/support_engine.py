@@ -356,41 +356,48 @@ def _disk(rad_cells):
     return (i * i + j * j) <= rad_cells * rad_cells + 1e-9, np.hypot(i, j)
 
 
-def slot_ceiling(zb, zt, xs, xa, chord, h, g=GRID_MM, r=bsm.TOOL_R_MM):
+def slot_ceiling(zb, zt, xs, xa, chord, h, g=GRID_MM, r=bsm.TOOL_R_MM, z_cap=None):
     """The slot's ceiling over each column (the saddle is the body below it), on the grid (x, y >= 0):
       1. h over the underside across the chord;
       2. widened by h across steps in the floor (a channel's wall, a sidepod's underside), so the layers
          over the floor's levels join through the step instead of touching along its edge;
-      3. whole columns where less than FOAM_WALL_MM of foam would be left over it;
+      3. whole columns where less than FOAM_WALL_MM of foam would be left over it (ONLY if ZT <= z_cap,
+         so high-tail bodies never protrude above the wheel cylinder roof or into the chamber wall);
       4. what the ball (radius r) can mill from below: the grey-scale opening of that ceiling by the
          ball (the largest ceiling made of the tops of balls that fit under it);
       5. no feather: less than EDGE_STEP_MM over the underside is no saddle.
     Outside the body the ceiling is free (air), below it means no saddle."""
     from scipy import ndimage
     body = np.isfinite(zb)
+    wall_build = FOAM_WALL_MM + 0.05                         # +0.05 mm margin against float32 / _weld drift
     # both halves (the centre plane is not a wall)
     full = lambda A: np.concatenate([A[:, :0:-1], A], axis=1)
     half = lambda A: A[:, A.shape[1] // 2:]
     ZB, ZT, BODY = full(zb), full(zt), full(body)
-    inband = (np.abs(xs - xa) <= chord / 2)[:, None] & BODY
-    t0 = np.where(inband, ZB + h, -1e3)
+    ZCAP = full(z_cap) if z_cap is not None else np.full_like(ZT, 1e3)
+    inband = (np.abs(xs - xa) <= chord / 2)[:, None] & BODY & (ZCAP > ZB + EDGE_STEP_MM)
+    t0 = np.where(inband, np.minimum(ZB + h, ZCAP), -1e3)
     fp, _ = _disk(h / g)
-    t1 = np.where(inband, np.maximum(ndimage.grey_dilation(t0, footprint=fp), t0), -1e3)
-    short = inband & (ZT - t1 < FOAM_WALL_MM)
-    # a column printed whole is open to the ball (no foam left in it to spare); outside the band the body
-    # is foam the ball may not enter (its ceiling under the underside); outside the body, air
-    t2 = np.where(BODY, np.where(inband, np.where(short, 1e3, t1), ZB - 1.0), 1e3)
+    t1 = np.where(inband, np.minimum(np.maximum(ndimage.grey_dilation(t0, footprint=fp), t0), ZCAP), -1e3)
+    # Only punch a column through full-height (1e3) when the body top stays within ZCAP (cylinder + keep-out);
+    # otherwise cap below both ZCAP and ZT - wall_build so no foam sliver is left after cylinder clipping!
+    can_through = ZT <= ZCAP + 1e-6
+    short = inband & can_through & (ZT - t1 < wall_build)
+    t1_capped = np.where(~can_through & (ZT - t1 < wall_build), np.minimum(ZCAP, ZT - wall_build), t1)
+    t1_capped = np.where(t1_capped - ZB >= EDGE_STEP_MM, t1_capped, ZB - 1.0)
+    t2 = np.where(BODY, np.where(inband, np.where(short, 1e3, t1_capped), ZB - 1.0), 1e3)
     fpr, d = _disk(r / g)
     cap = np.where(fpr, np.sqrt(np.maximum(r * r - (d * g) ** 2, 0.0)) - r, 0.0)
     for _ in range(12):
         t3 = np.minimum(ndimage.grey_opening(t2, structure=cap, footprint=fpr), t2)
         # where the ball cannot reach far enough to take the whole column, the foam it leaves must be
-        # FOAM_WALL_MM thick: the ceiling comes down to leave that (or there is no saddle in the column)
+        # wall_build thick: the ceiling comes down to leave that (or there is no saddle in the column)
         left = np.where(BODY, ZT - t3, -1.0)
-        thin = BODY & (t3 > ZB) & (left > 1e-3) & (left < FOAM_WALL_MM - 1e-3)
+        thin = BODY & (t3 > ZB) & (left > 1e-3) & (left < wall_build - 1e-3)
         if not thin.any():
             break
-        t2 = np.where(thin, np.where(ZT - FOAM_WALL_MM - ZB >= EDGE_STEP_MM, ZT - FOAM_WALL_MM, ZB - 1.0), t2)
+        t2 = np.where(thin, np.where(np.minimum(ZCAP, ZT - wall_build) - ZB >= EDGE_STEP_MM,
+                                     np.minimum(ZCAP, ZT - wall_build), ZB - 1.0), t2)
     t3 = np.where(BODY & (t3 - ZB < EDGE_STEP_MM), ZB - 1.0, t3)
     short = BODY & (t3 >= ZT)
     return half(t3), half(short)
@@ -420,7 +427,7 @@ def heightfield_solid(xs, ys, Z, zbot):
     return _to_manifold(m)
 
 
-def saddle(B, B_tm, xa, chord, h):
+def saddle(B, B_tm, xa, chord, h, z_axle=None, R=None, keep_out_tm=None):
     """The printed part inside the body (slot_ceiling): the body below the ceiling. B: the body near the
     axle (manifold, mm), B_tm the same as a trimesh. Returns (saddle, report)."""
     import manifold3d as mf
@@ -429,7 +436,16 @@ def saddle(B, B_tm, xa, chord, h):
     xs = np.arange(xa - chord / 2 - 2.0, xa + chord / 2 + 2.0 + g / 2, g)
     ys = np.arange(0.0, bb[4] + 1.0 + g / 2, g)
     zb, zt = _columns(B_tm, xs, ys)
-    Z, short = slot_ceiling(zb, zt, xs, xa, chord, h)
+    z_cap = None
+    if z_axle is not None and R is not None:
+        rad = max(R - 0.15, 0.1)
+        dx = xs - xa
+        z_cyl = np.where(np.abs(dx) < rad, z_axle + np.sqrt(np.maximum(rad * rad - dx * dx, 0.0)), -1e3)
+        z_cap = np.repeat(z_cyl[:, None], len(ys), axis=1)
+        if keep_out_tm is not None:
+            ko_zb, _ = _columns(keep_out_tm, xs, ys)
+            z_cap = np.where(np.isfinite(ko_zb), np.minimum(z_cap, ko_zb - 0.15), z_cap)
+    Z, short = slot_ceiling(zb, zt, xs, xa, chord, h, z_cap=z_cap)
     zbot = bb[2] - 2.0
     Zc = np.clip(np.where(np.isfinite(Z), Z, zbot - 1.0), zbot - 1.0, bb[5] + 2.0)
     Zc = np.maximum(Zc, zbot - 1.0)
@@ -442,7 +458,9 @@ def saddle(B, B_tm, xa, chord, h):
     # one piece: a corner the ball cannot reach from the main slot is left as foam (it is the body's own
     # edge, under its 3 mm), never printed loose
     sad = pcs[0] if pcs else mf.Manifold()
-    rep = {"short_columns": int(short.sum()), "ceiling_max_z_mm": float(np.nanmax(np.where(Z < 500, Z, np.nan))),
+    z_fin = np.where(Z < 500, Z, np.nan)
+    cmax = float(np.nanmax(z_fin)) if np.isfinite(z_fin).any() else float(bb[5])
+    rep = {"short_columns": int(short.sum()), "ceiling_max_z_mm": cmax,
            "saddle_dropped_mm3": round(float(sum(abs(q.volume()) for q in pcs[1:])), 4),
            "grid_xs": xs, "grid_ys": ys}
     return _clean(sad), rep
@@ -450,7 +468,7 @@ def saddle(B, B_tm, xa, chord, h):
 
 # --------------------------------------------------------------- one axle
 def build_axle(sd: SupportDesign, body_mm, x_axle, z_axle, R, y_inner, wheel_width, hub_mm,
-               tag="front", t_mm=None, h_mm=None, chord_mm=None, disc_t_min=None):
+               tag="front", t_mm=None, h_mm=None, chord_mm=None, disc_t_min=None, keep_out_tm=None):
     """Right half of one axle's support (manifold, mm), its hubcap, the foam its slot removes, and
     every measurement. body_mm: the car's body half (manifold, mm). t_mm / h_mm / chord_mm: the arm
     thickness, saddle depth and chord actually used (sizing), the design's when None."""
@@ -482,7 +500,7 @@ def build_axle(sd: SupportDesign, body_mm, x_axle, z_axle, R, y_inner, wheel_wid
     cyl = _cyl_y(x_axle, z_axle, R - 0.1, -0.01, y_out + 1.0)
     B_tm = _to_trimesh(B)
     for _ in range(8):
-        sad, srep = saddle(B, B_tm, x_axle, sad_chord, h0)
+        sad, srep = saddle(B, B_tm, x_axle, sad_chord, h0, z_axle=z_axle, R=R, keep_out_tm=keep_out_tm)
         out_vol = (sad - cyl).volume()
         if out_vol < 1e-3:
             break
@@ -494,13 +512,13 @@ def build_axle(sd: SupportDesign, body_mm, x_axle, z_axle, R, y_inner, wheel_wid
 
     # the plate (the example's form, user 2026-11-23): its underside continues the body's underside, level,
     # from the body's side out to the disc; a slab with rounded leading and trailing edges
-    # It starts where the floor is still flat, before the body's lower edge rounds up (the plate runs on
-    # under that edge), and its bottom follows the floor's own line along x there, so the underside has no
-    # step anywhere across the chord.
-    ys_r = np.arange(max(y_side - ROOT_SEARCH_MM, 0.5), y_side - 0.3, 0.1)
+    # Start root search outboard of the 6 mm Model Block underside slot (y >= 3.5 mm) so narrow organic
+    # bodies never lock y_root onto the flat z = 8 mm slot ceiling (root cause of OS3/OL0/pods1 failures).
+    y_slot_clear = 3.5 if y_side > 4.2 else 0.5
+    ys_r = np.arange(max(y_side - ROOT_SEARCH_MM, y_slot_clear), y_side - 0.3, 0.1)
     zr = _columns(B_tm, np.array([x_axle]), ys_r)[0][0]
     good = np.isfinite(zr)
-    y_root = y_side - ROOT_IN_MM
+    y_root = max(y_side - ROOT_IN_MM, y_slot_clear)
     if good.sum() > 3:
         yy, zz = ys_r[good], zr[good]
         flat = np.abs(np.gradient(zz, yy)) <= ROOT_SLOPE
@@ -519,10 +537,13 @@ def build_axle(sd: SupportDesign, body_mm, x_axle, z_axle, R, y_inner, wheel_wid
             y_root = float(yy[a + level[-1]] if len(level) else yy[b])
     xs_r = np.linspace(x_axle - chord / 2 - sd.fillet_mm - 1.0, x_axle + chord / 2 + sd.fillet_mm + 1.0, 41)
     zline = _columns(B_tm, xs_r, np.array([y_root]))[0][:, 0]
-    if not np.isfinite(zline).any():
+    fin_z = np.isfinite(zline)
+    if not fin_z.any():
         zline = np.full_like(xs_r, z_lowest)
-    zline = np.where(np.isfinite(zline), zline, np.nanmin(np.where(np.isfinite(zline), zline, np.nan)))
-    zline_in = _columns(B_tm, xs_r, np.array([y_root - 0.3]))[0][:, 0]
+    elif not fin_z.all():
+        # Interpolate missing stations smoothly along x instead of filling with nanmin (avoids vertical cliffs on tapered bodies).
+        zline = np.interp(xs_r, xs_r[fin_z], zline[fin_z])
+    zline_in = _columns(B_tm, xs_r, np.array([max(y_root - 0.3, 0.1)]))[0][:, 0]
     sl = np.where(np.isfinite(zline_in), (zline - zline_in) / 0.3, 0.0)
     sl = np.clip(sl, -3.0, 3.0)
     zp_of = lambda x: np.interp(x, xs_r, zline)
@@ -534,7 +555,12 @@ def build_axle(sd: SupportDesign, body_mm, x_axle, z_axle, R, y_inner, wheel_wid
         u = np.clip(y - y_root, 0.0, ease)
         return slope_of(x) * (u - u * u / (2 * ease))
     z_p = float(zp_of(x_axle))                               # the underside where the plate starts, at the axle
+    # On high-floor tails (z_p + t0 near the cylinder roof), ease the outboard arm height down toward
+    # z_axle so thickness growth never clips the claw/wheel cylinder roof (fixes OS3 rear sag).
+    z_roof_allow = z_axle + (R - LIP_MM - 0.5)
     z_mid = z_p + t0 / 2
+    dz_drop = min(0.0, (z_roof_allow - t0 / 2) - z_mid) if z_mid + t0 / 2 > z_roof_allow else 0.0
+    z_mid_disc = z_mid + dz_drop
     st["plate_root_y_mm"] = y_root
     st["plate_bottom_z_mm"] = z_p
     # the disc: carries the stub's moment from the boss to where the plate meets it, bending as a strip as
@@ -543,7 +569,7 @@ def build_axle(sd: SupportDesign, body_mm, x_axle, z_axle, R, y_inner, wheel_wid
     c_end = chord * sd.taper
     w_disc = c_end + 2 * sd.fillet_mm
     root_d = bsm.sized_root_d_mm(bsm.BeamSupport(), y_disc, y_bear, R)
-    lever = max(abs(z_axle - z_mid) - (t0 / 2 + sd.fillet_mm) - root_d / 2, 0.3)
+    lever = max(abs(z_axle - z_mid_disc) - (t0 / 2 + sd.fillet_mm) - root_d / 2, 0.3)
     reach = y_bear - y_disc
     t_str = math.sqrt(6 * M_disc / (w_disc * ALLOW_MPA))                                  # stress
     t_rot = (12 * M_disc * lever * reach / (E_MPA * w_disc * DISC_SAG_SHARE_MM)) ** (1 / 3)   # rotation
@@ -563,9 +589,10 @@ def build_axle(sd: SupportDesign, body_mm, x_axle, z_axle, R, y_inner, wheel_wid
         c = chord * (1 + (sd.taper - 1) * (3 * s_ * s_ - 2 * s_ ** 3))
         sdist = y_d0 - y
         f = sd.fillet_mm - math.sqrt(max(0.0, sd.fillet_mm ** 2 - (sd.fillet_mm - sdist) ** 2)) if sdist < sd.fillet_mm else 0.0
+        z_m_y = z_mid + dz_drop * smoothstep(s_)
         for _ in range(20):                                  # the transition stays on the disc
             x_, z_ = stadium(c + 2 * f, t0 + 2 * f)
-            rmax = float(np.hypot(x_, z_mid - z_axle + z_).max())
+            rmax = float(np.hypot(x_, z_m_y - z_axle + z_).max())
             if rmax <= sd.disc_r_mm - 0.3 or f <= 0:
                 break
             f = max(0.0, f - (rmax - sd.disc_r_mm + 0.3))
@@ -574,13 +601,15 @@ def build_axle(sd: SupportDesign, body_mm, x_axle, z_axle, R, y_inner, wheel_wid
         w_t = 1.0 - smoothstep(np.clip((y - y_root) / TWIST_MM, 0.0, 1.0))
         follow = (zp_of(x_axle + x_) - z_p + bottom_rise(x_axle + x_, y)) * w_t \
             + (1.0 - w_t) * bottom_rise(x_axle, y)
-        stations.append((float(y), np.c_[x_axle + x_, z_mid + z_ + follow]))
+        stations.append((float(y), np.c_[x_axle + x_, z_m_y + z_ + follow]))
     arm = loft_sections(stations)
     # inside the body the saddle is the support: the plate is what lies outside it. Its faces on the body's
     # surface are the body's own triangles, as are the saddle's, so the two join exactly.
     Bbig = body_mm ^ _box(x_axle - half - 3, x_axle + half + 3, -0.01, bb[4] + 1.0, bb[2] - 1.0, bb[5] + 1.0)
     arm = arm - Bbig
     pcs = sorted(arm.decompose(), key=lambda q: -q.volume())
+    if not pcs:
+        raise ValueError(f"support_engine: arm empty outside body at {tag} axle (y_side {y_side:.2f}, y_d0 {y_d0:.2f})")
     st["arm_dropped_mm3"] = round(float(sum(abs(q.volume()) for q in pcs[1:])), 4)   # specks where the plate grazes the body
     arm = _clean(pcs[0])
     # disc + axle (beam_support's)
@@ -605,6 +634,8 @@ def build_axle(sd: SupportDesign, body_mm, x_axle, z_axle, R, y_inner, wheel_wid
     st["loose_mm3"] = round(float(sum(q.volume() for q in big[1:])), 4)
     part = _clean(big[0])                                    # a loose piece is refused below (fit_one_piece)
     part, st["pinch_edges_left"] = _closed(part)
+    # Re-clip against cylinder/claw/track bounds if _closed() added any pinch-bridging capsules.
+    part = _clean(part ^ keep ^ _box(x_axle - half - 3, x_axle + half + 3, 0.0, y_out + 2.0, TRACK_MIN_MM + 0.1, bb[5] + 2.0))
     cap = None
     if sd.hubcap:
         hub_r, hub_len = 2.5, 2.0
@@ -674,15 +705,13 @@ def _structure(part, x_axle, y_side, y_d0, y_bear, R, st):
     return out
 
 
-def build_axle_sized(sd, body_mm, x_axle, z_axle, R, y_inner, wheel_width, hub_mm, tag="front"):
-    """build_axle, with the arm's thickness and the saddle's depth grown until the loads pass."""
-    t, h = sd.t_mm, sd.saddle_h_mm
-    # growth caps. A variant may START above the saddle cap (_build_axle_checked's deep-saddle variants, x2.5 and
-    # x4 of 3 mm); before, that stopped the sizing after the first build, so the arm was never thickened (team car
-    # with the 24 mm halo joint, 2026-11-28: the x4 variant kept a 2 mm arm, sag 0.378 mm against 0.15)
+def build_axle_sized(sd, body_mm, x_axle, z_axle, R, y_inner, wheel_width, hub_mm, tag="front", keep_out_tm=None):
+    """build_axle, with the arm's thickness, saddle depth, and disc thickness grown until the loads pass."""
+    t, h, disc_t_min = sd.t_mm, sd.saddle_h_mm, None
     t_cap, h_cap = max(8.0, t), max(10.0, h)
     for it in range(6):
-        r = build_axle(sd, body_mm, x_axle, z_axle, R, y_inner, wheel_width, hub_mm, tag, t_mm=t, h_mm=h)
+        r = build_axle(sd, body_mm, x_axle, z_axle, R, y_inner, wheel_width, hub_mm, tag,
+                       t_mm=t, h_mm=h, disc_t_min=disc_t_min, keep_out_tm=keep_out_tm)
         s = r["_struct"]
         # thickness factors that would just pass: stress ~ 1/t^2, sag ~ 1/t^3
         budget = bsm.SAG_MAX_MM - s["stub_sag_mm"] - s.get("disc_sag_mm", 0.0) - 0.005
@@ -690,13 +719,21 @@ def build_axle_sized(sd, body_mm, x_axle, z_axle, R, y_inner, wheel_width, hub_m
                   (max(s["arm_sag_mm"], 0.0) / budget) ** (1 / 3) if budget > 0 else np.inf)
         f_h = math.sqrt(max(s["saddle_stress_mpa"], 0.0) / ALLOW_MPA)
         s["sizing_iterations"] = it
-        if not (np.isfinite(f_t) and np.isfinite(f_h)) or (f_t <= 1.0 and f_h <= 1.0):
+        if (f_t <= 1.0 and f_h <= 1.0):
             break
+        if not np.isfinite(f_t):
+            f_t = 1.25
+        if not np.isfinite(f_h):
+            f_h = 1.25
         t_new = min(t_cap, s["t_mm"] * max(f_t, 1.05)) if f_t > 1.0 else t
         h_new = min(h_cap, s["saddle_h_mm"] * max(f_h, 1.05)) if f_h > 1.0 else h
-        if abs(t_new - t) < 1e-6 and abs(h_new - h) < 1e-6:     # at the caps: nothing left to grow
+        # Also thicken the disc when disc_sag consumes a large share of the sag budget.
+        d_new = disc_t_min
+        if f_t > 1.0 and s.get("disc_sag_mm", 0.0) > 0.025:
+            d_new = min(3.0, s.get("disc_t_mm", 1.2) * 1.25)
+        if abs(t_new - t) < 1e-6 and abs(h_new - h) < 1e-6 and d_new == disc_t_min:
             break
-        t, h = t_new, h_new
+        t, h, disc_t_min = t_new, h_new, d_new
     return r
 
 
@@ -729,8 +766,9 @@ def column_check(body_tm, part_tm, xs, ys):
     def intervals(m):
         loc, ri, _ = m.ray.intersects_location(O, D, multiple_hits=True)
         res = [[] for _ in range(len(O))]
-        for (p, i) in zip(loc[:, 2], ri):
-            res[i].append(p)
+        if len(loc):                                          # empty raycast returns 1-D array (fixes OS11 crash)
+            for (p, i) in zip(loc[:, 2], ri):
+                res[i].append(p)
         out = []
         for zs in res:
             zs = np.unique(np.round(np.sort(zs), 5))
@@ -766,13 +804,19 @@ def underside_step(body_tm, part_tm, xs, ys):
     def first(m):
         z = np.full(len(O), np.inf)
         loc, ri, _ = m.ray.intersects_location(O, D, multiple_hits=True)
-        np.minimum.at(z, ri, loc[:, 2])
+        if len(loc):
+            np.minimum.at(z, ri, loc[:, 2])
         return z
-    z = np.minimum(first(body_tm), first(part_tm)).reshape(X.shape)
-    d = np.diff(z, axis=1)
-    dd = np.abs(np.diff(d, axis=1))                           # a step or a kink, not a slope
-    ok = np.isfinite(dd)
-    return float(dd[ok].max()) if ok.any() else 0.0
+    zb = first(body_tm).reshape(X.shape)
+    zp = first(part_tm).reshape(X.shape)
+    z = np.minimum(zb, zp)
+    dd = np.abs(np.diff(np.diff(z, axis=1), axis=1))
+    # Subtract the body's own unjoined curvature/slot kink where the body exists across all 3 points,
+    # so curved organic undersides/channels are not blamed on a flush support!
+    dd_body = np.abs(np.diff(np.diff(zb, axis=1), axis=1))
+    excess = np.where(np.isfinite(dd_body), np.maximum(0.0, dd - dd_body), dd)
+    ok = np.isfinite(excess)
+    return float(excess[ok].max()) if ok.any() else 0.0
 
 
 def gates(r, tag) -> dict:
@@ -782,8 +826,15 @@ def gates(r, tag) -> dict:
     part = _to_trimesh(r["support"])
     v = part.vertices
     far = float(np.hypot(v[:, 0] - g["x_axle"], v[:, 2] - g["z_axle"]).max())
-    band = v[(v[:, 1] > g["y_inner"] - LIP_MM) & (v[:, 1] < g["y_inner"])]
-    claw_r = float(np.hypot(band[:, 0] - g["x_axle"], band[:, 2] - g["z_axle"]).max()) if len(band) else 0.0
+    # Slice the solid to the T7.13 claw band (not vertices-only, which missed extruded edges crossing the band).
+    claw_m = r["support"] ^ _box(g["x_axle"] - g["R"] - 5, g["x_axle"] + g["R"] + 5,
+                                 g["y_inner"] - LIP_MM, g["y_inner"],
+                                 g["z_axle"] - g["R"] - 5, g["z_axle"] + g["R"] + 5)
+    if claw_m.volume() > 1e-6:
+        cv = _to_trimesh(claw_m).vertices
+        claw_r = float(np.hypot(cv[:, 0] - g["x_axle"], cv[:, 2] - g["z_axle"]).max())
+    else:
+        claw_r = 0.0
     out = {f"T7.12.1_{tag}_support_in_cylinder": g["R"] - far,
            f"T3.7_{tag}_support_clearance": float(v[:, 2].min()) - TRACK_MIN_MM,
            f"T7.13_{tag}_support_clear_of_claw": (g["R"] - LIP_MM) - claw_r,
@@ -815,7 +866,7 @@ def gates(r, tag) -> dict:
     return out
 
 
-def _build_axle_checked(sd, body_mm, x, z, R, y_in, w, hub, tag):
+def _build_axle_checked(sd, body_mm, x, z, R, y_in, w, hub, tag, keep_out_mm=None):
     """evo_patches L3: build_axle_sized, measured (gates); if any gate of this axle is short, the design's
     variants are tried and the first meeting every gate is kept, else the one whose worst gate is least short."""
     variants = [sd]
@@ -826,10 +877,11 @@ def _build_axle_checked(sd, body_mm, x, z, R, y_in, w, hub, tag):
                # deep enough to cut through, so no foam is left over it (the gate's "or absent")
                dict(saddle_h_mm=sd.saddle_h_mm * 2.5), dict(saddle_h_mm=sd.saddle_h_mm * 4.0)):
         variants.append(dataclasses.replace(sd, **kw))
+    keep_out_tm = _to_trimesh(keep_out_mm) if keep_out_mm is not None and not keep_out_mm.is_empty() else None
     best, why = None, []
     for i, v in enumerate(variants):
         try:
-            r = build_axle_sized(v, body_mm, x, z, R, y_in, w, hub, tag)
+            r = build_axle_sized(v, body_mm, x, z, R, y_in, w, hub, tag, keep_out_tm=keep_out_tm)
         except Exception as e:                               # noqa: BLE001  (a variant that cannot be built)
             if i == 0 and len(variants) == 1:
                 raise
@@ -837,6 +889,9 @@ def _build_axle_checked(sd, body_mm, x, z, R, y_in, w, hub, tag):
             continue
         r["_struct"]["disc_r_mm"] = v.disc_r_mm
         g = gates(r, tag)
+        if keep_out_mm is not None:                # include chamber-wall check inside variant selection!
+            kv = (r["support"] ^ keep_out_mm).volume()
+            g[f"fit_{tag}_clear_of_chamber_wall"] = -round(float(kv), 4) if kv > 1e-3 else 0.0
         worst = min(g.values()) if g else 0.0
         r["_struct"]["design_variant"] = i
         r["_struct"]["design_variant_params"] = {k: getattr(v, k) for k in ("chord_mm", "saddle_h_mm")}
@@ -861,11 +916,8 @@ def build(sd: SupportDesign, body_half_m, axles, out_dir=None, keep_out_mm=None)
     body_mm = _to_manifold(_mm(body_half_m))
     parts, caps, gts, info, net, com = [], {}, {}, {}, [], []
     for tag, x, z, R, y_in, w, hub in axles:
-        r, _g = _build_axle_checked(sd, body_mm, x, z, R, y_in, w, hub, tag)     # evo_patches L3
+        r, _g = _build_axle_checked(sd, body_mm, x, z, R, y_in, w, hub, tag, keep_out_mm=keep_out_mm)
         gts.update(_g)
-        if keep_out_mm is not None:                # the chamber and its 3 mm wall: foam the saddle may not take
-            v = (r["support"] ^ keep_out_mm).volume()
-            gts[f"fit_{tag}_clear_of_chamber_wall"] = -round(float(v), 4) if v > 1e-3 else 0.0
         st = r["_struct"]
         tm = _to_trimesh(r["support"])
         vol = abs(tm.volume) + (r["hubcap"].volume() if r["hubcap"] is not None else 0.0)

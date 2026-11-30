@@ -143,6 +143,8 @@ def clean(m):
     w = trimesh.Trimesh(np.asarray(m.vertices, float), np.asarray(m.faces), process=True)
     w.update_faces(w.nondegenerate_faces())
     w.remove_unreferenced_vertices()
+    if len(w.vertices) == 0 or len(w.faces) == 0:
+        raise ValueError("cadio.clean: mesh is empty after removing degenerate faces")
     w.merge_vertices()
     w = repair(w)                       # always: merges vertices < 1 um (mm units), so nothing that
     if w.volume < 0:                    # close survives into a file read back in metres

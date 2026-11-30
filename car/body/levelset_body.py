@@ -87,8 +87,18 @@ class LevelSetBody:
 
     def basis(self, P):
         """(rows, cols, vals): the B-spline weights of each point's 64 coefficients (point i, flat coefficient j,
-        B_j(P_i)): d phi(P_i) / d c_j, for the adjoint map and the metric."""
-        q = np.stack(self.lattice_coords(P[:, 0], P[:, 1], P[:, 2]), 1)
+        B_j(P_i)): d phi(P_i) / d c_j, for the adjoint map and the metric. Zeroed where phi() is clamped by
+        the lattice box or x_tip/x_rear."""
+        from scipy import ndimage
+        P = np.asarray(P, float)
+        q_list = self.lattice_coords(P[:, 0], P[:, 1], P[:, 2])
+        q = np.stack(q_list, 1)
+        f_raw = ndimage.map_coordinates(self.c(), [a.ravel() for a in q_list], order=3, mode="nearest", prefilter=False)
+        clamp = np.maximum(self.x_tip_mm - P[:, 0], P[:, 0] - self.x_rear_mm)
+        for ax, (a, n) in enumerate(zip(q_list, self.shape)):
+            lo_wall = -np.inf if ax == 1 else (1.0 - a)
+            clamp = np.maximum(clamp, np.maximum(lo_wall, a - (n - 2.0)) * self.h)
+        active = (f_raw >= clamp).astype(float)
         base = np.floor(q).astype(int) - 1
         t = q - np.floor(q)
         w = [_bspline_w(t[:, d]) for d in range(3)]          # (N, 4) each
@@ -101,7 +111,7 @@ class LevelSetBody:
                     j = np.clip(base[:, 1] + b, 0, ny - 1)
                     k = np.clip(base[:, 2] + c, 0, nz - 1)
                     rows.append(np.arange(len(P))); cols.append((i * ny + j) * nz + k)
-                    vals.append(w[0][:, a] * w[1][:, b] * w[2][:, c])
+                    vals.append(active * w[0][:, a] * w[1][:, b] * w[2][:, c])
         return np.concatenate(rows), np.concatenate(cols), np.concatenate(vals)
 
 

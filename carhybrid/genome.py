@@ -439,7 +439,13 @@ def crossover(a, b, rng, evo=None):
         nu, nv, nw = a["body"]["nu"], a["body"]["nv"], a["body"]["nw"]
         for k, shp in (("top", (nu, nv)), ("bottom", (nu, nv)), ("side", (nu, nw))):
             A_ = np.asarray(a["body"][k], float).reshape(shp); B_ = np.asarray(b["body"][k], float).reshape(shp)
-            t = np.linspace(0, 1, shp[0])[:, None] if axis == "x" else np.linspace(0, 1, shp[1])[None, :]
+            if axis == "x":
+                t = np.linspace(0, 1, shp[0])[:, None]
+            elif k == "side":
+                t = np.linspace(0, 1, shp[1])[None, :]       # side axis-1 is Z
+            else:
+                # top/bottom axis-1 is Y, not Z: blend bottom from lower parent, top from upper parent
+                t = np.full(shp, 0.75 if k == "top" else 0.25)
             w = sm(t)
             c["body"][k] = ((1 - w) * A_ + w * B_).ravel().tolist()
     else:
@@ -577,8 +583,12 @@ def rule_csg(g, evo=None, masks=None):
 
     def fn(X, Y, Z, base=None):
         f = fr.field(ff, X, Y, Z, ff.x_tip_mm, ff.x_rear_mm) if base is None else base
-        f = np.maximum(f, -(at(D_a, X, Y, Z) - AIR_M))                     # out of rule air
-        return _smin(f, at(D_s, X, Y, Z) - SOLID_M, CSG_BLEND_MM)           # required solid in
+        ds = at(D_s, X, Y, Z)
+        da = at(D_a, X, Y, Z) - AIR_M
+        f = _smin(f, ds - SOLID_M, CSG_BLEND_MM)                            # required solid in
+        # Cut rule air AFTER the smooth solid blend so CSG_BLEND_MM cannot bleed solid back into
+        # forbidden air zones (while keeping true required-solid cells ds <= 0 intact).
+        return np.where(ds <= 0.0, f, np.maximum(f, -da))
     g = copy.deepcopy(g)
     if g["kind"] == "surfaces":
         g["body"] = to_surfaces(fn, d).as_dict()
@@ -602,7 +612,9 @@ def fitback(g, car_dir):
     import freeform as fr
     car_dir = Path(car_dir)
     meshes = []
-    for f in ("body_half.stl", "parts/nose.stl"):
+    # Prefer parts/nose_bare.stl (before front-wing pylon union) so fitback never bakes pylons into the body.
+    nose_file = "parts/nose_bare.stl" if (car_dir / "parts/nose_bare.stl").exists() else "parts/nose.stl"
+    for f in ("body_half.stl", nose_file):
         if (car_dir / f).exists():
             m = trimesh.load(car_dir / f, force="mesh")
             if m.bounds[1][0] < 1.0:
@@ -619,7 +631,16 @@ def fitback(g, car_dir):
     else:
         import levelset_body as lsb
         L = lsb.LevelSetBody.from_dict(b)
-        m = trimesh.util.concatenate(meshes)
+        if len(meshes) > 1:
+            try:
+                # Union overlapping body + nose (0.3 mm overlap) so signed_distance never flips in the overlap.
+                m = trimesh.boolean.union(meshes, engine="manifold")
+                if m is None or m.is_empty:
+                    m = trimesh.util.concatenate(meshes)
+            except Exception:  # noqa: BLE001
+                m = trimesh.util.concatenate(meshes)
+        else:
+            m = meshes[0]
         n = L.shape
         X, Y, Z = np.meshgrid(*[L.origin[a] + L.h * np.arange(n[a]) for a in range(3)], indexing="ij")
         P = np.c_[X.ravel(), np.abs(Y.ravel()), Z.ravel()]
@@ -631,6 +652,9 @@ def fitback(g, car_dir):
         f[near] = np.clip(-sd, -3.0 * L.h, 3.0 * L.h)       # trimesh: + inside; the field: - inside
         from scipy import ndimage
         C = ndimage.spline_filter(f.reshape(n), order=3, mode="nearest")
+        if abs(L.origin[1] + L.h) < 1e-6 and C.shape[1] >= 3:
+            # Enforce C^2 symmetry across y = 0 (j = 1 sits on y = 0, j = 0 mirrors j = 2).
+            C[:, 0, :] = C[:, 2, :]
         g["body"] = L.with_coef(C).as_dict()
     g["fitted_from_build"] = True
     try:                                                     # the built wings and the surfaces their legs can land on

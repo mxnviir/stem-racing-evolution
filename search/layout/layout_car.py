@@ -138,7 +138,11 @@ def _grid_bore(key, S) -> bool:
     c = S["legality"]["checks"].get(key) or {}
     note = c.get("note", "")
     if key == "T5.5_chamber_clear":
-        return bool(note) and all(part.strip().startswith("machined_body") for part in note.split(","))
+        # Cap the grid-bore waiver at < 50 mm^3 of machined_body (never waive an unbounded plugged bore!).
+        if not note or not all(part.strip().startswith("machined_body") for part in note.split(",")):
+            return False
+        m_v = re.search(r"machined_body\s+([\d.]+)\s+mm3", note)
+        return bool(m_v) and float(m_v.group(1)) < 50.0
     if key == "block_body_inside_official_block":
         # each "<v> mm3 in [[x, y, z], [x, y, z]]": the bore's own envelope is waived, and so are specks under
         # SPECK_MM3 anywhere (a free-form surface grazing the block's floor by a cell edge: 0.2 mm3, 2026-11-28)

@@ -137,7 +137,7 @@ def main(evo, layout, u_s, out, grid=None, wing=None):
     rec["layout_name"] = layout if not layout.strip().startswith("[") else "genes"
     if gen is not None:
         rec["genome_id"], rec["genome_kind"] = gen.get("id"), gen.get("kind")
-    if rec.get("legal"):
+    if rec.get("legal") and "cfd" not in rec:
         try:
             rec.update(LC.export_cfd(car, rec["decoded"]))
         except Exception as e:                       # noqa: BLE001  (refused: not one closed piece, etc.)

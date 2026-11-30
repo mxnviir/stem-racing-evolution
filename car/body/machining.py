@@ -67,7 +67,7 @@ def reachable_air(A, r, any_side=False):
     return reach[p:-p, p:-p, p:-p]
 
 
-def make_machinable(geom, tool_r_mm: float = TOOL_R_MM, max_iter: int = 4) -> dict:
+def make_machinable(geom, tool_r_mm: float = TOOL_R_MM, max_iter: int = 4, reinit: bool = True) -> dict:
     import unified_phi as up
     from phi_updater import reinitialise_sdf
     phi = geom.phi
@@ -151,6 +151,7 @@ def make_machinable(geom, tool_r_mm: float = TOOL_R_MM, max_iter: int = 4) -> di
     keep = binary_erosion(S2 == S, iterations=1, border_value=1)
     phi.grid = np.where(keep, phi.grid, sd).astype(np.float32)
     phi.apply_hard_constraints()
-    reinitialise_sdf(phi)
-    phi.apply_hard_constraints()
+    if reinit:
+        reinitialise_sdf(phi)
+        phi.apply_hard_constraints()
     return report

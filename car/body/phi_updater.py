@@ -723,8 +723,13 @@ def _wall_half(grid: np.ndarray, spacing_m: float):
                              for k in range(depth.ndim))
         c, m, p = depth[sl(0)], depth[sl(-1)], depth[sl(1)]
         nm, np_ = n[(slice(None),) + sl(-1)], n[(slice(None),) + sl(1)]
-        s = np.minimum(np.maximum(c - m, c - p) / d, 1.0)
-        half = np.where((c > 0) & (c >= m) & (c >= p) & ((nm * np_).sum(0) < -0.5), (m + p) / 2.0 + s * d, np.inf)
+        # Clamp m, p >= c - d so steep non-unit gradients (|grad phi| > 1 after stamps) cannot
+        # drive (m + p)/2 + s*d below c (or negative), which falsely triggered wall_guard.
+        m_c = np.maximum(m, c - d)
+        p_c = np.maximum(p, c - d)
+        s = np.minimum(np.maximum(c - m_c, c - p_c) / d, 1.0)
+        half = np.where((c > 0) & (c >= m) & (c >= p) & ((nm * np_).sum(0) < -0.5),
+                        np.maximum((m_c + p_c) / 2.0 + s * d, c), np.inf)
         out[sl(0)] = np.minimum(out[sl(0)], half)
     return out
 

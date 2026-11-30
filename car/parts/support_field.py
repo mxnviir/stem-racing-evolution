@@ -79,11 +79,23 @@ def _chamber(body_mm):
 
 def _strength(plastic, wing, body, g, load_n):
     """Max von Mises (MPa, both vertical load signs) of wing + support glued where it touches the body."""
+    from scipy.ndimage import label as _label
     solid = plastic | wing
     fixed = solid & AP.dilate(body, g.h * 1.01, g.h)
+    # Keep only the component(s) of solid attached to fixed so disconnected fillet islands cannot
+    # produce a singular stiffness matrix (NaN von Mises, which previously silently passed!).
+    lab, _ = _label(solid)
+    keep_labs = set(np.unique(lab[fixed])) - {0}
+    if not keep_labs:
+        return float("inf"), [{"error": "support disconnected from fixed base"}]
+    solid = np.isin(lab, list(keep_labs))
+    fixed = fixed & solid
+    loaded = wing & solid
     worst, info = 0.0, []
     for sz in (1.0, -1.0):
-        vm, cell, umax, how = AP.fe_check(solid, fixed, wing & solid, (load_n[0], load_n[1], sz * load_n[2]), g.h)
+        vm, cell, umax, how = AP.fe_check(solid, fixed, loaded, (load_n[0], load_n[1], sz * load_n[2]), g.h)
+        if not np.isfinite(vm):
+            vm = float("inf")
         worst = max(worst, vm * (FE_FACTOR_H05 if abs(g.h - 0.5) < 1e-9 else 1.0))
         info.append({"sign_z": sz, "vm_mpa": vm, "u_max_mm": umax, "solver": how})
     return worst, info
@@ -155,14 +167,22 @@ def build_rear(res, body_m, x_front_mm, W_mm, wheel_rear_m, u, seed="engine"):
     wheel_mm = mm(wheel_rear_m) if wheel_rear_m is not None else None
 
     def zone(g, X, Y, Z):
-        z = (X >= ref_b + MARGIN_MM) & (Y >= CENTRE_CLEAR_MM)                  # T9.4.1; team: off the centre line
+        import exact_zones as ez
+        # Enforce T9.4.1/2, T3.4, T9.4.3, T3.7 track clearance, team centre-line margin, and exact T7.9 zones.
+        z = ((X >= ref_b + MARGIN_MM) & (X <= x1)
+             & (Y >= CENTRE_CLEAR_MM + MARGIN_MM) & (Y <= hi[1])
+             & (Z >= cc.TRACK_CLEARANCE_MIN + MARGIN_MM) & (Z <= hi[2]))
+        z &= ez.t79_zones(X, Y, Z, W_mm, x_front_mm) < -MARGIN_MM
         if wheel_mm is not None:                                               # clear of the rear wheel by 1 mm
-            z &= ~AP.dilate(_occ(wheel_mm, g), 1.0, g.h)
+            z &= ~AP.dilate(_occ(wheel_mm, g), 1.0 + MARGIN_MM, g.h)
         wocc = _occ(wing_mm, g)
-        # owner: touching the wing only at the ends of its tips; T9.6: elsewhere 5 mm of clear air from it (the
-        # tip's joint keeps its 5.5 mm, as the referee's ball on its rod allows)
+        # Owner V11: touch the wing ONLY at the tip end (Y >= y_tip - TIP_BAND_MM).
+        # T9.6: keep CLEAR_AIR_MM + MARGIN_MM (5.8 mm) everywhere except within a 3-D sphere of
+        # radius (5.5 - MARGIN_MM) around the tip contact voxels (matching referee legality.py:346!).
+        tip_occ = wocc & (Y >= y_tip - TIP_BAND_MM)
+        joint_exempt = AP.dilate(tip_occ, 5.5 - MARGIN_MM, g.h) if tip_occ.any() else np.zeros(g.shape, bool)
         z &= ~(AP.dilate(wocc, 2.0 * g.h, g.h) & (Y < y_tip - TIP_BAND_MM))
-        z &= ~(AP.dilate(wocc, CLEAR_AIR_MM, g.h) & (Y < y_tip - TIP_BAND_MM - 5.5))
+        z &= ~(AP.dilate(wocc, CLEAR_AIR_MM + MARGIN_MM, g.h) & ~joint_exempt)
         return z
 
     keep = lambda g: AP.chamber_keep(g, rim, depth, r_b, axis_z)                # noqa: E731  T5.5: 3 mm foam, always
@@ -202,20 +222,30 @@ def build_front(res, nose_m, body_m, x_front_mm, u, seed="engine"):
     wing_mm = mm(res["wing"])
     base_mm = mm(nose_m) if body_m is None else trimesh.util.concatenate([mm(nose_m), mm(body_m)])
     ref_a = cc.ref_plane_A(x_front_mm)
-    lo = (float(wing_mm.bounds[0, 0]) - 2.0, 0.0, 0.0)
+    x_overhang_min = ref_a - cc.NOSE_OVERHANG_MAX + MARGIN_MM
+    lo = (max(float(wing_mm.bounds[0, 0]) - 2.0, x_overhang_min), 0.0, 0.0)
     hi = (ref_a, 15.0 - MARGIN_MM, 25.0 - MARGIN_MM)                           # T8.5.1
-    # T8.6.1 (owner, DECISIONS R13): a support may break the front span only in the middle, leaving >= 25 mm outboard,
-    # so it may touch the wing only inboard of (the wing's tip - 25 mm); legs start there
-    y_touch = float(wing_mm.bounds[1, 1]) - 25.0 - MARGIN_MM
-    anchors = _anchors(wing_mm, base_mm, lo, (ref_a - MARGIN_MM, min(hi[1], max(y_touch, 0.0)), hi[2]), up_only=False)
+    # T8.6.1 (owner, DECISIONS R13): a support may break the front span only in the middle, contiguous with
+    # the centreline / nose break, leaving >= 25 mm outboard.
+    y_span_lim = float(wing_mm.bounds[1, 1]) - 25.0 - MARGIN_MM
+    nose_mm_only = mm(nose_m)
+    y_touch = min(y_span_lim, float(nose_mm_only.bounds[1, 1]) + 0.5) if len(getattr(nose_mm_only, "vertices", [])) else y_span_lim
+    anchors = _anchors(wing_mm, base_mm, (lo[0], 0.0, cc.TRACK_CLEARANCE_MIN + MARGIN_MM),
+                       (ref_a - MARGIN_MM, min(hi[1], max(y_touch, 0.0)), hi[2]), up_only=False)
     if not np.any(u):
         return res.get("pylons"), {}, {"mode": "engine (u = 0)", "anchors": anchors}
     seeds = [mm(res["pylons"])] if (seed == "engine" and res.get("pylons") is not None) else []
 
     def zone(g, X, Y, Z):
-        z = X <= ref_a - MARGIN_MM
-        near_wing = AP.dilate(_occ(wing_mm, g), 2.0 * g.h, g.h)            # touching the wing: only in the middle
-        return z & ~(near_wing & (Y > y_touch))
+        z = ((X >= x_overhang_min) & (X <= ref_a - MARGIN_MM)
+             & (Y <= hi[1]) & (Z >= cc.TRACK_CLEARANCE_MIN + MARGIN_MM) & (Z <= hi[2]))
+        wocc = _occ(wing_mm, g)
+        # Touch wing only in the central break (Y <= y_touch); keep T8.7 clear air elsewhere.
+        centre_occ = wocc & (Y <= max(y_touch, 0.0))
+        joint_exempt = AP.dilate(centre_occ, 5.5 - MARGIN_MM, g.h) if centre_occ.any() else np.zeros(g.shape, bool)
+        z &= ~(AP.dilate(wocc, 2.0 * g.h, g.h) & (Y > y_touch))
+        z &= ~(AP.dilate(wocc, CLEAR_AIR_MM + MARGIN_MM, g.h) & ~joint_exempt)
+        return z
 
     g, wing, base, keepm, zonem, plastic0, fillet, diag = _field_support(u, FRONT_LATTICE, ref_a, lo, hi, wing_mm, base_mm,
                                                                     seeds, zone, None)

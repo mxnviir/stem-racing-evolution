@@ -558,13 +558,13 @@ def place_fixed_hardware(
     _, cy, cz = canister_com_m
     canister_cylinder = ForbiddenCylinder(
         x_center_m=(
-            mm_to_m(canister_rear_face_x_mm) + GRID_SPACING_M
-            - mm_to_m(canister_depth_mm) / 2.0
+            mm_to_m(canister_rear_face_x_mm)
+            + (GRID_SPACING_M - mm_to_m(canister_depth_mm)) / 2.0
         ),
         y_center_m=cy,
         z_center_m=cz,
         radius_m=mm_to_m(canister_radius_mm),
-        x_half_width_m=mm_to_m(canister_depth_mm) / 2.0,
+        x_half_width_m=(mm_to_m(canister_depth_mm) + GRID_SPACING_M) / 2.0,
     )
     canister_mask = _build_cylinder_void_mask(
         body_grid_shape, body_grid_origin_m, canister_cylinder
@@ -1256,7 +1256,9 @@ def compute_default_fixed_hardware_inputs(
     # It was previously anchored to Ref Plane B, which sits ~40 mm forward of
     # the actual rear face and left the bore sealed inside the bodywork.
     # The canister's own COM is taken at the bore's mid-depth.
-    canister_x_m = rear_face_x_m - mm_to_m(CANISTER_DEPTH_MM / 2.0)
+    # The cartridge is 65.0 mm long (App. vi) inserted to CANISTER_DEPTH_MM (52 mm),
+    # so its geometric centre sits at (rear_face - 52 + 32.5) = rear_face - 19.5 mm.
+    canister_x_m = rear_face_x_m - mm_to_m(CANISTER_DEPTH_MM - 32.5)
     canister_com_mm = (canister_x_m * 1000.0, 0.0, CANISTER_Z_MM)
 
     # Wheels+axles: front and rear are separate masses at their own axles.

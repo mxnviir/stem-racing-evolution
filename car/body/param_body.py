@@ -299,8 +299,33 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, bp: BodyParams,
     ugk = {"with_cargo": with_cargo, "cargo_placement": cargo_placement}
     # evo_patches/nose_material.py: with the nose's material split, no printed cone takes its root from the body's
     # section behind Ref A, so T8.5.1's cap (25 / 15 mm, 0.5 inside) stops at Ref A, where the rule stops; aft of
-    # it, it made a 0.8 mm step in the body's top 2-3 mm behind Ref A
+    # it, it made a 0.8 mm step in the body's top 2-3 mm behind Ref A. Saved and restored in _build_parametric_body
+    # so the module global never leaks across builds.
+    _old_t851_aft = up.T851_CAP_AFT_MM
     up.T851_CAP_AFT_MM = 0.0 if nose_split is not None else 1.0
+    try:
+        return _build_inner(
+            W_mm, x_front_mm, d_halo_mm, bp,
+            target_body_kg=target_body_kg, machinable=machinable,
+            skin_offset_mm=skin_offset_mm, field_mm=field_mm,
+            rear_len_mm=rear_len_mm, with_cargo=with_cargo,
+            cargo_placement=cargo_placement, lattice=lattice,
+            freeform=freeform, nose_split=nose_split,
+        )
+    finally:
+        up.T851_CAP_AFT_MM = _old_t851_aft
+
+
+def _build_inner(W_mm: float, x_front_mm: float, d_halo_mm: float, bp: BodyParams,
+                 target_body_kg: float | None = None, machinable: bool = True,
+                 skin_offset_mm: float | None = None, field_mm=None,
+                 rear_len_mm: float | None = None, with_cargo: bool = True,
+                 cargo_placement: dict | None = None, lattice: dict | None = None, freeform=None,
+                 nose_split=None):
+    import unified_phi as up
+    from phi_updater import reinitialise_sdf
+    import machining
+    ugk = {"with_cargo": with_cargo, "cargo_placement": cargo_placement}
     if rear_len_mm is not None:
         from dataclasses import replace as _replace
         from bounding_volumes import default_rule_envelope
@@ -461,6 +486,7 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, bp: BodyParams,
         up.enforce_symmetry(g)
         rep["islands_removed_mm3"] = _drop_islands(g, min_cells if tries < 1 else 0) * (d * 1e3) ** 3
         rep["pinch_cells_filled"] = _close_pinches(g, d)
+        up.enforce_symmetry(g)
         # The stub at Ref A must belong to the main body. Where sculpting, a thin skin or the
         # cutter leaves the front as its own piece, the mesh keeps only the biggest one, and
         # the nose loses its root (body from x 52.9 with Ref A at 39.7; 16 of 1010 random
@@ -493,6 +519,7 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, bp: BodyParams,
                 return make(offset_mm, bar_to=bar_to, bridges=bar if bridges is None else bridges | bar, tries=2)
         rep["islands_after_stamp_mm3"] = _drop_islands(g) * (d * 1e3) ** 3
         rep["pinch_cells_after_stamp"] = _close_pinches(g, d)
+        up.enforce_symmetry(g)
         if _h0 is not None and g.phi.grid.shape == _f0.shape:
             # The milling and clean-up after the skin can still thin a wall under 3.0 mm (41 cells
             # on the 2 mm block, tests on a6442aa): such walls are held at the given field, as the
@@ -502,6 +529,11 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, bp: BodyParams,
             if ok2 and g2 is not g.phi.grid:
                 g.phi.grid = g2
                 g.phi.apply_hard_constraints()
+                up.enforce_symmetry(g)
+                # Re-apply exact bore and zone stamps so wall_guard never leaves raw uncapped
+                # _f0 values inside the T8.5.1 cap, wheel zones, or cartridge bore.
+                _stamp_bore(g, X, Y, Z)
+                exact_zones.stamp(g, X, Y, Z)
                 up.enforce_symmetry(g)
                 rep["wall_held_in_build"] = True
         g.spacing_m = d
@@ -770,11 +802,15 @@ def _mill_on(g, fine_base) -> dict:
     d = up.GRID_SPACING_M
     with _spacing(MILL_SPACING_MM):
         h = copy.deepcopy(fine_base)
+        # Preserve extra required solids added on g (joining bars / bridges) on the fine milling grid.
+        g_extra_solid = _resample(g.phi.hard_mask_solid.astype(np.float32), g.region, d, h.region,
+                                  MILL_SPACING_MM / 1e3) > 0.5
+        h.phi.hard_mask_solid = h.phi.hard_mask_solid | (g_extra_solid & ~h.phi.hard_mask_air)
         h.phi.grid = _resample(g.phi.grid, g.region, d, h.region, MILL_SPACING_MM / 1e3)
         h.phi.apply_hard_constraints()
-        reinitialise_sdf(h.phi)
-        h.phi.apply_hard_constraints()
-        rep = machining.make_machinable(h)
+        # make_machinable only uses the sign of h.phi.grid and its EDT; skip both wasted 50-step
+        # 0.5 mm reinitialise_sdf passes because we immediately resample back and redistance on g.
+        rep = machining.make_machinable(h, reinit=False)
         rep["mill_spacing_mm"] = MILL_SPACING_MM
     g.phi.grid = _resample(h.phi.grid, h.region, MILL_SPACING_MM / 1e3, g.region, d)
     # Linear sampling leaves |grad phi| off 1 near edges; the sub-cell mass (0.5 - phi/dx)

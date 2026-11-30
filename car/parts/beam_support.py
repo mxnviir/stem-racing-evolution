@@ -235,7 +235,8 @@ def sized_disc_t_mm(bs: BeamSupport, y_disc_mm: float, y_bearing_mm: float, R_mm
     strip of disc as wide as the member it feeds, bending out of its plane."""
     M = LOAD_RADIAL_N * (y_bearing_mm - y_disc_mm) + LOAD_AXIAL_N * R_mm
     w = min(bs.beam_w_mm, bs.strip_w_mm) if bs.strip else bs.beam_w_mm
-    return max(bs.disc_t_mm, PRINT_MIN_MM, math.sqrt(6 * (M / 2) / (w * ABS_STRENGTH_MPA / SAFETY)))
+    M_eff = (M / 2.0) if bs.strip else M
+    return max(bs.disc_t_mm, PRINT_MIN_MM, math.sqrt(6 * M_eff / (w * ABS_STRENGTH_MPA / SAFETY)))
 
 
 def sized_root_d_mm(bs: BeamSupport, y_disc_mm: float, y_bearing_mm: float, R_mm: float) -> float:
@@ -385,7 +386,8 @@ def build(bs: BeamSupport, x_axle_mm: float, z_axle_mm: float, y_inner_mm: float
               disc_t_mm=disc_t)
     if disc:
         w = min(bs.beam_w_mm, bs.strip_w_mm) if bs.strip else bs.beam_w_mm
-        st["disc_stress_mpa"] = 6 * (LOAD_RADIAL_N * (y_bear - y_disc) + LOAD_AXIAL_N * R_mm) / 2             / (w * disc_t ** 2)
+        M_eff = (LOAD_RADIAL_N * (y_bear - y_disc) + LOAD_AXIAL_N * R_mm) * (0.5 if bs.strip else 1.0)
+        st["disc_stress_mpa"] = 6 * M_eff / (w * disc_t ** 2)
     pod = bs.pod and bool(channel) and channel["length_mm"] > 2 * TOOL_R_MM + 1.0
     # mode: the design held fixed (support_mode of an earlier build of this car), so that
     # sizing the body, which moves its skin a little, cannot flip the design between
@@ -459,6 +461,9 @@ def build(bs: BeamSupport, x_axle_mm: float, z_axle_mm: float, y_inner_mm: float
                                          round_r_mm=r, x_offset_mm=0.0)          # a rod: corners = the ball
                 plate_h = st["plate_h_mm"] = 2 * r + 0.02
                 # the rod carries the stub's moment out of the body; taken at the centreline (worst arm)
+                I_rod = math.pi * (2 * r) ** 4 / 64.0
+                L_rod = max(y_beam_end, 1.0)
+                st["sag_mm"] += (LOAD_RADIAL_N * L_rod ** 3 / 3.0 + LOAD_AXIAL_N * R_mm * L_rod ** 2 / 2.0) / (ABS_E_MPA * I_rod)
                 st["floor_rod_stress_mpa"] = ((LOAD_RADIAL_N * y_bear + LOAD_AXIAL_N * R_mm)
                                               / (math.pi * (2 * r) ** 3 / 32))
                 st["floor_embed_mm"] = top - channel["z_floor_mm"]

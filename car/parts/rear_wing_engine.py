@@ -358,18 +358,60 @@ def _build_at(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clea
         pcs = sorted(((M - Mbody) ^ half).decompose(), key=lambda p: -p.volume())
         return pcs[0] if pcs else None
 
-    # T9.6 against its own support: the wing away from the joint (5.5 mm either side of it) keeps 5 mm from it
+    # T9.6 against its own support: the wing away from the joint (5.5 mm 3-D from tip contact) keeps 5 mm from it.
     import trimesh as _tm
     Pw_all, _ = _tm.sample.sample_surface_even(wing_tm, 2500, seed=3)
-    wb = wing_tm.bounds
-    span_box = se._box(wb[0, 0] - 1.0, wb[1, 0] + 1.0, -1.0, hs - 0.35, wb[0, 2] - 0.5, wb[1, 2] + 0.5)
+    # Intersect against the actual wing solid inside y <= hs - 0.5 (not its giant AABB, which formed a
+    # 15 mm solid wall under dihedral/upturned tips and falsely rejected tip struts on OL3/OL5/OS4/OL1).
+    span_solid = se._to_manifold(wing_tm) ^ se._box(-1e3, 1e3, -1.0, hs - 0.5, -1e3, 1e3)
     g = dataclasses.asdict(sp)
     root0 = float(np.clip(g.pop("root", 1.0), ROOT_MIN, 1.0))
+
+    # Pre-sample candidate landing points on the legal rear body (top deck, upper shoulder, and outer side
+    # behind Ref B and clear of T7.9/wheels) for multi-target fallback on narrow/curved organic tails.
+    whole_body = ws.whole(body)
+    extra_feet = []
+    try:
+        cand_pts, cand_tri = _tm.sample.sample_surface_even(body, 2000, seed=7)
+        cand_n = body.face_normals[cand_tri]
+        ok_x = (cand_pts[:, 0] >= ref_b + 2.0) & (cand_pts[:, 0] <= min(ref_b + cc.REAR_OVERHANG_MAX - 2.0, x_aft_max - 1.5))
+        ok_y = (cand_pts[:, 1] >= CENTRE_CLEAR_MM + 1.5) & (cand_pts[:, 1] <= HALF_WIDTH_MAX_MM - 2.0)
+        ok_z = (cand_pts[:, 2] >= cc.TRACK_CLEAR_MIN + 2.0) & (cand_pts[:, 2] <= float(face_pt[2]) - 4.0)
+        ok_n = (cand_n[:, 1] >= -0.2) & (cand_n[:, 2] >= -0.3)
+        m_c = ok_x & ok_y & ok_z & ok_n
+        if m_c.any():
+            cp, cn = cand_pts[m_c], cand_n[m_c]
+            # Filter out T7.9 forbidden zones
+            zv_c = ez.t79_zones(cp[:, 0], cp[:, 1], cp[:, 2], W_mm, x_front_mm)
+            keep_c = zv_c < -1.0
+            cp, cn = cp[keep_c], cn[keep_c]
+            if len(cp):
+                # Pick diverse targets: highest deck near tip x, widest outer side, lower side, aft side
+                x_mid = float(face_pt[0])
+                scores = [
+                    np.abs(cp[:, 0] - x_mid) - 2.0 * cp[:, 1] - 0.5 * cp[:, 2],   # outboard shoulder near wing x
+                    np.abs(cp[:, 0] - x_mid) - 2.0 * cp[:, 2],                    # high deck near wing x
+                    np.abs(cp[:, 0] - x_mid) - 2.0 * cp[:, 1] + 0.5 * cp[:, 2],   # lower outer side near wing x
+                    -cp[:, 0] - 1.5 * cp[:, 1],                                   # aft outboard side
+                    cp[:, 0] - 1.5 * cp[:, 1],                                    # forward outboard side (behind Ref B)
+                ]
+                seen_idx = set()
+                for sc in scores:
+                    idx = int(np.argmin(sc))
+                    if idx not in seen_idx:
+                        seen_idx.add(idx)
+                        extra_feet.append((cp[idx], cn[idx]))
+    except Exception:  # noqa: BLE001
+        extra_feet = []
 
     def attempt(root):
         """One support leaving at `root` (share of the half span): (manifold or None, info, joint y)."""
         if root >= 1.0 - 1e-6:                            # through the tip's aerofoil face, out and down (as before)
-            Pw = Pw_all[Pw_all[:, 1] < hs - cc.CLEAR_AIR - 0.5]
+            tip_pts = Pw_all[Pw_all[:, 1] >= hs - 1.5]
+            if len(tip_pts):
+                Pw = Pw_all[cKDTree(tip_pts).query(Pw_all)[0] > cc.CLEAR_AIR + 0.5]
+            else:
+                Pw = Pw_all[Pw_all[:, 1] < hs - cc.CLEAR_AIR - 0.5]
             fxz, fpt, n_out, fv, around, y_j = face_xz, face_pt, np.array([0.0, 1.0, 0.0]), None, True, hs
             check_span = True
         else:                                             # a pylon: its footprint under the wing at y_s, straight down
@@ -391,7 +433,7 @@ def _build_at(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clea
             return False
 
         def accept(M):
-            if check_span and (M ^ span_box).volume() > 1e-3:   # a tip strut: not back into the wing's own span
+            if check_span and (M ^ span_solid).volume() > 1e-3:   # a tip strut: not back into the wing's own span
                 return no("back_into_span")
             T = trimmed(M)
             if T is None:
@@ -409,8 +451,9 @@ def _build_at(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clea
                 if not ok:
                     return no(k)
             return True
-        M, sinfo = ws.design(fxz, fpt, n_out, ws.whole(body), np.array([0.0, 0.0, -1.0]), g,
-                             reach_mm=FOOT_REACH_MM, accept=accept, wall_mm=cc.BUILD_WALL_MM, go_around=around, face_v=fv)
+        M, sinfo = ws.design(fxz, fpt, n_out, whole_body, np.array([0.0, 0.0, -1.0]), g,
+                             reach_mm=FOOT_REACH_MM, accept=accept, wall_mm=cc.BUILD_WALL_MM, go_around=around,
+                             face_v=fv, extra_feet=extra_feet if check_span else ())
         sinfo = dict(sinfo, refused_by=dict(why))
         return M, sinfo, y_j
 

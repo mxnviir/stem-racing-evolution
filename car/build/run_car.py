@@ -58,11 +58,18 @@ def build_body(a, out: Path):
     import param_body as pb
     use_spacing(a.cfd_mm)
     bp = pb.BodyParams.from_dict(json.loads(a.body_json))
+    cargo_pl = json.loads(a.cargo_json) if getattr(a, "cargo_json", None) else None
+    if getattr(a, "pin_cargo_below_halo", False) or getattr(a, "cargo_z_mm", None) is not None:
+        cargo_pl = dict(cargo_pl or {})
+        if getattr(a, "pin_cargo_below_halo", False):
+            cargo_pl["pin_below_halo"] = True
+        if getattr(a, "cargo_z_mm", None) is not None:
+            cargo_pl["z_base_mm"] = float(a.cargo_z_mm)
     g = pb.build(a.W, a.x_front, a.d_halo, bp,
                  target_body_kg=getattr(a, "_body_target_kg", None),
                  skin_offset_mm=getattr(a, "skin_mm", None),
                  rear_len_mm=getattr(a, "rear_mm", None), with_cargo=not getattr(a, "no_cargo", False),
-                 cargo_placement=json.loads(a.cargo_json) if getattr(a, "cargo_json", None) else None,
+                 cargo_placement=cargo_pl,
                  lattice=json.loads(a.lattice_json) if getattr(a, "lattice_json", None) else None,
                  freeform=_freeform(a), nose_split=getattr(a, "_nose_split", None))   # (evo_patches/nose_material.py)
     return g, {"param_body": bp.as_dict(), "spacing_mm": a.cfd_mm,
@@ -283,7 +290,10 @@ def _clamp_to_official_block(half, path):
     try:
         pm = half.copy(); pm.apply_scale(1e3)
         mir = pm.copy(); mir.vertices[:, 1] *= -1.0; mir.invert()
-        full = trimesh.boolean.union([pm, mir], engine="manifold")
+        # Overlap halves by 0.2 um across y = 0 so coincident symmetry-plane faces never leave a seam.
+        pm_ov = pm.copy(); pm_ov.vertices[:, 1] -= 1e-4
+        mir_ov = mir.copy(); mir_ov.vertices[:, 1] += 1e-4
+        full = trimesh.boolean.union([pm_ov, mir_ov], engine="manifold")
         ch = _lg.chamber_measures(full)
         if ch is None:
             rep["why"] = "no chamber found"
@@ -341,9 +351,20 @@ def export_body(geom, path: Path) -> dict:
         half.update_faces(half.nondegenerate_faces())
         half.remove_unreferenced_vertices()
         half.merge_vertices()
-    half.export(str(path), file_type="stl_ascii")
-    lab, n = label(geom.phi.grid < 0)
     if not half.is_watertight:
+        import assembly as _p4
+        half = _p4._stl_safe(half)
+    half.export(str(path), file_type="stl_ascii")
+    # Verify reloaded STL watertightness (float32 STL export can collapse micro-edges; fixes OL2 crash).
+    import trimesh as _tm
+    _re = _tm.load(str(path), force="mesh")
+    if not _re.is_watertight:
+        import assembly as _p4
+        half = _p4._stl_safe(half)
+        half.export(str(path), file_type="stl_ascii")
+        _re = _tm.load(str(path), force="mesh")
+    lab, n = label(geom.phi.grid < 0)
+    if not _re.is_watertight:
         raise SystemExit(f"body STL {path.name} is not watertight; Part 2 would reject it")
     # A piece of the field apart from the main one is a second body -- unless the body as made holds it:
     # the halo's loft is united with the mesh exactly (exact_zones.cut_boxes), and on the field's grid it can
@@ -425,7 +446,12 @@ def parse_args(argv=None):
     ap.add_argument("--no-joints", action="store_true", help="skip the glue joints / pockets (search builds; mass as drawn)")
     ap.add_argument("--no-tethers", action="store_true", help="no tether guides (layout search)")
     ap.add_argument("--no-cargo", action="store_true", help="no T4.2 virtual cargo (team rule, layout search)")
-    ap.add_argument("--cargo-json", default=None, help='T4.2 cargo placement {"x_start_m", "z_base_m", "flip"}')
+    ap.add_argument("--cargo-json", default=None,
+                    help='T4.2 cargo placement {"x_start_m", "z_base_m"|"z_base_mm", "flip", "pin_below_halo"}')
+    ap.add_argument("--cargo-z-mm", type=float, default=None,
+                    help="unpinned T4.2 virtual cargo bottom height above track (mm; legal 2..42, 3-D halo-clear)")
+    ap.add_argument("--pin-cargo-below-halo", action="store_true",
+                    help="pin T4.2 virtual cargo directly below the halo pocket floor (z = 14..24 mm, top on 24 mm)")
     ap.add_argument("--lattice-json", default=None, help="free-form body change (param_body.build lattice=)")
     ap.add_argument("--freeform-json", default=None,
                     help="free-form body and nose (car/body/freeform.py): JSON, or a path to a JSON file")
@@ -471,10 +497,19 @@ def main(argv=None):
         S["refused"] = {"reason": why, "car_mass_g": manufactured_mass_kg(asm) * 1e3, "body": S["body"].get("body_targets_g")}
         (out / "summary.json").write_text(json.dumps(S, indent=2, default=str))
         raise SystemExit(f"car refused: {why}")
+    # Refuse an uncut body mesh (exact_zones.cut_boxes failed all retries): never judge an uncut mesh as legal.
+    if (S["body"].get("build") or {}).get("cut_failed"):
+        S["refused"] = {"reason": "exact_zones.cut_boxes failed; body left uncut"}
+        (out / "summary.json").write_text(json.dumps(S, indent=2, default=str))
+        raise SystemExit("car refused: exact_zones.cut_boxes failed; body left uncut")
     S["wheels"] = asm["wheel_design"]
     S["parts_mass_g"] = asm["parts_mass_g"]
 
     ms = mass_state(geom, asm)
+    if a.ballast_g:
+        import ballast as _b
+        ms = _b.add_to_state(ms, a.ballast_g * 1e-3, (a.x_front - 16.0) / 1e3, a.d_halo)
+        ms.update(ballast_g=a.ballast_g, capacity_g=_b.capacity_kg("lead") * 1e3)
     ms["manufactured_mass_g"] = manufactured_mass_kg(asm) * 1e3
     S["mass"] = {k: v for k, v in ms.items() if not k.startswith("_")}
     # Even triangles in the files that get made, once sizing has settled.

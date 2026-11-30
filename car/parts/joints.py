@@ -475,7 +475,7 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
     # The block arrives with its bore. The 1 mm grid draws it slightly small, so the
     # exact one is cut here: this file is the car, and it must fit the real block.
     from geometry_contract import CHAMBER_AXIS_Z_MM, MODEL_BLOCK_BORE_DIA_MM
-    bore_end = assembly["x_front_mm"] + assembly["W_mm"] + 56.0
+    bore_end = float(rear_face_mm) if rear_face_mm is not None else (assembly["x_front_mm"] + assembly["W_mm"] + 56.0)
     bore = trimesh.creation.cylinder(radius=MODEL_BLOCK_BORE_DIA_MM / 2e3,
                                      height=(MODEL_BLOCK_BORE_DEPTH_MM + 2.0) / 1e3, sections=96)
     bore.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [0, 1, 0]))

@@ -84,7 +84,7 @@ def _rect_forbidden_mask(
     """Rectangle forbidden zone: x in [x_min,x_max], y >= y_min (out to car's outer edge), z in [0,z_max]."""
     xs, ys, zs = _axis_coords(origin_m, shape)
     in_x = (xs >= x_min_m) & (xs <= x_max_m)
-    in_y = ys >= y_min_m
+    in_y = np.abs(ys) >= y_min_m
     in_z = (zs >= 0.0) & (zs <= z_max_m)
     return in_x[:, None, None] & in_y[None, :, None] & in_z[None, None, :]
 
@@ -114,8 +114,9 @@ def _trapezoid_forbidden_mask(
         depth = x_at_wheel_m - xs
     else:
         raise ValueError(f"direction must be 'aft' or 'fwd', got {direction!r}")
-    reach = near_x_m + (ys - y_inner_m) / np.tan(np.radians(angle_deg)) + GRID_SPACING_M
-    in_y = (ys >= y_inner_m) & (ys <= y_outer_m)
+    ay = np.abs(ys)
+    reach = near_x_m + (ay - y_inner_m) / np.tan(np.radians(angle_deg)) + GRID_SPACING_M
+    in_y = (ay >= y_inner_m) & (ay <= y_outer_m)
     in_z = (zs >= 0.0) & (zs <= z_max_m)
     inside = (depth[:, None] >= 0.0) & (depth[:, None] <= reach[None, :]) & in_y[None, :]
     return inside[:, :, None] & in_z[None, None, :]

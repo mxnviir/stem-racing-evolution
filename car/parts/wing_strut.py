@@ -110,7 +110,8 @@ def _section_props(R):
 
 
 def sweep(face_xz, face_point, n_out, foot, n_foot, leave, arrive, chord_mm, thick_mm, flare, roundness,
-          into_wing=0.3, into_foot=1.5, wall_mm=1.2, mid=(0.0, 0.0, 0.0), swell=1.0, around=0.0, face_v=None):
+          into_wing=0.3, into_foot=1.5, wall_mm=1.2, mid=(0.0, 0.0, 0.0), swell=1.0, around=0.0, face_v=None,
+          base_dir=None):
     """The strut as rings (N_PATH + 2, N_RING, 3) and its path, before any check.
     face_xz: the face's outline, (k, 2), absolute: (x, z) in the wing's side face (n_out along +-y), or, with
     face_v (a unit world vector square to n_out and to x), (x, coordinate along face_v) -- e.g. a pylon's
@@ -126,9 +127,11 @@ def sweep(face_xz, face_point, n_out, foot, n_foot, leave, arrive, chord_mm, thi
     P2 = foot + max(arrive, 0.05) * L * n_foot
     s_c = np.linspace(0.0, 1.0, N_PATH)
     # the free mid point; `around` (0-1) draws it toward the corner that takes the strut out of the face
-    # first, then down to its foot's level, then across to it -- clear of the wing it leaves (a repair, below)
+    # first, then down along base_dir to its foot's level, then across to it -- clear of the wing even when
+    # n_foot points sideways on a curved organic tail (previously projected along n_foot into the wing).
     Pm = 0.5 * (P1 + P2) + L * np.asarray(mid, float)
-    corner = P1 + np.dot(P3 - P1, n_foot) * n_foot           # out of the face, down to its foot's level
+    bd = (np.asarray(base_dir, float) / np.linalg.norm(base_dir)) if base_dir is not None else n_foot
+    corner = P1 + np.dot(P3 - P1, bd) * bd
     Pm = (1.0 - around) * Pm + around * corner
     pts = np.vstack([face_point + np.outer([-into_wing, 0.0, 0.5 * STRAIGHT_MM], n_out),
                      _bezier(np.array([Ps, P1, Pm, P2, P3]), s_c)])
@@ -158,11 +161,10 @@ def sweep(face_xz, face_point, n_out, foot, n_foot, leave, arrive, chord_mm, thi
 
 
 def stress_mpa(rings, pts, frames, load_at, load=LOAD_N):
-    """The highest bending + axial stress (MPa) over the sections, the strut held at its foot and loaded at
-    `load_at` (the wing) by `load` (N): a cantilever, each section carrying the moment of the load about it."""
+    """The highest von Mises stress (MPa) over the sections (bending + axial + torsion + transverse shear),
+    the strut held at its foot and loaded at `load_at` (the wing) by `load` (N)."""
     T, U, V = frames
     F = np.asarray(load, float)
-    # (the section's own axes: rings were laid out along U and +-V)
     worst = 0.0
     for i in range(1, len(pts) - 1):
         R = rings[i] - pts[i]
@@ -171,10 +173,16 @@ def stress_mpa(rings, pts, frames, load_at, load=LOAD_N):
         if A <= 0 or Iu <= 0 or Iv <= 0:
             return np.inf
         M = np.cross(np.asarray(load_at) - pts[i], F)                         # N mm about the section's centre
-        Mu, Mv = M @ U[i], M @ V[i]                                         # bending about u, about v
+        Mu, Mv, Mt = M @ U[i], M @ V[i], M @ T[i]                             # bending about u/v, torsion about T
         du = np.abs(P2[:, 0] - cu).max(); dv = np.abs(P2[:, 1] - cv).max()
         sigma = abs(Mu) * dv / Iu + abs(Mv) * du / Iv + abs(F @ T[i]) / A
-        worst = max(worst, sigma)
+        # Approximate Saint-Venant torsion on elliptical/superelliptical section + transverse shear (1.5*V/A)
+        a_s, b_s = max(du, dv), max(min(du, dv), 1e-6)
+        tau_t = 2.0 * abs(Mt) / (math.pi * a_s * b_s * b_s)
+        Vu, Vv = F @ U[i], F @ V[i]
+        tau_v = 1.5 * math.hypot(Vu, Vv) / A
+        vm = math.hypot(sigma, math.sqrt(3.0) * (tau_t + tau_v))
+        worst = max(worst, vm)
     return worst
 
 
@@ -226,11 +234,12 @@ def nearest(m, o):
 
 
 def design(face_xz, face_point, n_out, target, base_dir, g, reach_mm=60.0, accept=None, wall_mm=1.2, load_at=None,
-           go_around=False, face_v=None):
+           go_around=False, face_v=None, extra_feet=()):
     """A strut (manifold3d, mm) for genes g (dict: aim_out_deg, aim_fwd_deg, leave, arrive, chord_mm, thick_mm,
     flare, round) from the face to `target` (trimesh, mm), or (None, info). It heads along its aim (leaned back
     towards base_dir when the result breaks a rule: accept(manifold) -> bool), lands on the first surface that
-    way (else the target's nearest point), and is thickened until no section is over ALLOW_MPA."""
+    way (else the target's nearest point, then extra_feet fallback candidates), and is thickened until no section
+    is over ALLOW_MPA."""
     info = {}
     o = np.asarray(face_point, float) + 0.5 * np.asarray(n_out, float)
     if target.is_volume and bool(target.contains(o[None])[0]):
@@ -238,6 +247,43 @@ def design(face_xz, face_point, n_out, target, base_dir, g, reach_mm=60.0, accep
         return None, info
     out, fwd = float(g["aim_out_deg"]), float(g["aim_fwd_deg"])
     chord, thick = max(float(g["chord_mm"]), wall_mm), max(float(g["thick_mm"]), wall_mm)
+
+    def _try_foot(foot, nf, k, leave_override=None, around_override=None):
+        c, t = chord, thick
+        sig = np.inf
+        lv = (k * float(g["leave"]) + (1.0 - k) * LEAVE_AROUND) if go_around else float(g["leave"]) * (0.1 + 0.9 * k)
+        if leave_override is not None:
+            lv = leave_override
+        ar = ((1.0 - k) if go_around else 0.0) if around_override is None else around_override
+        for _ in range(12):
+            rings, pts, frames, _ = sweep(
+                face_xz, face_point, n_out, foot, nf, lv,
+                float(g["arrive"]) * ((0.1 + 0.9 * k) if go_around else (0.4 + 0.6 * k)),
+                c, t, 1.0 + (float(g["flare"]) - 1.0) * k, float(g["round"]), wall_mm=wall_mm,
+                mid=k * np.array([float(g.get("mid_x", 0.0)), float(g.get("mid_y", 0.0)),
+                                  float(g.get("mid_z", 0.0))]),
+                swell=max(1.0 + (float(g.get("swell", 1.0)) - 1.0) * k, wall_mm / max(min(c, t), 1e-6)),
+                around=ar, face_v=face_v, base_dir=base_dir,
+            )
+            sig = stress_mpa(rings, pts, frames, load_at if load_at is not None else face_point)
+            if sig <= ALLOW_MPA:
+                break
+            c, t = min(c * 1.12, 24.0), min(t * 1.18, 12.0)
+        info.update(stress_mpa=round(float(sig), 2), chord_mm=round(c, 2), thick_mm=round(t, 2))
+        if sig > ALLOW_MPA:
+            info["too_weak"] = True
+            return None
+        M = mesh(rings)
+        if M is None:
+            info["folds"] = True
+            return None
+        if accept is not None and not accept(M):
+            info["leaned_back"] = round(float(k), 2)
+            return None
+        info.update(foot_mm=[round(float(v), 2) for v in foot], aim_used=[round(out * k, 1), round(fwd * k, 1)],
+                    share=round(float(k), 2))
+        return M
+
     for k in np.linspace(1.0, 0.0, 8):
         d = aim(n_out, out * k, fwd * k, base_dir)
         foot, nf = first_hit(target, np.asarray(face_point) + 0.5 * np.asarray(n_out), d)
@@ -245,51 +291,32 @@ def design(face_xz, face_point, n_out, target, base_dir, g, reach_mm=60.0, accep
             foot, nf, dist = nearest(target, face_point)
             if dist > reach_mm:
                 continue
-        c, t = chord, thick
-        M = None
-        for _ in range(12):
-            # a strut that breaks a rule is pulled back towards a plain one: its lean, how far it carries on out
-            # of the face and into the foot, and its flare, all by the same share k (k = 1: as the search asked);
-            # go_around: its mid point drawn by 1 - k toward the corner out of the face then down (clear of the wing)
-            rings, pts, frames, _ = sweep(face_xz, face_point, n_out, foot, nf, (k * float(g["leave"]) + (1.0 - k) * LEAVE_AROUND) if go_around
-                                          else float(g["leave"]) * (0.1 + 0.9 * k),
-                                          float(g["arrive"]) * ((0.1 + 0.9 * k) if go_around else (0.4 + 0.6 * k)), c, t, 1.0 + (float(g["flare"]) - 1.0) * k,
-                                          float(g["round"]), wall_mm=wall_mm,
-                                          mid=k * np.array([float(g.get("mid_x", 0.0)), float(g.get("mid_y", 0.0)),
-                                                            float(g.get("mid_z", 0.0))]),
-                                          swell=max(1.0 + (float(g.get("swell", 1.0)) - 1.0) * k, wall_mm / max(min(c, t), 1e-6)),
-                                          around=(1.0 - k) if go_around else 0.0, face_v=face_v)
-            sig = stress_mpa(rings, pts, frames, load_at if load_at is not None else face_point)
-            if sig <= ALLOW_MPA:
-                break
-            c, t = c * 1.12, t * 1.18                       # thicker (mostly), until the ABS holds
-        info.update(stress_mpa=round(float(sig), 2), chord_mm=round(c, 2), thick_mm=round(t, 2))
-        if sig > ALLOW_MPA:
-            info["too_weak"] = True
+        M = _try_foot(foot, nf, k)
+        if M is not None:
+            return M, info
+    # Multi-target landing fallback for curved/narrow organic tails where aimed ray & nearest()
+    # land on an unusable shoulder or close under the wing.
+    for foot, nf in extra_feet:
+        if np.linalg.norm(np.asarray(foot) - face_point) > reach_mm:
             continue
-        M = mesh(rings)
-        if M is None:
-            info["folds"] = True
-            continue
-        if accept is not None and not accept(M):
-            info["leaned_back"] = round(float(k), 2)
-            continue
-        info.update(foot_mm=[round(float(v), 2) for v in foot], aim_used=[round(out * k, 1), round(fwd * k, 1)],
-                    share=round(float(k), 2))
-        return M, info
+        for lv_try in (LEAVE_AROUND, 0.25, 0.45):
+            M = _try_foot(foot, nf, 0.0, leave_override=lv_try, around_override=1.0 if go_around else 0.0)
+            if M is not None:
+                info["fallback_landing"] = True
+                return M, info
     return None, info
 
 
 def whole(half_mm):
     """The whole part (mm) from its right half: the strut lands on the real surface, not on the half's cap on
     y = 0 (a strut cast inwards met that cap and stood on the centre line, gallery 7 G00)."""
-    import manifold3d as mf
     import support_engine as se
     import wing_loft as wl
     m = half_mm.copy()
     mir = m.copy(); mir.vertices[:, 1] *= -1.0; mir.invert()
     try:
-        U = se._to_manifold(m) + se._to_manifold(mir)
+        # Slight 1e-4 mm overlap across y = 0 avoids coincident symmetry-plane seam failures.
+        U = se._to_manifold(m).translate([0.0, -1e-4, 0.0]) + se._to_manifold(mir).translate([0.0, 1e-4, 0.0])
         t = wl.to_trimesh(U)
         if t.is_volume:
             return t

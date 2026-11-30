@@ -610,13 +610,21 @@ def build_unified_geometry(
     # ── Hard solid ─────────────────────────────────────────────────────────
     hard_solid = np.zeros(region.shape, dtype=bool)
     if with_cargo:
-        # cargo_placement lets Stage 1 inject a COM-scored (position, flip);
-        # None falls back to the geometric default (corridor-centre, wide-fwd).
+        # cargo_placement lets Stage 1 / layout genes inject a (position, z_base, flip);
+        # pin_below_halo=True pins z to CARGO_Z_BASE_MM (14..24 mm directly below the halo).
+        want_pin = bool((cargo_placement or {}).get("pin_below_halo", False))
+        want_z_mm = None if want_pin else (
+            (cargo_placement or {}).get("z_base_mm")
+            if (cargo_placement or {}).get("z_base_mm") is not None
+            else (cargo_placement["z_base_m"] * 1e3 if (cargo_placement or {}).get("z_base_m") is not None else None)
+        )
+
         def _cargo_fits(x_start_m, flip):
             # A cell's clearance all round: the grid only proves the cells are clear, and
             # the wedge's true corner can pass a rule zone between them (5-14 mm3, 4 cars
-            # in 170). Same heights as the wedge: its top is the pocket floor, not a clash.
-            z_base = max(mm_to_m(CARGO_Z_BASE_MM), region.origin_m[2])
+            # in 170).
+            z_base = max(mm_to_m(want_z_mm) if want_z_mm is not None else mm_to_m(CARGO_Z_BASE_MM),
+                         region.origin_m[2])
             exact = build_virtual_cargo_solid_mask(region.origin_m, region.shape, x_start_m, z_base, flip=flip)
             cargo = build_virtual_cargo_solid_mask(region.origin_m, region.shape, x_start_m, z_base,
                                                    flip=flip, grow_cells=1)
@@ -628,36 +636,36 @@ def build_unified_geometry(
         if cargo_placement and cargo_placement.get("prefer"):
             # A preference, not a placement (the layout search's genes): the legal (position, flip)
             # nearest the wanted start, keeping the wanted orientation whenever any position allows it.
-            # A finer scan than the default 9 positions, so the gene moves the cargo smoothly.
-            import virtual_cargo as _vc
+            # Pass n_scan directly (no module-global mutation).
             want_x, want_flip = cargo_placement["x_start_m"], bool(cargo_placement.get("flip", False))
-            n0, _vc.N_CANDIDATE_POSITIONS = _vc.N_CANDIDATE_POSITIONS, int(cargo_placement.get("n_scan", 41))
-            try:
-                placement = find_cargo_placement(
-                    x_front_mm, W_mm, bv.ref_plane_A_m, d_halo_mm, re.z_floor_m, is_valid=_cargo_fits,
-                    score_fn=lambda x, f: abs(x - want_x) + (1.0 if f != want_flip else 0.0))
-            finally:
-                _vc.N_CANDIDATE_POSITIONS = n0
-            placement = dict(placement, wanted_x_start_m=want_x, wanted_flip=want_flip)
+            placement = find_cargo_placement(
+                x_front_mm, W_mm, bv.ref_plane_A_m, d_halo_mm, re.z_floor_m, is_valid=_cargo_fits,
+                score_fn=lambda x, f: abs(x - want_x) + (1.0 if f != want_flip else 0.0),
+                z_base_mm=want_z_mm, pin_below_halo=want_pin,
+                n_scan=int(cargo_placement.get("n_scan", 41)),
+            )
+            placement = dict(placement, wanted_x_start_m=want_x, wanted_flip=want_flip,
+                             pin_below_halo=want_pin)
         else:
             placement = cargo_placement or find_cargo_placement(
                 x_front_mm, W_mm, bv.ref_plane_A_m, d_halo_mm, re.z_floor_m,
-                is_valid=_cargo_fits,
+                is_valid=_cargo_fits, z_base_mm=want_z_mm, pin_below_halo=want_pin,
             )
-        # Clamp the cargo base to the grid floor. find_cargo_placement derives
-        # z_base from the rule envelope's z_floor + margin (0.001 m), but the
-        # grid ORIGIN is at z_floor itself (0.0015 m), so an unclamped base sat
-        # below the first cell layer and the wedge's bottom row was silently
-        # clipped by the border seal below (measured: 3.1% of cargo cells).
+            if want_pin:
+                placement = dict(placement, z_base_m=mm_to_m(CARGO_Z_BASE_MM), pin_below_halo=True)
+        # Clamp the cargo base to the grid floor.
         z_base = max(placement["z_base_m"], region.origin_m[2])
         cargo_solid = build_virtual_cargo_solid_mask(
             region.origin_m, region.shape,
             placement["x_start_m"], z_base,
             flip=placement.get("flip", False),
         )
-        hard_solid |= build_virtual_cargo_solid_mask(
+        cargo_grown = build_virtual_cargo_solid_mask(
             region.origin_m, region.shape, placement["x_start_m"], z_base,
             flip=placement.get("flip", False), grow_cells=1)
+        # Clip grow_cells=1 to exact cargo z-layers so it never bleeds upward into the halo pocket.
+        cargo_grown[:, :, ~cargo_solid.any(axis=(0, 1))] = False
+        hard_solid |= cargo_grown
         hard_solid |= _marking_room_mask(region, cargo_solid, bv.ref_plane_A_m * 1e3, d_halo_mm)
         hard_solid |= _axle_support_mask(region, x_front_mm, W_mm)
 
@@ -1167,7 +1175,11 @@ def extract_half_surface(geom: UnifiedGeometry):
         import halo_pocket as hp
         ref_A, dh = geom.landmarks["ref_plane_A_m"], geom.d_halo_mm
         slot = hp.ballast_capsule_mesh_m(ref_A, dh, above_floor_mm=0.0)
-        dv = abs(mesh.volume) - abs(cut.volume) - abs(mesh.intersection(slot, engine="manifold").volume)
+        try:
+            slot_in = abs(mesh.intersection(slot, engine="manifold").volume)
+        except Exception:  # noqa: BLE001
+            slot_in = 0.0
+        dv = abs(mesh.volume) - abs(cut.volume) - slot_in
         mesh = cut
         if dv > 0:
             V = np.asarray(mesh.vertices)
@@ -1423,9 +1435,13 @@ def compute_mass_com(geom: UnifiedGeometry) -> list:
         ms = abs(cap.volume) * float(fill[slot].mean()) * get_density(c.name) * inside.sum() / slot.sum()
         cs = cap.center_mass
         m = c.mass_kg - ms
-        out[i] = ComponentMassCOM(name=c.name, mass_kg=m, com_x_m=(c.mass_kg * c.com_x_m - ms * cs[0]) / m,
-                                  com_y_m=(c.mass_kg * c.com_y_m - ms * cs[1]) / m,
-                                  com_z_m=(c.mass_kg * c.com_z_m - ms * cs[2]) / m)
+        if m <= 1e-12:
+            out[i] = ComponentMassCOM(name=c.name, mass_kg=0.0, com_x_m=c.com_x_m,
+                                      com_y_m=c.com_y_m, com_z_m=c.com_z_m)
+        else:
+            out[i] = ComponentMassCOM(name=c.name, mass_kg=m, com_x_m=(c.mass_kg * c.com_x_m - ms * cs[0]) / m,
+                                      com_y_m=(c.mass_kg * c.com_y_m - ms * cs[1]) / m,
+                                      com_z_m=(c.mass_kg * c.com_z_m - ms * cs[2]) / m)
     return out
 
 

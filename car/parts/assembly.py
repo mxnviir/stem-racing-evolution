@@ -53,14 +53,52 @@ PART_MATERIAL = "ABS"           # nose, wings, mounts, tether guides: printed, s
 # support, bearings pressed on. Their mass is in the support's.
 
 
-def _export_half(mesh, path: Path) -> None:
-    m = mesh.copy()
+def _clip_y_ge_0(m):
+    """Clip a mesh (metres) cleanly to y >= 0 using manifold3d instead of in-place vertex clamping
+    (which folded triangles flat onto y = 0 and created non-manifold edges on printed_front_assembly)."""
+    import manifold3d as mf
+    import support_engine as se
+    if len(m.vertices) == 0 or float(m.bounds[0, 1]) >= -1e-7:
+        if len(m.vertices):
+            m = m.copy()
+            m.vertices[m.vertices[:, 1] < 0.0, 1] = 0.0
+        return m
+    try:
+        q = m.copy(); q.apply_scale(1e3)
+        M = se._to_manifold(q)
+        half = mf.Manifold.cube([2e3, 1e3, 2e3]).translate([-1e3, 0.0, -1e3])
+        C = M ^ half
+        pcs = [p for p in C.decompose() if p.volume() > 1e-3]
+        if pcs:
+            out = pcs[0]
+            for p in pcs[1:]:
+                out = out + p
+            t = se._to_trimesh(out)
+            t.apply_scale(1e-3)
+            return t
+    except Exception:  # noqa: BLE001
+        pass
+    m = m.copy()
     m.vertices[m.vertices[:, 1] < 0.0, 1] = 0.0
-    if m.is_volume and len(m.split(only_watertight=False)) == 1:
-        # one solid only: several in one file (the rear wing and its struts, overlapping) would be merged by
-        # the cleanup into whatever manifold3d makes of them (the struts were lost, gallery 5 G00); those
-        # are made safe one by one before they are put together
-        m = _stl_safe(m)
+    return m
+
+
+def _export_half(mesh, path: Path) -> None:
+    import trimesh
+    m = _clip_y_ge_0(mesh)
+    pcs = m.split(only_watertight=False)
+    if len(pcs) == 1:
+        if m.is_volume:
+            m = _stl_safe(m)
+    elif len(pcs) > 1:
+        # Clean each solid component individually (multi-piece support_field / rwing previously bypassed _stl_safe!).
+        cleaned = []
+        for p in pcs:
+            if abs(float(p.volume)) < 1e-11:   # drop < 0.01 mm^3 boolean dust
+                continue
+            cleaned.append(_stl_safe(p) if p.is_volume else p)
+        if cleaned:
+            m = cleaned[0] if len(cleaned) == 1 else trimesh.util.concatenate(cleaned)
     m.export(str(path), file_type="stl_ascii")
 
 
@@ -68,23 +106,35 @@ STL_EDGE_MM = 0.01       # mm: merged before a part is written (_stl_safe); abov
 
 
 def _stl_safe(m):
-    """A closed part (metres) that is still closed once written to STL and read back: marching cubes
-    leaves edges of 1e-6 mm, which the file's float32 collapses, and the part came back open (gallery G02's
-    nose: the referee could not measure it). Edges under STL_EDGE_MM are merged by manifold3d's simplify,
-    which keeps the solid closed. Unchanged where that would not give a closed solid."""
+    """A closed part (metres) that is still closed once written to STL and read back: tries a
+    multi-tolerance simplify ladder (0.01..0.05 mm) and drops < 0.001 mm^3 boolean slivers."""
     import io
     import trimesh
     import support_engine as se
     q = m.copy(); q.apply_scale(1e3)
     try:
-        t = se._to_trimesh(se._to_manifold(q).simplify(STL_EDGE_MM))
+        M0 = se._to_manifold(q)
     except Exception:  # noqa: BLE001
         return m
-    if not t.is_volume:
-        return m
-    t.apply_scale(1e-3)
-    back = trimesh.load(io.BytesIO(t.export(file_type="stl_ascii").encode()), file_type="stl")
-    return t if back.is_volume else m
+    for tol in (STL_EDGE_MM, 0.02, 0.05, 0.005):
+        try:
+            M = M0.simplify(tol)
+            pcs = [p for p in M.decompose() if p.volume() > 1e-3]
+            if not pcs:
+                continue
+            U = pcs[0]
+            for p in pcs[1:]:
+                U = U + p
+            t = se._to_trimesh(U)
+            if not t.is_volume:
+                continue
+            t.apply_scale(1e-3)
+            back = trimesh.load(io.BytesIO(t.export(file_type="stl_ascii").encode()), file_type="stl")
+            if back.is_volume:
+                return t
+        except Exception:  # noqa: BLE001
+            continue
+    return m
 
 
 def _half_of(mesh):
@@ -116,7 +166,8 @@ def _full_mass_com(half_meshes, density_g_cm3: float):
 
 def fixed_hardware_kwargs(W_mm, x_front_mm, d_halo_mm, parts_mass: dict,
                           wheel_design, support_kg=(1.396e-3, 1.545e-3),
-                          rear_face_mm: float | None = None) -> dict:
+                          rear_face_mm: float | None = None,
+                          support_com_mm: tuple | None = None) -> dict:
     """Kwargs for Part 2's FixedHardwareSpec from the REAL parts.
 
     The spec has a single "rear_wing" slot; it carries every aero part here
@@ -134,9 +185,21 @@ def fixed_hardware_kwargs(W_mm, x_front_mm, d_halo_mm, parts_mass: dict,
     hz = [z for _y, z in halo.cross_section_yz_m]
     f, r = wh.design(wheel_design)
     sup_f, sup_r = support_kg                       # each; default = v2 CAD (fixed_hardware)
-    mf = 2 * (f.mass * 1e-3 + sup_f)
-    mr = 2 * (r.mass * 1e-3 + sup_r)
+    wf_kg, wr_kg = 2 * f.mass * 1e-3, 2 * r.mass * 1e-3
+    sf_kg, sr_kg = 2 * sup_f, 2 * sup_r
+    mf = wf_kg + sf_kg
+    mr = wr_kg + sr_kg
     xf, xr = x_front_mm / 1e3, (x_front_mm + W_mm) / 1e3
+    # Combine wheel COM (at axle height R_WHEEL_M) with actual support_engine COM when available
+    # (underside saddles sit 4-8 mm below axle height; ~9 ms race-time impact under R12).
+    if support_com_mm is not None and len(support_com_mm) == 2:
+        sc_f, sc_r = support_com_mm
+        zf = (wf_kg * R_WHEEL_M + sf_kg * (sc_f[2] / 1e3)) / mf if mf > 0 else R_WHEEL_M
+        zr = (wr_kg * R_WHEEL_M + sr_kg * (sc_r[2] / 1e3)) / mr if mr > 0 else R_WHEEL_M
+        xff = (wf_kg * xf + sf_kg * (sc_f[0] / 1e3)) / mf if mf > 0 else xf
+        xrr = (wr_kg * xr + sr_kg * (sc_r[0] / 1e3)) / mr if mr > 0 else xr
+    else:
+        xff, xrr, zf, zr = xf, xr, R_WHEEL_M, R_WHEEL_M
     aero = [v for k, v in parts_mass.items() if k in ("fwing", "rwing", "tethers", "nose")]
     m_aero = sum(m for m, _c in aero)
     c_aero = tuple(sum(m * c[i] for m, c in aero) / m_aero for i in range(3)) if m_aero else (rear_face, 0, 0.05)
@@ -146,9 +209,9 @@ def fixed_hardware_kwargs(W_mm, x_front_mm, d_halo_mm, parts_mass: dict,
         "rear_wing_mass_kg": m_aero,
         "rear_wing_com": c_aero,
         "wheels_axles_mass_kg": mf + mr,
-        "wheels_axles_com": ((mf * xf + mr * xr) / (mf + mr), 0.0, R_WHEEL_M),
-        "wheels_front_mass_kg": mf, "wheels_front_com": (xf, 0.0, R_WHEEL_M),
-        "wheels_rear_mass_kg": mr, "wheels_rear_com": (xr, 0.0, R_WHEEL_M),
+        "wheels_axles_com": ((mf * xff + mr * xrr) / (mf + mr), 0.0, (mf * zf + mr * zr) / (mf + mr)),
+        "wheels_front_mass_kg": mf, "wheels_front_com": (xff, 0.0, zf),
+        "wheels_rear_mass_kg": mr, "wheels_rear_com": (xrr, 0.0, zr),
         "halo_mass_kg": fh.HALO_MASS_KG,
         "halo_com": (0.5 * (halo.x_front_m + halo.x_rear_m), 0.0, 0.5 * (min(hz) + max(hz))),
     }
@@ -234,6 +297,7 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
 
     # -- supports: v2 CAD, or the parametric beam -------------------------
     support_kg = (1.396e-3, 1.545e-3)
+    support_com_mm = None
     if not supports:
         sup, support_kg = [], (0.0, 0.0)
     elif isinstance(support, se.SupportDesign):
@@ -252,6 +316,7 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
                        keep_out_mm=chamber)
         sup = [res["support"]]
         support_kg = tuple(res["net_kg_each"])               # per side: the part and its hubcap, less the foam it replaces
+        support_com_mm = tuple(res["com_mm"]) if res.get("com_mm") else None
         gates.update(res["gates"])
         info["support_engine"] = dict(res["info"], design=se.params_dict(support))
         info["support_mode"] = {"front": "engine", "rear": "engine"}
@@ -351,11 +416,16 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
             pyl, fg, finf = sf.build_front(res, (nm_drawn or nm)["nose"], body, x_front_mm, front_field)
             info["front_support_field"] = finf
             if finf.get("mode") == "field":
-                res = dict(res, pylons=pyl, gates={k: v for k, v in res["gates"].items() if "pylon" not in k and "strut" not in k})
-                gates.update({f"P4.{k}": v for k, v in fg.items()})
-        gates.update({f"P4.{k}" if not k.startswith("P4.") else k: v for k, v in res["gates"].items()})
+                eg = {k: v for k, v in res["gates"].items()
+                      if "pylon" not in k and "strut" not in k
+                      and not k.startswith(("fw_supported", "T8.5.1_fw_support"))}
+                eg["fw_supported"] = 1.0 if fg.get("field_front_support_joined", -1.0) >= 0 else -1.0
+                res = dict(res, pylons=pyl, gates={**eg, **fg})
+        gates.update({k[3:] if k.startswith("P4.") else k: v for k, v in res["gates"].items()})
         info["front_wing_engine"] = {k: v for k, v in res["info"].items()}
         if res["pylons"] is not None:
+            # Save bare nose (before unioning front-wing pylons) so genome.fitback never bakes pylons into the body.
+            _export_half(nm["nose"], out / "nose_bare.stl")
             nose_with = _union_closed([nm["nose"], res["pylons"]])
             _export_half(nose_with, out / "nose.stl")
             parts_mass["nose"] = _full_mass_com([nose_with], cc.DENSITY_G_CM3[PART_MATERIAL])
@@ -375,7 +445,7 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
                                   printed_com_mm=[v * 1e3 for v in parts_mass["nose"][1]])
 
     # -- rear wing ---------------------------------------------------------
-    forward = [body, halo] + sup
+    forward = [body, halo, wheel_meshes["wheelF"], wheel_meshes["wheelR"]] + sup
     import rear_wing_engine as rwe
     if isinstance(rear, rwe.RearWingDesign):
         # the searches' rear wing (rear_wing_engine.py): its struts cast to this body, wherever it is
@@ -397,7 +467,7 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
                 eg = {k: v for k, v in res["gates"].items() if not k.startswith(("rw_support", "rw_supported"))}
                 eg["rw_supported"] = 1.0 if fg.get("field_support_joined", -1.0) >= 0 else -1.0
                 res = dict(res, struts=struts, gates={**eg, **fg})
-        gates.update({f"P4.{k}": v for k, v in res["gates"].items()})
+        gates.update({k[3:] if k.startswith("P4.") else k: v for k, v in res["gates"].items()})
         info["rear_wing_engine"] = res["info"]
         rparts = [res["wing"]] + res["struts"]
         info["rear_wing_slot_mm3"] = float(sum(abs(p.volume) for p in res["plugs"]) * 1e9)
@@ -438,7 +508,7 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
         gates["T3.7_tether_clearance"] = cc.TETHER_GUIDE_BOTTOM_Z - cc.TRACK_CLEARANCE_MIN
 
     fhk = fixed_hardware_kwargs(W_mm, x_front_mm, d_halo_mm, parts_mass, wheel_design,
-                                support_kg, rear_face_mm=rear_face_mm)
+                                support_kg, rear_face_mm=rear_face_mm, support_com_mm=support_com_mm)
     info["support_mass_g_each"] = [m * 1e3 for m in support_kg]
     result = {
         "W_mm": W_mm, "x_front_mm": x_front_mm, "d_halo_mm": d_halo_mm,
@@ -448,7 +518,7 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
         "parts_mass_g": {k: v[0] * 1e3 for k, v in parts_mass.items()},
         "fixed_hardware_kwargs": fhk,
         "gates": gates,
-        "failed_gates": sorted(k for k, v in gates.items() if v < -1e-9),
+        "failed_gates": sorted(k for k, v in gates.items() if (not np.isfinite(v)) or v < -1e-9),
         "front_wing": wg.params_dict(front), "rear_wing": wg.params_dict(rear),
         "nose": None if nose is None else wg.params_dict(nose),
         "support": None if support is None else (se.params_dict(support) if isinstance(support, se.SupportDesign)

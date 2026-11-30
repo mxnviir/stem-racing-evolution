@@ -43,9 +43,16 @@ CARGO_HEIGHT_MM: float = 10.0        # T4.2, constant along the whole length
 # The block is also centred laterally (y symmetric about the centreline, which
 # build_virtual_cargo_solid_mask already does). The ONLY design freedoms are
 # fore-aft position and the fore-aft flip.
+# Pinned-below-halo reference height: top face on the halo pocket floor (24.0 mm, T4.4.4),
+# spanning 14..24 mm above the track. T4.2 imposes no z-height restriction beyond remaining
+# wholly inside the body and NOT coinciding with the halo pocket; callers may now unpin cargo
+# z freely via `z_base_mm` (down to CARGO_Z_MIN_MM = 2.0 mm, or up to 42.0 mm when x-disjoint
+# from the halo pocket), or pass `pin_below_halo=True` to pin it directly beneath the halo.
 CARGO_TOP_Z_MM: float = HALO_MIN_Z_MM
-CARGO_Z_BASE_MM: float = CARGO_TOP_Z_MM - CARGO_HEIGHT_MM   # 14.0 mm
+CARGO_Z_BASE_MM: float = CARGO_TOP_Z_MM - CARGO_HEIGHT_MM   # 14.0 mm (pinned-below-halo default)
 CARGO_Z_BASE_M: float = mm_to_m(CARGO_Z_BASE_MM)
+CARGO_Z_MIN_MM: float = 2.0                                 # model block bottom (above T3.7 1.5 mm)
+CARGO_Z_MAX_MM: float = 42.0                                # 52.0 mm block top minus 10.0 mm height
 
 N_CANDIDATE_POSITIONS: int = 9       # scan this many evenly-spaced start positions
 
@@ -63,6 +70,10 @@ def find_cargo_placement(
     z_margin_m: float = 0.001,
     score_fn: Optional[Callable[[float, bool], float]] = None,
     is_valid: Optional[Callable[[float, bool], bool]] = None,
+    *,
+    z_base_mm: Optional[float] = None,
+    pin_below_halo: bool = False,
+    n_scan: Optional[int] = None,
 ) -> dict:
     """
     Pick a legal cargo placement for this (x_front, W, d_halo) combination.
@@ -135,27 +146,32 @@ def find_cargo_placement(
     #
     # Computed, not hardcoded, so re-pinning the cargo z or the pocket floor
     # automatically restores the x-screen if they ever overlap again.
-    cargo_z_lo, cargo_z_hi = CARGO_Z_BASE_M, CARGO_Z_BASE_M + mm_to_m(CARGO_HEIGHT_MM)
+    # Choose cargo z_base_m:
+    # - pin_below_halo=True (or default z_base_mm is None): directly beneath the halo pocket floor (14..24 mm).
+    # - pin_below_halo=False with z_base_mm given: unpinned free z clamped to legal block height;
+    #   3-D halo-pocket coincidence screening below automatically enforces T4.2 if z_base_mm > 14 mm.
+    del z_floor_m, z_margin_m
+    if pin_below_halo or z_base_mm is None:
+        z_base_m = CARGO_Z_BASE_M
+    else:
+        z_base_m = mm_to_m(float(np.clip(z_base_mm, CARGO_Z_MIN_MM, CARGO_Z_MAX_MM)))
+
+    cargo_z_lo, cargo_z_hi = z_base_m, z_base_m + mm_to_m(CARGO_HEIGHT_MM)
     z_overlaps = _boxes_overlap_1d(
         cargo_z_lo, cargo_z_hi, halo_box["z_min_m"], halo_box["z_max_m"]
     )
 
     # Candidates, centre-corridor first (preferred default), then spreading outward.
     centre = (corridor_min + corridor_max) / 2.0
-    if N_CANDIDATE_POSITIONS > 1:
-        offsets = np.linspace(0.0, (corridor_max - corridor_min) / 2.0, N_CANDIDATE_POSITIONS // 2 + 1)
+    n_pos = N_CANDIDATE_POSITIONS if n_scan is None else int(n_scan)
+    if n_pos > 1:
+        offsets = np.linspace(0.0, (corridor_max - corridor_min) / 2.0, n_pos // 2 + 1)
     else:
         offsets = np.array([0.0])
     candidates = [centre]
     for off in offsets[1:]:
         candidates.append(min(centre + off, corridor_max))
         candidates.append(max(centre - off, corridor_min))
-
-    # z is FIXED under the halo (CARGO_Z_BASE_M), not derived from the floor.
-    # z_floor_m / z_margin_m are kept in the signature so existing callers keep
-    # working, but they no longer set the cargo height -- see CARGO_TOP_Z_MM.
-    del z_floor_m, z_margin_m
-    z_base_m = CARGO_Z_BASE_M
 
     # Legal (x_start, i) candidates in preference order (centre-first).
     legal = [

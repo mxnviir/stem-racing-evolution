@@ -184,9 +184,9 @@ def seat_manifold_m(x_front_mm, grow_mm=0.0, floor_grow_mm=None):
         return mf.CrossSection([np.asarray(orient(q, 1.0).exterior.coords)[:-1] for q in polys])   # counter-clockwise
     plan = o["plan"].buffer(TOL_MM + grow_mm, quad_segs=32)
     prism = mf.Manifold.extrude(xsec(plan), up).translate([0.0, 0.0, RIM_Z_MM])
-    inset = o["rim"].buffer(-BALL_R_MM, quad_segs=64)
+    inset = o["rim"].buffer(-BALL_R_MM, quad_segs=32)
     path = mf.Manifold.extrude(xsec(inset), 1e-3).translate([0.0, 0.0, RIM_Z_MM - 5e-4])
-    ball = mf.Manifold.sphere((BALL_R_MM + TOL_MM + grow_mm) / np.cos(np.pi / 128), 128)   # facets outside the round
+    ball = mf.Manifold.sphere((BALL_R_MM + TOL_MM + grow_mm) / np.cos(np.pi / 64), 64)   # facets outside the round
     swept = path.minkowski_sum(ball)
     fg = grow_mm if floor_grow_mm is None else floor_grow_mm      # the floor (24.0) moves by its own amount
     cut = mf.Manifold.cube([1e3, 1e3, RIM_Z_MM - HALO_MIN_Z_MM + grow_mm + fg + 1e-3]).translate(
@@ -195,11 +195,10 @@ def seat_manifold_m(x_front_mm, grow_mm=0.0, floor_grow_mm=None):
     return seat.translate([x_front_mm, 0.0, 0.0]).scale([1e-3, 1e-3, 1e-3])
 
 
-def ring_manifold_m(x_front_mm, wall_mm=RING_WALL_MM):
-    """seat_ring as a closed solid (manifold3d, metres; the right half, y >= 0): the halo's outline at the rim grown
-    by wall_mm, from wall_mm under the floor to the rim. United with the body mesh exactly (exact_zones.cut_boxes),
-    then the seat is cut from it: the walls reach the rim exactly (on the 1 mm field they stopped half a cell short:
-    25 % of the wall's top 0.5 mm was air on the team car)."""
+def ring_manifold_m(x_front_mm, wall_mm=RING_WALL_MM, full_sym=False):
+    """seat_ring as a closed solid (manifold3d, metres; the right half y >= 0, or full symmetric
+    when full_sym=True for clean clipping in exact_zones.cut_boxes): the halo's outline at the rim
+    grown by wall_mm, from wall_mm under the floor to the rim."""
     import manifold3d as mf
     from shapely.geometry.polygon import orient
     P = outlines()["rim"].buffer(wall_mm, quad_segs=32)
@@ -207,8 +206,10 @@ def ring_manifold_m(x_front_mm, wall_mm=RING_WALL_MM):
     xs = mf.CrossSection([np.asarray(orient(q, 1.0).exterior.coords)[:-1] for q in polys])
     z0 = HALO_MIN_Z_MM - wall_mm
     ring = mf.Manifold.extrude(xs, RIM_Z_MM - z0 - 2e-4).translate([0.0, 0.0, z0 + 1e-4])
-    half = mf.Manifold.cube([1e3, 500.0, 1e3]).translate([-500.0, 2e-4, -500.0])   # y = 0 face just inside the body
-    return (ring ^ half).translate([x_front_mm, 0.0, 0.0]).scale([1e-3, 1e-3, 1e-3])
+    if not full_sym:
+        half = mf.Manifold.cube([1e3, 500.0, 1e3]).translate([-500.0, 2e-4, -500.0])   # y = 0 face just inside the body
+        ring = ring ^ half
+    return ring.translate([x_front_mm, 0.0, 0.0]).scale([1e-3, 1e-3, 1e-3])
 
 
 def view_manifolds_m(x_front_mm, grow_mm=0.0):
@@ -238,16 +239,14 @@ def loft_solid(X, aY, Z, x_rear_mm, x_can_mm, z_can_mm, r_can_mm):
     return np.maximum(d, np.maximum(x_rear_mm - x, x - x_end))
 
 
-def loft_manifold_m(x_rear_mm, x_can_mm, z_can_mm, r_can_mm, n_x=24, n_ring=160, h=0.05):
-    """loft_solid as a closed solid (manifold3d, metres, the right half y >= 0): its zero level traced on
+def loft_manifold_m(x_rear_mm, x_can_mm, z_can_mm, r_can_mm, n_x=24, n_ring=160, h=0.05, full_sym=False):
+    """loft_solid as a closed solid (manifold3d, metres, the right half y >= 0, or full symmetric
+    when full_sym=True for clean clipping in exact_zones.cut_boxes): its zero level traced on
     n_x sections from x_rear_mm (+ TOL_MM, the seat's own fit) to the chamber's front, each resampled to
-    n_ring points by angle round the section's centre, and lofted. The body is joined to it exactly
-    (exact_zones.cut_boxes): on the field's grid the loft started up to a cell behind the halo's face and
-    the mesh's rounding took the face's outer 1-2 mm off (95.7 % of the face backed, halo_test G00)."""
+    n_ring points by angle round the section's centre, and lofted."""
     import manifold3d as mf
     import trimesh
     from skimage import measure
-    import support_engine as se
     x_end = x_can_mm if LOFT_JOIN_MM is None else min(x_can_mm, x_rear_mm + LOFT_JOIN_MM)
     xs = np.linspace(x_rear_mm + TOL_MM + LOFT_GAP_MM, x_end + 0.5, n_x)
     ys = np.arange(-22.0, 22.0 + h, h)
@@ -287,5 +286,8 @@ def loft_manifold_m(x_rear_mm, x_can_mm, z_can_mm, r_can_mm, n_x=24, n_ring=160,
     m = trimesh.Trimesh(V, np.array(F), process=False)
     if m.volume < 0:
         m.invert()
-    M = se._to_manifold(m) ^ mf.Manifold.cube([1e3, 1e3, 1e3]).translate([-500.0, 0.0, -500.0])
+    M = mf.Manifold(mf.Mesh(vert_properties=np.asarray(m.vertices, np.float32),
+                            tri_verts=np.asarray(m.faces, np.uint32)))
+    if not full_sym:
+        M = M ^ mf.Manifold.cube([1e3, 1e3, 1e3]).translate([-500.0, 0.0, -500.0])
     return M.scale([1e-3, 1e-3, 1e-3])

@@ -76,7 +76,9 @@ def drawn_phi(ff, ref_a, X, Y, Z, skin_mm=0.0):
     field less the skin, inside T8.5.1's cap (|y| 14.5, z 24.5), T3.7 and T8.2."""
     import freeform as fr
     phi = fr.field(ff, X, Y, Z, ff.x_tip_mm, ff.x_rear_mm) - skin_mm
-    cap = np.where(X <= ref_a, np.maximum(np.abs(Y) - Y_CAP_MM, Z - Z_CAP_MM), -1e3)
+    # Extend T8.5.1 cap past ref_a + OVERLAP_MM + H_MM so marching cubes never interpolates
+    # across an uncapped X > ref_a slice into x < ref_a (fixes OS5/OS8/OS10/streamline1).
+    cap = np.where(X <= ref_a + OVERLAP_MM + H_MM, np.maximum(np.abs(Y) - Y_CAP_MM, Z - Z_CAP_MM), -1e3)
     box = np.maximum.reduce([cap, Z_TRACK_MM - Z, (ref_a - NOSE_OVERHANG_MM + 0.2) - X])
     return np.maximum(phi, box)
 
@@ -220,7 +222,7 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0, wheel_desig
     else:
         x_c = ref_a
     k = int(np.argmin(np.abs(xs - x_c)))
-    sec = secs_all[k] if secs_all[k] is not None else secs[k]
+    sec = secs[k] if secs[k] is not None else secs_all[k]
     if bond is None and sec is not None:
         bond = joint_stress(sec, x_c, load_at)
     bond = dict(bond or {}, abs_sigma_mpa=(bond or {}).get("sigma_mpa"))
@@ -404,10 +406,27 @@ def printed_nose(ff, p, tenon_half_m=None):
     M = sorted(M.decompose(), key=lambda q: -q.volume())[0].simplify(0.01)
     if tenon_half_m is not None:
         T = _man(tenon_half_m)
-        T = T + T.mirror([0.0, 1.0, 0.0])
+        # Overlap across y = 0 slightly so mirroring T never creates a coplanar y = 0 seam.
+        T = T.translate([0.0, -0.01, 0.0]) + T.mirror([0.0, 1.0, 0.0]).translate([0.0, 0.01, 0.0])
         M = (M + T).simplify(0.01)
     half = M ^ _cube(-500.0, 500.0, 0.0, 500.0, -500.0, 500.0)
-    return {"nose": _tm(half), "_full": _tm(M)}
+    return {"nose": _closed(half), "_full": _closed(M)}
+
+
+def _manifold_centroid_mm(q):
+    """Exact volume-weighted centroid (mm) from signed tetrahedra of a closed manifold3d solid,
+    avoiding trimesh.is_volume false negatives that previously zeroed out the nose COM (~50 ms error)."""
+    g = q.to_mesh()
+    V = np.asarray(g.vert_properties, dtype=np.float64)[:, :3]
+    F = np.asarray(g.tri_verts, dtype=np.int64)
+    if len(F) == 0:
+        return np.zeros(3)
+    v0, v1, v2 = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
+    dV = np.einsum("ij,ij->i", v0, np.cross(v1, v2)) / 6.0
+    tot = float(dV.sum())
+    if abs(tot) < 1e-12:
+        return V.mean(axis=0)
+    return ((dV[:, None] * (v0 + v1 + v2) * 0.25).sum(axis=0)) / tot
 
 
 def printed_mass_com(half_m, p, rho_g_cm3, shell_wall_mm=None):
@@ -429,10 +448,7 @@ def printed_mass_com(half_m, p, rho_g_cm3, shell_wall_mm=None):
     vol = sum(vols)
     if vol <= 0:
         return 0.0, (p["x_cut_mm"] / 1e3, 0.0, 0.0)
-    cs = []
-    for q in parts:
-        b = _tm(q, 1.0)
-        cs.append(b.center_mass if b.is_volume and len(b.faces) else np.zeros(3))
+    cs = [_manifold_centroid_mm(q) if v > 0 else np.zeros(3) for q, v in zip(parts, vols)]
     c = sum(v * np.asarray(cc_) for v, cc_ in zip(vols, cs)) / vol
     return 2 * vol / 1e3 * rho_g_cm3 * 1e-3, (float(c[0]) / 1e3, 0.0, float(c[2]) / 1e3)
 
