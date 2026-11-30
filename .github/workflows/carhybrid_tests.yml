@@ -1,0 +1,40 @@
+name: carhybrid_tests
+run-name: "Search and loop tests (carhybrid/tests): unit and synthetic"
+
+# The evolution / BO / adjoint-loop side's own tests, unit and synthetic (test_bo_placement: the six BO placements on
+# the synthetic interaction problem, 20 seeds each; test_interaction). The builder's suites run in tests.yml.
+on:
+  push:
+    branches: [claude/focused-turing-sk9uhe]
+    paths: ["carhybrid/*.py", "carhybrid/tests/**", "car/race/**", ".github/workflows/carhybrid_tests.yml"]
+  workflow_dispatch:
+
+concurrency: { group: carhybrid-tests-${{ github.ref }}, cancel-in-progress: true }
+permissions: { contents: read }
+
+jobs:
+  tests:
+    name: "${{ matrix.part }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [unit, bo_placement, interaction]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: requirements
+        run: |
+          (for i in 1 2 3 4 5 6; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
+          sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 || true
+          pip install -q -r requirements.txt pytest-timeout
+      - name: pytest
+        run: |
+          case "${{ matrix.part }}" in
+            unit) python -m pytest -q -p no:cacheprovider carhybrid/tests car/race/tests \
+                    --ignore=carhybrid/tests/test_bo_placement.py --ignore=carhybrid/tests/test_interaction.py ;;
+            bo_placement) python -m pytest -q -s -p no:cacheprovider carhybrid/tests/test_bo_placement.py ;;
+            interaction) python -m pytest -q -s -p no:cacheprovider carhybrid/tests/test_interaction.py ;;
+          esac
