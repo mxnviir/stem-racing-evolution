@@ -526,12 +526,23 @@ def measure(d, wing, sup, body, others, fwd, ref_b, wheel_rear, x_front_mm, W_mm
     g["T9.5.3_rw_thick_max"] = cc.WING_THICK_MAX - max(thick)
     g["T9.5.4_rw_height_deviation"] = 15.0 - (max(tops) - min(tops))
     pts, _ = trimesh.sample.sample_surface_even(wing, 2500, seed=3)
+    from scipy.spatial import cKDTree as _KD
+    # a tip strut's joint is the wing's tip face (it runs 0.3 mm into the tip): the referee exempts the wing within
+    # 5.5 mm (3-D) of where the strut touches it (legality._visibility_checks). Taken 0.1 mm short of that: a
+    # 5 mm band in y (before) also measured wing points 5.0-5.5 mm from the joint, which the referee exempts, and
+    # failed the team car by 0.06 mm against its own strut (geo_fix2) while the referee passed it
+    tip_face = pts[pts[:, 1] >= b[1, 1] - 0.3]
+    tip_kd = _KD(tip_face) if len(tip_face) else None
+
     def off_joints(P, extra=0.0):
         """Points of the wing away from every support's joint (the fillet the rule allows)."""
         k = np.ones(len(P), bool)
         for p in placed:
-            if p.get("root", 1.0) >= 1.0 - 1e-6:          # a tip strut: 5 mm in from the tip
-                k &= P[:, 1] < b[1, 1] - cc.CLEAR_AIR - extra
+            if p.get("root", 1.0) >= 1.0 - 1e-6:          # a tip strut: off the tip face's 5.5 mm (3-D)
+                if tip_kd is not None:
+                    k &= tip_kd.query(P)[0] > cc.CLEAR_AIR + 0.4   # never wider than the referee's 5.5
+                else:
+                    k &= P[:, 1] < b[1, 1] - cc.CLEAR_AIR - extra
             else:                                        # a pylon under the wing: 5 mm either side of its footprint
                 w = 0.5 * max(float(p.get("thick_mm", cc.BUILD_WALL_MM)), cc.BUILD_WALL_MM)
                 k &= np.abs(P[:, 1] - float(p["y_mm"])) > w + cc.CLEAR_AIR + extra
