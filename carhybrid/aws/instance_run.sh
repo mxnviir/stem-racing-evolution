@@ -97,7 +97,67 @@ finish() {
 store_cp "$PREFIX/status.json" "$W/status.json" > /dev/null 2>&1 || true   # a resumed run keeps its record
 status setup
 ( while :; do sleep 60; push_status; done ) & PUSHER=$!
-trap 'kill $PUSHER 2>/dev/null' EXIT
+# ---------------------------------------------------------------- spot interruption (AWS deploy 2026-11-30, owner:
+# "if it is given that you have 2 minutes remaining ... it actually saves all of the important stuff and then
+# terminates the instance"). EC2 posts spot/instance-action ~2 min before it reclaims a spot instance. Every 5 s this
+# asks the metadata service; on the notice it saves the running case's partial outputs, its job log, the score /
+# DAFoam logs, the memory record and the phase times to $PREFIX/interrupted/<time>/<case>/, marks the run
+# INTERRUPTED (never DONE), and shuts down (= terminates). Finished cases are in out/ already. The partial files go to
+# interrupted/, NOT out/: RESUME skips a case whose out/<case>/fine_adjoint.json exists, and a case killed during
+# fd_check already has one locally. RESUME=<run id> then re-runs only the interrupted case. A rebalance
+# recommendation (an earlier, softer signal) only pushes the status and logs. SPOT_WATCH=0 turns it off; IMDS (tests)
+# the metadata endpoint.
+IMDS=${IMDS:-http://169.254.169.254}
+imds_get() {   # path -> body on stdout, exit 0 only on HTTP 200
+  local tok code
+  tok=$(curl -s -m 3 -X PUT "$IMDS/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 300" 2>/dev/null)
+  code=$(curl -s -m 3 -o "$W/.imds_body" -w '%{http_code}' -H "X-aws-ec2-metadata-token: $tok" "$IMDS/latest/meta-data/$1" 2>/dev/null)
+  [ "$code" = 200 ] && cat "$W/.imds_body"
+}
+save_interrupted() {   # $1 = the notice; everything here must fit well inside the 2 minutes
+  local name ts dst wk o f
+  name=$(cat "$W/current_name" 2>/dev/null || echo none); ts=$(date -u +%Y%m%dT%H%M%SZ)
+  dst=$PREFIX/interrupted/$ts/$name; wk=$W/tmp/fine_adjoint; o=$R/out/$name
+  say "SPOT INTERRUPTION notice: $1; saving case $name to $dst, then terminating"
+  status "interrupted: spot $ts" "$name"
+  python3 - "$W/status.json" "$name" "$ts" <<'PY'
+import json, sys
+p, n, ts = sys.argv[1:4]
+s = json.load(open(p)); s.setdefault("cases", {}).setdefault(n, {}).update({"interrupted": "spot " + ts})
+s.setdefault("interruptions", []).append({"case": n, "time": ts})
+json.dump(s, open(p, "w"), indent=1)
+PY
+  push_status                                             # small and first: status, instance log, the job log
+  echo "$1" | store_cp - "$PREFIX/INTERRUPTED" 2>/dev/null
+  mkdir -p "$W/interrupted"; f=$W/interrupted
+  [ -f "$W/current_job.log" ] && cp "$W/current_job.log" "$f/job.log"
+  for x in phases.txt mem.tsv make_case.log; do [ -f "$wk/$x" ] && cp "$wk/$x" "$f/${x%.*}.log"; done
+  [ -f "$wk/dafoam.out" ] && tail -c 50000000 "$wk/dafoam.out" > "$f/dafoam_partial.log"
+  echo "$1" > "$f/spot_notice.json"
+  store_sync_results "$f" "$dst" 2>/dev/null
+  [ -d "$o" ] && store_sync_results "$o" "$dst/out" 2>/dev/null   # the case's own partial results (json, logs, npz)
+  [ -d "$o/fd" ] && store_sync_results "$o/fd" "$dst/out/fd" 2>/dev/null
+  say "saved; terminating"; push_status
+}
+spot_watch() {
+  local n rebal=0
+  while :; do
+    if n=$(imds_get spot/instance-action) && [ -n "$n" ]; then
+      ( save_interrupted "$n" ) & local sp=$! i
+      for i in $(seq 100); do kill -0 $sp 2>/dev/null || break; sleep 1; done   # at most 100 s of the 120
+      kill $sp 2>/dev/null
+      [ "${NO_POWEROFF:-0}" = 1 ] || { sync; shutdown -h now; }
+      return
+    fi
+    if [ $rebal = 0 ] && imds_get events/recommendations/rebalance > /dev/null; then
+      rebal=1; say "spot rebalance recommendation (interruption risk raised): status and logs pushed"; push_status
+    fi
+    sleep "${SPOT_POLL_S:-5}"
+  done
+}
+WATCHER=
+if [ "$CLOUD" = aws ] && [ "${SPOT_WATCH:-1}" = 1 ]; then spot_watch & WATCHER=$!; fi   # its lines go to the instance log
+trap 'kill $PUSHER $WATCHER 2>/dev/null' EXIT
 say "run $RUN_ID on $(nproc) cores, $(awk '/MemTotal/{printf "%.0f", $2/1048576}' /proc/meminfo) GB RAM;" \
     "$(df -h / | awk 'NR==2{print $4}') disk free; hard stop after ${MAX_HOURS:-?} h"
 

@@ -165,7 +165,7 @@ if [ "${WORKER:-1}" = 1 ]; then
       aws s3 cp --only-show-errors "$WORKD/code.tgz" "$PREFIX/code.tgz"
       aws s3 cp --only-show-errors "$WORKD/manifest.json" "$PREFIX/manifest.json"
     else
-      aws s3 rm --only-show-errors "$PREFIX/DONE" 2>/dev/null || true
+      aws s3 rm --only-show-errors "$PREFIX/DONE" 2>/dev/null || true; aws s3 rm --only-show-errors "$PREFIX/INTERRUPTED" 2>/dev/null || true
     fi
     echo "{\"run_id\": \"$RUN_ID\", \"instance_id\": \"$ALIVE\", \"worker\": true, \"region\": \"$REGION\", \"queued\": \"$(date -u +%FT%TZ)\"}" \
       | aws s3 cp --only-show-errors - "$PREFIX/instance.json"
@@ -179,7 +179,7 @@ if [ -z "${RESUME:-}" ]; then
   aws s3 cp --only-show-errors "$WORKD/code.tgz" "$PREFIX/code.tgz"
   aws s3 cp --only-show-errors "$WORKD/manifest.json" "$PREFIX/manifest.json"
 else
-  aws s3 rm --only-show-errors "$PREFIX/DONE" 2>/dev/null || true
+  aws s3 rm --only-show-errors "$PREFIX/DONE" 2>/dev/null || true; aws s3 rm --only-show-errors "$PREFIX/INTERRUPTED" 2>/dev/null || true
 fi
 AMI=$(aws ssm get-parameter --name "$AMI_PARAM" --query Parameter.Value --output text)
 IID=""
