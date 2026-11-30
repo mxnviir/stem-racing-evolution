@@ -115,3 +115,24 @@ def test_the_plate_is_flush_with_the_underside(built):
     sec = t.section(plane_origin=[50.0, y_mid, 0], plane_normal=[0, 1, 0])
     z = sec.vertices[:, 2]
     assert abs(z.min() - 4.0) < 0.1, z.min()                 # the plate's underside is the floor's level
+
+
+def test_columns_where_no_ray_hits_are_empty():
+    """A mesh no column ray reaches (the chamber keep-out seen from the front axle) gives no body, not a crash
+    (d803a53: an empty hit array is 1-D; every front support of 18 seeds failed on it)."""
+    import manifold3d as mf
+    far = se._to_trimesh(mf.Manifold.cube([10.0, 5.0, 5.0]).translate([180.0, 0.0, 20.0]))
+    xs, ys = np.arange(40.0, 60.0, 1.0), np.arange(0.0, 10.0, 1.0)
+    zb, zt = se._columns(far, xs, ys)
+    assert zb.shape == (len(xs), len(ys)) and np.isnan(zb).all() and np.isnan(zt).all()
+
+
+def test_a_chamber_keep_out_far_from_an_axle_builds_both_axles():
+    """The chamber and its 3 mm wall (keep_out_mm) lie aft, far from the front axle: both supports build and
+    neither takes foam from it."""
+    import manifold3d as mf
+    keep = mf.Manifold.cube([20.0, 6.0, 10.0]).translate([180.0, 0.0, 18.0])
+    r = se.build(se.SupportDesign(), _body_m(), AXLES, keep_out_mm=keep)
+    for tag in ("front", "rear"):
+        assert r["gates"].get(f"fit_{tag}_clear_of_chamber_wall", 0.0) >= 0.0, r["gates"]
+    assert not [k for k, v in r["gates"].items() if v < -1e-9], {k: v for k, v in r["gates"].items() if v < 0}
