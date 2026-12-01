@@ -228,6 +228,36 @@ def cut(name: str, part, body_half, open_side: str = "bottom", keep_out=None,
                  fill=fill, plug_full=plug_full, cut_full=cut_full, part=part)
 
 
+def engine_support_joint(part, body_half, keep_out=None) -> Joint | None:
+    """The wheel supports support_engine.py designs (assembly.info.support_engine): each one's saddle, the part inside
+    the body, IS the slot -- shaped for the ball mill from below, 3 mm of foam left over it, flush with the underside
+    (support_engine.slot_ceiling / gates). So the pocket is the saddle itself, milled with GLUE_GAP_MM round it, and the
+    printed part keeps its designed shape. cut() made a flat-topped prism of the saddle's footprint up to its highest
+    point instead (the audit's 'full-height prism'): it cut foam the engine had kept (its 3 mm wall over the slot),
+    and filled it with plastic the mass never counted."""
+    import trimesh
+    pieces = part.split(only_watertight=False)
+    if len(pieces) > 1:
+        part = _bool("union", _closed(pieces))
+    if keep_out is not None:
+        part = _bool("difference", [part, keep_out])
+    saddle = _bool("intersection", [part, body_half])
+    if saddle is None or saddle.is_empty or abs(saddle.volume) < 1e-12:
+        return None
+    # the glue gap: the saddle's surface moved out along its normals (0.15 mm, small against the 3.175 mm ball's
+    # rounding of every corner the saddle has)
+    grown = saddle.copy()
+    grown.vertices = grown.vertices + grown.vertex_normals * (GLUE_GAP_MM * 1e-3)
+    if grown.volume < 0:
+        grown.invert()
+    cut_full = _full(grown)
+    if keep_out is not None:
+        cut_full = _bool("difference", [cut_full, keep_out])
+    return Joint("supports", "bottom", saddle, saddle, part,
+                 pocket_cm3=abs(saddle.volume) * 1e6, embedded_cm3=abs(saddle.volume) * 1e6,
+                 fill=False, plug_full=_full(saddle), cut_full=cut_full, part=part)
+
+
 def pod_joint(part, body_half, channels: dict, keep_out=None) -> Joint | None:
     """The supports as pods (beam_support.py): at each axle the channel is
     milled from below across the whole width, and the printed support is the
@@ -412,10 +442,13 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
     for name, mesh in parts.items():
         fill = not (name == "supports" and cad_supports)
         pods = assembly.get("info", {}).get("pod") if name == "supports" else None
-        j = pod_joint(mesh, milled, pods, ko) if pods else cut(
-            name, mesh, milled, OPEN_SIDE.get(name, "bottom"), ko,
-            embed_mm=None if name == "supports" else 4.0, fill=fill,
-            embed_probe=mesh.metadata.get("tenon") if name == "nose" else None)
+        if name == "supports" and assembly.get("info", {}).get("support_engine"):
+            j = engine_support_joint(mesh, milled, ko)        # its saddle is already the milled slot
+        else:
+            j = pod_joint(mesh, milled, pods, ko) if pods else cut(
+                name, mesh, milled, OPEN_SIDE.get(name, "bottom"), ko,
+                embed_mm=None if name == "supports" else 4.0, fill=fill,
+                embed_probe=mesh.metadata.get("tenon") if name == "nose" else None)
         dm = 0.0
         if j is None:
             report["parts"][name] = {"joint": "surface bond (no pocket possible)"}
