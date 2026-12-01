@@ -53,8 +53,8 @@ def forces(path):
     return np.array(rows)
 
 
-def score(Fx_mN):
-    b = np.asarray(Fx_mN)[-800:].reshape(4, 200).mean(1)
+def score(Fx_mN, n=800):
+    b = np.asarray(Fx_mN)[-n:].reshape(4, n // 4).mean(1)
     return float(b.mean()), float(b.std(ddof=1) / 2), [float(x) for x in b]
 
 
@@ -252,9 +252,19 @@ def main(adj, case, out):
     if len(F) < (STEADY_MIN_ITERS if found else iters):
         rec["error"] = f"only {len(F)} of {iters} iterations"
         (out / "result.json").write_text(json.dumps(rec, indent=1)); return 1
-    m, se, blocks = score(F[:, 1] * 1e3)                       # total Fx (half car, N -> mN), as campaign_case
+    # mean-flow mode (owner 2026-12-01, DECISIONS Z16; CARHYBRID_MEANFLOW_START, patch_daf MF1-MF3): the score is the
+    # mean over the averaging window (from MEANFLOW_START to the end, the window the flow fields are averaged over)
+    # instead of the last 800 iterations; its two halves' means are kept for the mean-flow steadiness check (F2m)
+    mf0 = int(os.environ.get("CARHYBRID_MEANFLOW_START") or 0)
+    win = ((len(F) - mf0) // 4) * 4 if mf0 and len(F) - mf0 >= 800 else 800
+    if win != 800:
+        h = len(F) - win // 2
+        rec["meanflow"] = {"start": mf0, "end": int(len(F)), "window": win,
+                           "halves_drag_mN": [float(F[-win:h, 1].mean() * 1e3), float(F[h:, 1].mean() * 1e3)]}
+        rec["protocol"] += f"; mean-flow mode: score = mean of iterations {len(F) - win}-{len(F)} (the averaging window)"
+    m, se, blocks = score(F[:, 1] * 1e3, win)                  # total Fx (half car, N -> mN), as campaign_case
     rec.update(drag_mN=m, drag_block_se_mN=se, drag_blocks_mN=blocks,
-               lift_mN=float(F[-800:, 3].mean() * 1e3) if F.shape[1] > 3 else None, converged=True)
+               lift_mN=float(F[-win:, 3].mean() * 1e3) if F.shape[1] > 3 else None, converged=True)
     rec["steady_drag"] = steadiness(F[:, 1] * 1e3)
     if F.shape[1] > 3:
         rec["steady_lift"] = steadiness(F[:, 3] * 1e3)
@@ -266,7 +276,7 @@ def main(adj, case, out):
         fc = sorted((st / "postProcessing" / name).glob("*/force.dat"))
         if fc:
             Fc = forces(fc[-1])
-            rec["body_drag_mN"] = float(Fc[-800:, 1].mean() * 1e3)
+            rec["body_drag_mN"] = float(Fc[-win:, 1].mean() * 1e3)
             rec["wheels_drag_mN"] = m - rec["body_drag_mN"]
     if c.get("keep_state"):
         try:

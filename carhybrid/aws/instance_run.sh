@@ -231,7 +231,10 @@ for i, c in enumerate(m["cases"]):
            # "no adjoint on a flow that failed F2"
            "SCORE_ITERS": g("score_iters"), "F2_REQUIRED": "1" if c.get("f2_required") else "",
            # owner 2026-12-01 (DECISIONS Z15): stop the score once the last 500 iterations' drag passes F2's test
-           "SCORE_STOP_STEADY": "1" if c.get("stop_when_steady") else ""}
+           "SCORE_STOP_STEADY": "1" if c.get("stop_when_steady") else "",
+           # owner 2026-12-01 (DECISIONS Z16): the mean-flow adjoint: the score averages its fields from this iteration
+           # (patch_daf MF1-MF3), DAFoam starts from the means, gate F2m (fine_adjoint.sh)
+           "CARHYBRID_MEANFLOW_START": g("meanflow_start")}
     (d / f"{i:02d}_{c['name']}.env").write_text("".join(f"export {k}={shlex.quote(v)}\n" for k, v in env.items()))
 PY
 STOP_ON_FAIL=$(python3 -c "import json; print(1 if json.load(open('$M')).get('stop_on_fail', True) else 0)")

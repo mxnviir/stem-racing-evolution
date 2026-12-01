@@ -178,7 +178,7 @@ Pre-registered (AWS_TESTS §5, DECISIONS Z4, Z8). One case at a time, one 64-vCP
 
 | # | decision | when | recommendation |
 |---|---|---|---|
-| D1 | if F2 still fails at 3,000: the approach for an unsteady flow. Options: average over a longer window; a time-accurate (unsteady) solve and adjoint; review F2's threshold, before seeing adjoint results; or no adjoint and evolution without gradients | at ~13:10 if F2 fails | decide before any further AWS spend |
+| D1 | ~~the approach for an unsteady flow~~ **decided (Z16): F2 failed at 3,000 (1.36 mN, oscillating). From now on the mean-flow adjoint: 3,000 iterations (or fewer if steady), means over 1,500–3,000, F2m reported, not a gate.** Options were: Options: average over a longer window; a time-accurate (unsteady) solve and adjoint; review F2's threshold, before seeing adjoint results; or no adjoint and evolution without gradients | at ~13:10 if F2 fails | decide before any further AWS spend |
 | D2 | ~~3,000 iterations as the standard score for every remaining case~~ | **decided (Z15):** every remaining case and its fd_check scores use up to 3,000 iterations, stopping earlier once the last 500 iterations' drag passes F2's test (from iteration 1,000) | the running `fz_f0_2m_i3k` keeps its plain 3,000 |
 | D3 | re-measure noise (fz_noise) at the new iteration count | before trusting fd_check on organic cars | yes, on GitHub (free) |
 | D4 | parallel meshing (21 min → ~3–5 min per score). It changes the mesh compared with earlier scores and is untested here | any time | test it on its own, not inside a gate run |
