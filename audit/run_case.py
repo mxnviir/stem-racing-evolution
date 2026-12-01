@@ -164,8 +164,9 @@ def main(adj, case, out):
             raise SystemExit(f"unknown design {design}")
         else:
             folder = sp / "gate" / "original_rm"
+    iters = int(c.get("iters", 1000))   # the protocol is 1000; longer only for the convergence test fz_long (score = last 800)
     env = dict(os.environ, GATE_DOMAIN_DX_MM=f"{frame_shift_mm(k, bg):.4f}", PRODCHECK_WALL_RESOLVED="1", PRODCHECK_RES="resolved",
-               PRODCHECK_RESULTS=str(out), PRODCHECK_KEEP=str(out / "state"), PRODCHECK_ITERS="1000",
+               PRODCHECK_RESULTS=str(out), PRODCHECK_KEEP=str(out / "state"), PRODCHECK_ITERS=str(iters),
                PRODCHECK_TIMEOUT=str(c.get("timeout_s", 19000)), P2_BG_DIV=f"{bg:g}", PRODCHECK_TURB=turb)
     t = time.time()
     r = subprocess.run([py, "-W", "ignore", "-u", "prodcheck.py", str(folder), c["name"], str(int(c.get("np", 4))), "cold"], cwd=sp, env=env,
@@ -182,13 +183,18 @@ def main(adj, case, out):
         rec.update(prodcheck=j, cells=j.get("n_cells"), y_plus_min=j.get("y_plus_min"), y_plus_max=j.get("y_plus_max"),
                    solver_converged=j.get("converged"))
     fs = sorted((st / "postProcessing" / "forces").glob("*/force.dat"))
+    if fs and iters != 1000:                                   # long runs: the whole force history, kept even if the solve failed
+        H = forces(fs[-1])
+        (out / "force_history.json").write_text(json.dumps({"iterations": int(len(H)), "half_car": True,
+            "drag_mN": [round(float(x) * 1e3, 4) for x in H[:, 1]],
+            "lift_mN": [round(float(x) * 1e3, 4) for x in H[:, 3]] if H.shape[1] > 3 else None}))
     if r.returncode != 0 or not fs:
         rec["error"] = "solve: " + (r.stdout + r.stderr)[-400:]
         (out / "result.json").write_text(json.dumps(rec, indent=1)); return 1
     F = forces(fs[-1])
     rec["iterations_run"] = int(len(F))
-    if len(F) < 1000:
-        rec["error"] = f"only {len(F)} iterations"
+    if len(F) < iters:
+        rec["error"] = f"only {len(F)} of {iters} iterations"
         (out / "result.json").write_text(json.dumps(rec, indent=1)); return 1
     m, se, blocks = score(F[:, 1] * 1e3)                       # total Fx (half car, N -> mN), as campaign_case
     rec.update(drag_mN=m, drag_block_se_mN=se, drag_blocks_mN=blocks,

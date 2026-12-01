@@ -169,7 +169,7 @@ jobs:
           if grep -q '"screened": true' out/${{ matrix.case.name }}/result.json 2>/dev/null; then echo "screened: not scored"; exit 0; fi
           source /usr/lib/openfoam/openfoam2412/etc/bashrc || true
           export GATE_DOMAIN_JSON='${{ needs.init.outputs.domain }}'
-          python3 -c "import json; print(json.dumps({'name': '${{ matrix.case.name }}', 'design': 'folder:/tmp/car/cfd', 'k': ${{ matrix.case.k || 0 }}, 'bg_div': ${{ matrix.case.bg_div || needs.init.outputs.bgdiv }}}))" > /tmp/case.json
+          python3 -c "import json; print(json.dumps({'name': '${{ matrix.case.name }}', 'design': 'folder:/tmp/car/cfd', 'k': ${{ matrix.case.k || 0 }}, 'bg_div': ${{ matrix.case.bg_div || needs.init.outputs.bgdiv }}, 'iters': ${{ matrix.case.iters || 1000 }}}))" > /tmp/case.json
           python -W ignore audit/run_case.py adj /tmp/case.json out/${{ matrix.case.name }} | tail -1
           echo "=== result"; cat out/${{ matrix.case.name }}/result.json | head -c 1500
           echo "=== prodcheck tail"; tail -c 3000 out/${{ matrix.case.name }}/prodcheck.log || true
