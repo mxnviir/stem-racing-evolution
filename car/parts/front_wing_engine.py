@@ -218,7 +218,7 @@ def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m, judg
     if sx is not None:
         zc = 0.5 * float(sx.vertices[:, 2].min() + sx.vertices[:, 2].max())
         moves += [(zc - z0 + dz, 0.0) for dz in (0.0, -1.5, 1.5)]
-    best, tried = r, []
+    best, tried, best_dir = r, [], None
     # first, directed: away from the part where the gap is shortest (up / down if it is over / under the wing, forward
     # if it is behind), by the shortfall and the margin, up to 3 steps; then the fixed moves below
     cur, z_c, g_c = r, z0, gap0
@@ -241,17 +241,41 @@ def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m, judg
             q["info"]["placed_for_T8.7"] = {"from": [z0, gap0], "tried": tried, "short_before_mm": round(short(r), 3)}
             return q
         if min(q["gates"].values()) > min(best["gates"].values()):
-            best = q
+            best, best_dir = q, (z_c, g_c, d.chord_mm)
         cur = q
+    worst = lambda q: min(q["gates"].values())                                  # noqa: E731
+    best_p = best_dir if best_dir is not None else (z0, gap0, d.chord_mm)
     for dz, dg in moves:
         q = _build_once(dataclasses.replace(d, z_mm=z0 + dz, te_gap_mm=gap0 + dg), nose_half_m, x_front_mm, wheel,
                         body_half_m, judged_nose_m)
-        tried.append((dz, dg, round(min(q["gates"].values()), 3)))
-        if min(q["gates"].values()) >= 0:
-            best = q
+        tried.append((dz, dg, round(worst(q), 3)))
+        if worst(q) > worst(best):
+            best, best_p = q, (z0 + dz, gap0 + dg, d.chord_mm)
+        if worst(q) >= 0:
             break
-        if min(q["gates"].values()) > min(best["gates"].values()):
-            best = q
+    # then a pattern search from the best so far over height, trailing-edge gap and chord (a shorter chord sits under
+    # less of the nose; T8.6.2's 15 mm stays the floor): +-step on each, to the best gain, the step halved from 2 to
+    # 0.5 mm when nothing gains; 18 builds at most. Single-axis moves stalled at 0.4-1.6 mm short on 9 seeds while
+    # combined ones gained (geo_fix8: OS1 -0.84 at +2 mm height and +2 mm gap)
+    step, n_pat = 2.0, 0
+    while worst(best) < 0 and step >= 0.5 and n_pat < 18:
+        gained = False
+        for k, sgn in ((0, 1), (0, -1), (1, 1), (1, -1), (2, -1), (2, 1)):
+            p = list(best_p)
+            p[k] += sgn * step
+            if k == 2 and not (15.3 <= p[2] <= 25.0):
+                continue
+            q = _build_once(dataclasses.replace(d, z_mm=p[0], te_gap_mm=p[1], chord_mm=p[2]), nose_half_m, x_front_mm,
+                            wheel, body_half_m, judged_nose_m)
+            n_pat += 1
+            tried.append(("pattern", round(p[0] - z0, 2), round(p[1] - gap0, 2), round(p[2], 2), round(worst(q), 3)))
+            if worst(q) > worst(best) + 1e-3:
+                best, best_p, gained = q, tuple(p), True
+                break
+            if n_pat >= 18:
+                break
+        if not gained:
+            step *= 0.5
     best["info"]["placed_for_T8.7"] = {"from": [z0, gap0], "tried": tried, "short_before_mm": round(short(r), 3)}
     return best
 
@@ -438,7 +462,9 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
     # enters it: the fillet the 5 mm ball on its rod cannot reach) is exempt against THAT part only; the rest of
     # the wing keeps 5 mm from it. Before, every point within 5 mm sideways of the nose's widest y was exempt
     # against everything, which passed wings tucked 1.5-3.8 mm under their nose (OL2, OL4, OL5, OS2: geo_fix1).
-    pts, _ = trimesh.sample.sample_surface(wing, 4000, seed=5)
+    # denser than the referee's 3000 random points, so the engine's minimum is not the easier one (OS5 passed it at
+    # 4000 and read 4.91 mm at the referee, geo_fix8)
+    pts, _ = trimesh.sample.sample_surface(wing, 8000, seed=5)
     g["T8.7_fw_track"] = float(wing.bounds[0, 2]) - CLEAR_MM
     xa, y_in, R = wheel
     g["T8.7_fw_wheel"] = (xa - R) - float(b[1, 0]) - CLEAR_MM

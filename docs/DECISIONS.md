@@ -353,7 +353,7 @@ regulations' text and measured on GitHub (batches geo_fix1, geo_fix2; diagnostic
 
 Campaign dispatch is paused (`carhybrid/DISPATCH_PAUSED`, owner 2026-11-30) until the engine builds legal again.
 
-Legal (strict referee, O12): geo_fix3 OS0, OS8; geo_fix4 OS0, OL1 (OS8 then failed T6.1 at full length; the team car failed only the engine's own T9.6, P12).
+Legal (strict referee, O12): geo_fix3 OS0, OS8; geo_fix4 OS0, OL1 (OS8 then failed T6.1 at full length; the team car failed only the engine's own T9.6, P12); geo_fix5 team, OS0, OS6, OS8; **geo_fix8 team, OS0, OS6, OS8, OL1, OL5** (5 of 18 seeds, as before d803a53, now under the strict T8.7 and the whole-length T6.1). Still failing: T8.7 to the nose on 9 seeds (0.04-1.4 mm short), wheel supports on OS3 / OS10 / OS11, OS9's block, OS4's rear wing.
 
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
 

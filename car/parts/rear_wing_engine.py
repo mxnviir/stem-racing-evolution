@@ -525,7 +525,8 @@ def measure(d, wing, sup, body, others, fwd, ref_b, wheel_rear, x_front_mm, W_mm
     g["T9.5.3_rw_thick_min"] = min(thick) - cc.WING_THICK_MIN
     g["T9.5.3_rw_thick_max"] = cc.WING_THICK_MAX - max(thick)
     g["T9.5.4_rw_height_deviation"] = 15.0 - (max(tops) - min(tops))
-    pts, _ = trimesh.sample.sample_surface_even(wing, 2500, seed=3)
+    # denser than the referee's 3000 random points (OS2 passed at 2500 and read 4.84 mm at the referee, geo_fix8)
+    pts, _ = trimesh.sample.sample_surface_even(wing, 8000, seed=3)
     from scipy.spatial import cKDTree as _KD
     # T9.6 exactly as the referee measures it (legality._visibility_checks): the body and every other part against
     # the WHOLE wing; the wing's own supports against the wing outside 5.5 mm (3-D) of where they touch it (their
