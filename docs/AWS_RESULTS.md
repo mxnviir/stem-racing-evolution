@@ -118,6 +118,39 @@ F1's likely cause, unverified:
 - DAFoam's full log, the memory record and the runScript as run, in `_aws/<run>/manual_stop/`;
 - checkpoints 1 and 2 in S3, the seed for `fz_mf_fill` (Z21).
 
+## 2d. fz_mf_fill: the mean-flow adjoint at ILU fill 1 and 0 (2026-12-01, run fz_mf_fill_20261201T113828Z, r8a.16xlarge)
+
+- Both cases were seeded from fz_f0_2m_mf's mesh, mean flow and colouring (Z17): no score, no colouring recomputed.
+- GMRES restart 200, tolerance 1e-6, at most 6,000 iterations: unchanged from fz_f0_2m_mf.
+- fd_check was skipped because F3 failed (rule `fd_only_if_f3`).
+
+| fill | function | iterations | PETSc reason | residual: start → end | drop | wall time |
+|---|---|---|---|---|---|---|
+| 2 (fz_f0_2m_mf) | D | 200 | −5 breakdown (at the 1st restart) | 7.623e-3 → 7.622e-3 | −0.01 % | 2,930 s incl. setup |
+| 2 | L | 200 | −5 breakdown (at the 1st restart) | 1.827e-2 → 1.826e-2 | −0.04 % | 173 s |
+| 1 | D | 200 | −5 breakdown (at the 1st restart) | 7.623e-3 → 7.505e-3 | −1.5 % | 698 s |
+| 1 | L | 400 | −5 breakdown (at the 2nd restart) | 1.827e-2 → 1.579e-2 | −13.6 % | 326 s |
+| **0** | D | **6,000 (cap)** | −3 (iteration limit) | 7.623e-3 → 7.461e-3 | **−2.1 %** | 5,691 s |
+| **0** | L | **6,000 (cap)** | −3 (iteration limit) | 1.827e-2 → 1.760e-2 | **−3.7 %** | 5,191 s |
+
+**F3 fails at every fill level.**
+- At fill 1 and 2 GMRES breaks down at a restart.
+- At fill 0 it never breaks down but stagnates: −2 % in the first 200 iterations, then ~0.1 % over the next 5,800.
+- To pass, the residual has to fall a million-fold. The kept "gradients" are the solver's initial guess plus at most
+  a few percent: **not usable**.
+
+**Other numbers:**
+- F1 +2.49 % for both cases (DAFoam 236.46 mN against the window mean 230.72 mN; the same mean state).
+- Peak memory: 402 GB at fill 1, 388 GB at fill 0 (416.5 GB at fill 2).
+- 0.8–0.95 s per GMRES iteration on 64 cores.
+
+**Reading** (an interpretation; see DECISIONS Z22):
+- The breakdowns come with a fill level of 1 or more: the stronger ILU preconditioners turn numerically unstable on
+  this system.
+- The stagnation at fill 0 is the classic sign of a nearly singular linear system. That is what the literature
+  expects for a steady adjoint linearised around an oscillating flow or its time average.
+- With this flow, the steady discrete adjoint does not converge with any GMRES/ILU setting tried.
+
 ## 3. Cost
 
 | item | USD | source |
