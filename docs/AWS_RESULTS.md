@@ -83,6 +83,41 @@ Read from `force_history.json` (all 3,000 iterations):
 - Conclusion: more iterations do not make this flow steady; it is an unsteady flow computed with a steady solver.
   The owner decides the approach (`docs/AWS_PLAN.md` D1); the mean-flow adjoint over a long window is proposed.
 
+## 2c. fz_f0_2m_mf: the first mean-flow adjoint (2026-12-01, run fz_f0_2m_mf_20261201T092228Z, r8a.16xlarge, 64 ranks)
+
+**Score: 3,000 iterations, averaged over 1,500–3,000.** Wall time 2,163 s.
+
+| check | result | gate | verdict |
+|---|---|---|---|
+| F2 (last 500 iterations) | spread 3.89 mN | ≤ 0.10 mN | FAIL (reported) |
+| F2m (window halves) | 230.86 / 230.58 mN, difference 0.28 | ≤ 0.10 mN | FAIL (reported, not a gate, Z16) |
+| score | 230.72 mN (window mean) | — | — |
+| **F1** | DAFoam 236.46 mN vs pipeline 230.72 | ≤ 2 % | **FAIL: +2.49 %** |
+| **F3** | see below | 1e-6 | **FAIL: both solves broke down** |
+
+F1's likely cause, unverified:
+- DAFoam's 1 primal iteration moves the state away from the mean: the averaged fields are not a steady solution, and
+  the pressure correction acts on them.
+- The drag of the mean flow is not exactly the mean drag, since the wall terms are nonlinear.
+
+**DAFoam at ILU fill level 2 (set live, Z18).** DAFoam wall time 3,248 s.
+
+| stage | result |
+|---|---|
+| colouring | ~37 min |
+| drag adjoint | 7.6231e-3 → 7.6225e-3 in 100 iterations; at iteration 200 PETSc reason **−5 (DIVERGED_BREAKDOWN)**, residual printed as 6.578e-313 |
+| lift adjoint | 1.8268e-2 → 1.8264e-2; the **same breakdown** at iteration 200 with the identical residual |
+| solver speed | 0.83 s per GMRES iteration |
+| peak memory | **416.5 GB** of 494 |
+
+- The identical nonsense residual in both functions points to a numerical failure of the fill-2 preconditioner, not
+  to the flow.
+- The stored gradients are essentially the solver's starting guess and are **not usable**.
+
+**Stopped by the owner at 15:19 GST** at the start of fd_check, which would have checked a broken-down gradient. Saved:
+- DAFoam's full log, the memory record and the runScript as run, in `_aws/<run>/manual_stop/`;
+- checkpoints 1 and 2 in S3, the seed for `fz_mf_fill` (Z19).
+
 ## 3. Cost
 
 | item | USD | source |
