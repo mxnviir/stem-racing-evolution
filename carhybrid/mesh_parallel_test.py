@@ -1,4 +1,4 @@
-"""Parallel against one-core meshing (batch fz_mesh, owner 2026-12-01; DECISIONS Z19, criteria fixed before any result).
+"""Parallel against one-core meshing (batch fz_mesh, owner 2026-12-01; DECISIONS Z20, criteria fixed before any result).
 
     python carhybrid/mesh_parallel_test.py carhybrid/results/fz_mesh [out.json]
 
@@ -86,7 +86,7 @@ def judge(runs):
         out[car] = rep
     return {"cars": out, "verdict": "PASS" if ok_all and len(out) == 2 else "FAIL or incomplete",
             "tested_mode": "par4h (hierarchical, 4 cores); par4s (scotch) reported only",
-            "criteria": "DECISIONS Z19 (fixed 2026-12-01 before any GitHub result)"}
+            "criteria": "DECISIONS Z20 (fixed 2026-12-01 before any GitHub result)"}
 
 
 if __name__ == "__main__":

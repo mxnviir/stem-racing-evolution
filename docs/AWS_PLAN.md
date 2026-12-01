@@ -183,6 +183,7 @@ Pre-registered (AWS_TESTS §5, DECISIONS Z4, Z8). One case at a time, one 64-vCP
 | D3 | re-measure noise (fz_noise) at the new iteration count | before trusting fd_check on organic cars | yes, on GitHub (free) |
 | D4 | **decided (Z17): meshing stays single-core for now; fd_check keeps fresh meshes; fz_gmres reuses fz_f0_2m_mf's mesh, mean flow and colouring.** Was: parallel meshing (21 min → ~3–5 min per score). It changes the mesh compared with earlier scores and is untested here | any time | test it on its own, not inside a gate run |
 | D5 | quota increase requests (us-east-2 spot, us-east-1 on-demand) for parallel machines; the cost guard must then cover those regions | any time | worth requesting: free, and AWS can take days |
+| D7 | ~~ILU fill level~~ | **decided (Z18): fill level 2 for every mean-flow adjoint, set live on the running case** | — |
 | D6 | 256 GB machines (m7a / m6a) as a last fallback | now | drop them for 2.12 M cases: ~253 GB predicted |
 
 ---
@@ -236,3 +237,37 @@ aws s3 cp s3://carhybrid-dafoam-3aade72a/costguard/ledger.json -
 
 `aws.env` holds `REGION=us-east-1`, `BUCKET=COSTGUARD_BUCKET=carhybrid-dafoam-3aade72a`,
 `PROFILE_NAME=carhybrid-dafoam`, `SG_ID=sg-079bc5090af9e2487` and a default `SUBNET_ID`. No secrets.
+
+---
+
+## 10. Deferred (owner 2026-12-01): a time-averaged UNSTEADY flow fed to the steady adjoint
+
+Not built now; recorded so it is not lost.
+
+**What it is.** The industrial route, e.g. Audi, SAE 2016-01-1615:
+- Solve the flow time-accurately (unsteady RANS, `pimpleFoam`, or DES), so the oscillation is resolved in real
+  time instead of being an artefact of steady iterations.
+- Average the fields over many cycles.
+- Feed the averaged state to the same steady adjoint we use now. It does **not** demand that the adjoint reach
+  1e-6: fd_check judges the gradient.
+- Usually with frozen turbulence (the eddy viscosity is held fixed in the adjoint).
+
+**Extra compute** (estimate; no unsteady run of this car exists):
+- Time step ~1e-5 s for 2.12 M cells with near-wall cells this small, and 3–5 inner iterations per step.
+- An average over ~20 car lengths: 0.2 s at 20 m/s.
+- That is ~20,000 steps, ≈ 60,000–100,000 steady-iteration equivalents against today's 3,000: **20–35× the flow
+  solve**.
+- **~5–10 extra hours per case on 64 cores: ~18–35 USD on r8a, ~8–15 USD on r6a.** The adjoint itself costs the same
+  as now.
+- Phase 2 (5 cases) would add 25–50 h.
+
+**When to build it:**
+- if the mean-flow adjoint (Z16) gives gradients that fail fd_check;
+- or if the steady solver's averaged flow is suspected not to represent the real time-averaged flow (it is a steady
+  solver's oscillation, not a resolved unsteady flow).
+
+**What it needs:**
+- an unsteady solver setup in the frozen pipeline: a harness patch like MF1–MF3;
+- a time step and averaging-window study on the team car;
+- a decision on frozen versus linearised turbulence;
+- a budget well beyond the current cap.
