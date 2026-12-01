@@ -64,6 +64,42 @@ def steadiness(F_mN, n=500, block=100):
     return {"iterations": n, "block": block, "block_means_mN": [float(x) for x in b], "span_mN": float(b.max() - b.min())}
 
 
+# Owner 2026-12-01 (DECISIONS Z15): "3000 iterations, or until the last 500 iterations are drag converged, whichever
+# comes first". With SCORE_STOP_STEADY=1 a watcher reads the running solve's force history every 10 s and, once at
+# least STEADY_MIN_ITERS iterations are done and the drag's F2 test holds (the last 500 iterations in 100-iteration
+# blocks span <= STEADY_SPAN_MN, the same numbers as gate F2), it marks the run folder STEADY_STOP and asks the solver
+# to write and stop (controlDict stopAt writeNow; runTimeModifiable). patch_daf.py S1 makes the driver accept that
+# stop as a finished solve. Unlike the residualControl removed on 2026-11-09 (it stopped at ~170 iterations while the
+# drag still moved), this judges the drag itself, never before 1000 iterations.
+STEADY_SPAN_MN = 0.10          # = gate F2's threshold (carhybrid/fine_adjoint.sh), not a new one
+STEADY_MIN_ITERS = 1000        # the protocol's own length: the score's last 800 iterations stay past the transient
+
+
+def steady_stop_watch(adj, pid, done, found, poll_s=10.0):
+    """Thread body: watch run_<pid>_* of the solve; set found[...] and stop the solver once the drag is steady."""
+    runs = Path(adj) / "part2-simulation" / "cfd_case_template" / "runs"
+    while not done.wait(poll_s):
+        rd = sorted(runs.glob(f"run_{pid}_*"), key=lambda p: p.stat().st_mtime)
+        fs = sorted((rd[-1] / "postProcessing" / "forces").glob("*/force.dat")) if rd else []
+        if not fs:
+            continue
+        try:
+            rows = [[float(x) for x in re.sub(r"[()]", " ", l).split()] for l in open(fs[-1]) if l.strip() and not l.startswith("#")]
+            n = max(len(r) for r in rows)
+            F = np.array([r for r in rows if len(r) == n])          # a line being written is skipped
+        except Exception:
+            continue
+        if len(F) < STEADY_MIN_ITERS:
+            continue
+        s = steadiness(F[:, 1] * 1e3)
+        if s["span_mN"] <= STEADY_SPAN_MN:
+            found.update(iteration=int(len(F)), span_mN=s["span_mN"], block_means_mN=s["block_means_mN"])
+            (rd[-1] / "STEADY_STOP").write_text(json.dumps(found))
+            cd = rd[-1] / "system" / "controlDict"
+            cd.write_text(re.sub(r"\nstopAt\s+[^;\n]+;", "\nstopAt          writeNow;", cd.read_text(), count=1))
+            return
+
+
 def keep_state(st, dst):
     """The final converged state of the run folder st -> dst (moved, st is deleted right after)."""
     dst = Path(dst).resolve()
@@ -175,8 +211,22 @@ def main(adj, case, out):
                PRODCHECK_RESULTS=str(out), PRODCHECK_KEEP=str(out / "state"), PRODCHECK_ITERS=str(iters),
                PRODCHECK_TIMEOUT=str(c.get("timeout_s", 19000)), P2_BG_DIV=f"{bg:g}", PRODCHECK_TURB=turb)
     t = time.time()
-    r = subprocess.run([py, "-W", "ignore", "-u", "prodcheck.py", str(folder), c["name"], str(int(c.get("np", 4))), "cold"], cwd=sp, env=env,
-                       capture_output=True, text=True)
+    stop_steady = os.environ.get("SCORE_STOP_STEADY") == "1" and iters > STEADY_MIN_ITERS
+    if stop_steady:
+        rec["protocol"] = (f"fresh wall-resolved mesh, production linearUpwind, cold, up to {iters} its, stopped when the last "
+                           f"500 its' drag blocks span <= {STEADY_SPAN_MN} mN (from {STEADY_MIN_ITERS} its); score = mean of the last 800 its")
+    import threading
+    p = subprocess.Popen([py, "-W", "ignore", "-u", "prodcheck.py", str(folder), c["name"], str(int(c.get("np", 4))), "cold"], cwd=sp, env=env,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    done, found = threading.Event(), {}
+    w = threading.Thread(target=steady_stop_watch, args=(adj, p.pid, done, found), daemon=True) if stop_steady else None
+    if w:
+        w.start()
+    so, se_ = p.communicate()
+    done.set()
+    r = subprocess.CompletedProcess(p.args, p.returncode, so, se_)
+    if found:
+        rec["steady_stop"] = found
     rec["wall_s"] = round(time.time() - t, 1)
     (out / "prodcheck.log").write_text(r.stdout[-20000:] + r.stderr[-20000:])
     st = out / "state"
@@ -199,7 +249,7 @@ def main(adj, case, out):
         (out / "result.json").write_text(json.dumps(rec, indent=1)); return 1
     F = forces(fs[-1])
     rec["iterations_run"] = int(len(F))
-    if len(F) < iters:
+    if len(F) < (STEADY_MIN_ITERS if found else iters):
         rec["error"] = f"only {len(F)} of {iters} iterations"
         (out / "result.json").write_text(json.dumps(rec, indent=1)); return 1
     m, se, blocks = score(F[:, 1] * 1e3)                       # total Fx (half car, N -> mN), as campaign_case

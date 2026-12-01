@@ -262,6 +262,21 @@ _MD.DAFoamSolver.solve_linear = _solve_linear
             print("[openfoam_case] snappy wrote the final points to 0/polyMesh: moved to constant/polyMesh", flush=True)
 ''',
     ),
+    dict(
+        # owner 2026-12-01 (DECISIONS Z15): a solve audit/run_case.py stopped on purpose because its drag passed F2's
+        # test (it writes STEADY_STOP in the run folder, then stopAt writeNow) is a finished solve, not a time-budget
+        # checkpoint to continue. Without the marker nothing changes.
+        id="S1_steady_stop_is_complete",
+        file="part2-simulation/openfoam_case.py",
+        old='''def _checkpoint_if_short(run: Path, cfg) -> None:
+    if _latest_time(run) + 0.5 < cfg.max_iterations:
+''',
+        new='''def _checkpoint_if_short(run: Path, cfg) -> None:
+    if (run / "STEADY_STOP").exists():   # carhybrid/patch_daf.py S1: stopped on purpose, its drag settled (F2 test)
+        return
+    if _latest_time(run) + 0.5 < cfg.max_iterations:
+''',
+    ),
 ]
 
 
