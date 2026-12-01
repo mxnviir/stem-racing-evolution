@@ -351,9 +351,21 @@ regulations' text and measured on GitHub (batches geo_fix1, geo_fix2; diagnostic
 | P12 | The rear wing engine's T9.6 (P6) still read 4.94 mm on the team car's own strut against the referee's 5.10: the referee's joint is the strut's surface within 0.5 mm of the wing, longer than the tip face | the engine computes the referee's measure itself: body and other parts against the whole wing, the struts outside 5.45 mm of their own contact points |
 | P13 | The CFD export counted an enclosed cavity (negative volume) as a floating piece: OS6 refused for a 4.22 mm3 void | only loose pieces count |
 
+| P14 | Referee chamber_measures took the largest hole 3 mm in from the body's back; OS9's has no bore-sized hole there and it read depth -0.001 mm, axis z 38.8, angle -175 deg: the official block 7.8 mm high, 15.8 cm3 "outside" it | the first section 3-20 mm in with a bore-sized hole (15-21 mm equivalent diameter); the old rule if none |
+
+**Phase 2 (2026-12-01), on the same branch:**
+| # | finding | what was done |
+|---|---|---|
+| Q1 | Wheel supports, beam supports, finalist axles and the wheels' mass at R - 0.3 mm (the CFD's sink): the real car rode 0.3 mm high (T5.2, T4.4.4, R12's COM) and the supports sat off Part 1's axle zones (at R). First fix reverted: the referee judged them against the sunk CFD wheel files (T7.12.1 failed, geo_fix7) | wheelF/R.stl as the car stands (axle at R) for the referee, the engines and the mass; wheelF/R_cfd.stl sunk for the CFD (layout_car, Part 2's list); adapt.py re-sinks either way, so the CFD case is unchanged |
+| Q2 | joints.sliver_wedges hung (Minkowski difference) and was wrong | voxel opening (§7) |
+| Q3 | Finalist joints made support_engine's contoured saddle a flat-topped prism up to its highest point, filled with plastic | `engine_support_joint`: the saddle is the pocket (+ glue gap), the part keeps its shape; test |
+| Q4 | A sliver wedge that could not join stopped the whole finalist build | it stays foam, named in the joints report; machined_min_wall judges it. join_wedge's bridge kept within part and wedge (it left 0.2 mm lips) |
+| Q5 | Front wing T8.7 placement: single-axis moves stalled 0.4-1.6 mm short | a pattern search over height, gap and chord; both wing engines sample 8000 points (the referee 3000) |
+| Q6 | The foam over a support's slot came out up to ~0.2 mm under its designed ceiling | built with 0.3 mm margin (was 0.05); where the drift comes from is open |
+
 Campaign dispatch is paused (`carhybrid/DISPATCH_PAUSED`, owner 2026-11-30) until the engine builds legal again.
 
-Legal (strict referee, O12): geo_fix3 OS0, OS8; geo_fix4 OS0, OL1 (OS8 then failed T6.1 at full length; the team car failed only the engine's own T9.6, P12); geo_fix5 team, OS0, OS6, OS8; **geo_fix8 team, OS0, OS6, OS8, OL1, OL5** (5 of 18 seeds, as before d803a53, now under the strict T8.7 and the whole-length T6.1). Still failing: T8.7 to the nose on 9 seeds (0.04-1.4 mm short), wheel supports on OS3 / OS10 / OS11, OS9's block, OS4's rear wing.
+Legal (strict referee, O12): geo_fix3 OS0, OS8; geo_fix4 OS0, OL1 (OS8 then failed T6.1 at full length; the team car failed only the engine's own T9.6, P12); geo_fix5 team, OS0, OS6, OS8; **geo_fix8 team, OS0, OS6, OS8, OL1, OL5** (5 of 18 seeds, as before d803a53, now under the strict T8.7 and the whole-length T6.1); geo_fix9 team, OS0, OS6, OS8, OL1 (OL5 0.06 mm short over its slot with the axle at R: Q6). Still failing: T8.7 to the nose on 9 seeds (0.04-1.4 mm short), wheel supports on OS3 / OS10 / OS11, OS9's block, OS4's rear wing.
 
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
 

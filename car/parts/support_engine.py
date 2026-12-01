@@ -371,7 +371,7 @@ def slot_ceiling(zb, zt, xs, xa, chord, h, g=GRID_MM, r=bsm.TOOL_R_MM, z_cap=Non
     Outside the body the ceiling is free (air), below it means no saddle."""
     from scipy import ndimage
     body = np.isfinite(zb)
-    wall_build = FOAM_WALL_MM + 0.15                         # margin: the built slot drifted 0.08 mm over its ceiling (OL5, geo_fix4: 2.967 mm left with 0.05)
+    wall_build = FOAM_WALL_MM + 0.3                          # margin: the built slot drifts up to ~0.2 mm over its designed ceiling (OL5: 2.967 mm left at +0.05, geo_fix4; 2.941 at +0.15 with the axle at R, geo_fix9)
     # both halves (the centre plane is not a wall)
     full = lambda A: np.concatenate([A[:, :0:-1], A], axis=1)
     half = lambda A: A[:, A.shape[1] // 2:]
