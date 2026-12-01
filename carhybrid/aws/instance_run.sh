@@ -226,7 +226,10 @@ for i, c in enumerate(m["cases"]):
            # frozen geometry (carhybrid/fixtures, owner 2026-11-30): the car is unpacked, nothing is built
            "FIXTURE": g("fixture"),
            # the geometry-free gradient check after the case (carhybrid/fd_check.sh)
-           "FD": "1" if c.get("fd") else "", "FD_TARGET": g("fd_target"), "FD_SIGMA_MM": g("fd_sigma_mm")}
+           "FD": "1" if c.get("fd") else "", "FD_TARGET": g("fd_target"), "FD_SIGMA_MM": g("fd_sigma_mm"),
+           # owner 2026-12-01 (DECISIONS Z14): the score's iterations (audit/run_case.py; also the fd scores) and
+           # "no adjoint on a flow that failed F2"
+           "SCORE_ITERS": g("score_iters"), "F2_REQUIRED": "1" if c.get("f2_required") else ""}
     (d / f"{i:02d}_{c['name']}.env").write_text("".join(f"export {k}={shlex.quote(v)}\n" for k, v in env.items()))
 PY
 STOP_ON_FAIL=$(python3 -c "import json; print(1 if json.load(open('$M')).get('stop_on_fail', True) else 0)")

@@ -114,6 +114,9 @@ print("=== F2 steadiness: drag block means", [round(x, 3) for x in d.get("block_
 PY
 
 # ---------------------------------------------------------------- 3. DAFoam on the kept state
+if [ -z "${STOP:-}" ] && [ "${F2_REQUIRED:-}" = 1 ] && ! $PY -c "import json, sys; sys.exit(0 if json.load(open('$OUT/steady.json')).get('pass') else 1)"; then
+  say "F2 failed and this case requires it (F2_REQUIRED, owner 2026-12-01, DECISIONS Z14): no adjoint on an unsteady flow"; STOP=1
+fi
 phase make_case
 if [ -z "${STOP:-}" ]; then
   $PY carhybrid/patch_daf.py "$ADJ" || { say "patch_daf failed"; STOP=1; }

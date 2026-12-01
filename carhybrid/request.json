@@ -2852,6 +2852,23 @@
     "grid": "24,9,12,9"
    }
   ],
+  "fz_f0_2m_i3k": [
+   {
+    "name": "fz_f0_team_bg12.889_k0_i3000",
+    "type": "evo",
+    "mode": "grad",
+    "kind": "surfaces",
+    "genome": "carhybrid/results/support_field_test_2026-11-29/genomes2/team_u0_base.json",
+    "id": "team",
+    "fixture": "team",
+    "k": 0,
+    "bg_div": 12.889,
+    "grid": "24,9,12,9",
+    "fd": true,
+    "score_iters": 3000,
+    "f2_required": true
+   }
+  ],
   "fz_f0_2m": [
    {
     "name": "fz_f0_team_bg12.889_k0",
@@ -3586,6 +3603,8 @@
  "_fz_f0_aws_max_hours": 24,
  "_fz_f0_2m_note": "owner 2026-12-01: fz_f0 split after its spot interruption (DECISIONS Z11). The 0.74 M case is dropped; the 2.12 M case runs first on its own, then fz_f0_1m (1.24 M). Each case is fz_f0's own definition, same name, so their results are filed under carhybrid/results/fz_f0/ for mesh_compare.py.",
  "_fz_f0_2m_aws_max_hours": 20,
+ "_fz_f0_2m_i3k_note": "owner 2026-12-01 (DECISIONS Z14): the 2.12 M team case with a 3000-iteration cold score (score = last 800 its, F2 = last 500, unchanged); the adjoint runs only if F2 passes.",
+ "_fz_f0_2m_i3k_aws_max_hours": 20,
  "_fz_f0_1m_aws_max_hours": 16,
  "_fz_p1f_aws_max_hours": 24,
  "_fz_org_adj_aws_max_hours": 36,

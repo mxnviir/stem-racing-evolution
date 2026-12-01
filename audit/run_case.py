@@ -114,6 +114,11 @@ def main(adj, case, out):
     k, bg, turb = int(c["k"]), float(c.get("bg_div", 12)), c.get("turb", "kOmegaSST")
     rec = {"case": c, "converged": False, "adjoint_repo_sha": os.environ.get("ADJ_SHA", ""),
            "protocol": "fresh wall-resolved mesh, production linearUpwind, cold, 1000 its, score its 200-1000"}
+    # SCORE_ITERS (owner 2026-12-01, DECISIONS Z14): a longer cold solve for a better-converged state; the score stays
+    # the mean of the LAST 800 iterations and F2 the last 500 (both unchanged). Default 1000 = the protocol above.
+    iters = int(os.environ.get("SCORE_ITERS") or 1000)
+    if iters != 1000:
+        rec["protocol"] = f"fresh wall-resolved mesh, production linearUpwind, cold, {iters} its, score = mean of the last 800 its"
     py = sys.executable
     design = c["design"]
     if design.startswith("seedevo:"):
@@ -165,7 +170,7 @@ def main(adj, case, out):
         else:
             folder = sp / "gate" / "original_rm"
     env = dict(os.environ, GATE_DOMAIN_DX_MM=f"{frame_shift_mm(k, bg):.4f}", PRODCHECK_WALL_RESOLVED="1", PRODCHECK_RES="resolved",
-               PRODCHECK_RESULTS=str(out), PRODCHECK_KEEP=str(out / "state"), PRODCHECK_ITERS="1000",
+               PRODCHECK_RESULTS=str(out), PRODCHECK_KEEP=str(out / "state"), PRODCHECK_ITERS=str(iters),
                PRODCHECK_TIMEOUT=str(c.get("timeout_s", 19000)), P2_BG_DIV=f"{bg:g}", PRODCHECK_TURB=turb)
     t = time.time()
     r = subprocess.run([py, "-W", "ignore", "-u", "prodcheck.py", str(folder), c["name"], str(int(c.get("np", 4))), "cold"], cwd=sp, env=env,
@@ -187,7 +192,7 @@ def main(adj, case, out):
         (out / "result.json").write_text(json.dumps(rec, indent=1)); return 1
     F = forces(fs[-1])
     rec["iterations_run"] = int(len(F))
-    if len(F) < 1000:
+    if len(F) < iters:
         rec["error"] = f"only {len(F)} iterations"
         (out / "result.json").write_text(json.dumps(rec, indent=1)); return 1
     m, se, blocks = score(F[:, 1] * 1e3)                       # total Fx (half car, N -> mN), as campaign_case
@@ -196,6 +201,10 @@ def main(adj, case, out):
     rec["steady_drag"] = steadiness(F[:, 1] * 1e3)
     if F.shape[1] > 3:
         rec["steady_lift"] = steadiness(F[:, 3] * 1e3)
+    if len(F) > 1000:                                          # F2's span had the run stopped earlier (information only)
+        rec["steady_span_by_iterations_mN"] = {str(n): {"drag": steadiness(F[:n, 1] * 1e3)["span_mN"],
+                                                        "lift": steadiness(F[:n, 3] * 1e3)["span_mN"] if F.shape[1] > 3 else None}
+                                               for n in range(1000, len(F) + 1, 500)}
     for name in ("forces_car",):                               # the body alone (wheels = total - body)
         fc = sorted((st / "postProcessing" / name).glob("*/force.dat"))
         if fc:
