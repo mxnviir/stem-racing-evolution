@@ -920,10 +920,20 @@ def chamber_measures(body_mm) -> dict | None:
     open at the back, its diameter along the minimum depth, centre height, depth from
     the rim to the end, and its angle to the track. None when there is no chamber."""
     x_back = float(body_mm.bounds[1, 0])
-    holes = _x_section_holes(body_mm, x_back - 3.0)
-    if not holes:
-        return None
-    h = max(holes, key=lambda q: q.area)
+    # the bore as a scrutineer finds it: the first section in from the back whose hole is bore-sized (T5.1's
+    # 18.0-18.5 mm, read loosely); a tail whose last millimetres leave the bore's wall open there has no such hole
+    # 3 mm in, and the largest hole that was there (OS9: at y 3.5, z 38.8) put the block 7.8 mm high (geo_fix8)
+    h = None
+    for back in (3.0, 5.0, 8.0, 12.0, 16.0, 20.0):
+        bore = [q for q in _x_section_holes(body_mm, x_back - back) if 15.0 <= 2.0 * math.sqrt(q.area / math.pi) <= 21.0]
+        if bore:
+            h = max(bore, key=lambda q: q.area)
+            break
+    if h is None:
+        holes = _x_section_holes(body_mm, x_back - 3.0)
+        if not holes:
+            return None
+        h = max(holes, key=lambda q: q.area)
     yc, zc = h.centroid.x, h.centroid.y
     r0 = math.sqrt(h.area / math.pi)
     # The end of the bore: rays from behind the car, all round at 60 % of the radius (as a
