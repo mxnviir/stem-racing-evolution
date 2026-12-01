@@ -551,8 +551,15 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
         pocket left in the foam joins it (sliver_wedges)."""
         m = _printed_full(j)
         w = wedges.get(j.name)
-        return m if w is None else join_wedge(j.name, m, w, j.cut_full, clean_body,
-                                              axles if j.name == "supports" else ())
+        if w is None:
+            return m
+        try:
+            return join_wedge(j.name, m, w, j.cut_full, clean_body, axles if j.name == "supports" else ())
+        except ValueError as e:
+            # the thin foam cannot become this part (it would stand alone, or thin the part, or leave a rule's room):
+            # it stays foam, named, and the referee's machined_min_wall judges it; a finalist build is not stopped
+            refused[j.name] = str(e)
+            return m
 
     def _printed_full(j):
         if j.printed_whole is not None:          # a pod is already the whole printed solid
@@ -564,7 +571,7 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
         return _drop_dust(_bool("difference", [both, body_full]), 1e-9)
 
     # every printed part's own solid ...
-    P = {}
+    P, refused = {}, {}
     for name, mesh in parts.items():
         if name in by:
             P[name] = printed_full(by[name])
@@ -572,6 +579,13 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
             pieces = mesh.split(only_watertight=False)
             whole = _full(_bool("union", _closed(pieces)) if len(pieces) > 1 else mesh)
             P[name] = _drop_dust(_bool("difference", [whole, clean_body]), 1e-9)
+    if refused:                   # refused wedges go back into the foam
+        body_full = _bool("union", [body_full] + [wedges[k] for k in refused])
+        made["machined_body"] = (body_full, FOAM_G_CM3, 1)
+        for k, why in refused.items():
+            row = report["sliver_wedges"][k]
+            report["mass_delta_kg"][k] -= row["g_foam_to_plastic"] * 1e-3
+            row.update(refused=why, kept_as_foam=True)
     if cone is not None:                             # the hollow cone joins the nose piece
         shell, drain = nose_shell(cone, assembly["nose"]["wall_mm"], x_ref_a_mm)
         P["nose"] = _bool("union", [P["nose"], shell]) if "nose" in P else shell
@@ -1026,7 +1040,12 @@ def join_wedge(name, part, wedge, cut, clean_body, axles=()):
     import component_contract as cc
     import beam_support as bsm
     where = f"{abs(wedge.volume) * 1e9:.1f} mm3 at {np.round(wedge.centroid * 1e3, 2).tolist()} mm"
-    bridge = _bool("intersection", [cut, clean_body, _grow(wedge, GLUE_GAP_MM + 0.05)])   # inside the body: the outer surface stays
+    # inside the body (the outer surface stays) and within the part's and the wedge's own extent: the grown wedge
+    # otherwise left 0.2 mm lips past them wherever the cut runs on (0.29 mm walls, test_a_wedge_inside_the_support_zone)
+    import trimesh as _t
+    lo = np.minimum(part.bounds[0], wedge.bounds[0]); hi = np.maximum(part.bounds[1], wedge.bounds[1])
+    extent = _t.creation.box(bounds=[lo, hi])
+    bridge = _bool("intersection", [cut, clean_body, extent, _grow(wedge, GLUE_GAP_MM + 0.05)])
     joined = _bool("union", [part, wedge] + ([bridge] if bridge is not None and not bridge.is_empty else []))
     shells = _solid_shells(joined)
     if len(shells) != len(_solid_shells(part)):
