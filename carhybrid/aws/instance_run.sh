@@ -234,7 +234,9 @@ for i, c in enumerate(m["cases"]):
            "SCORE_STOP_STEADY": "1" if c.get("stop_when_steady") else "",
            # owner 2026-12-01 (DECISIONS Z16): the mean-flow adjoint: the score averages its fields from this iteration
            # (patch_daf MF1-MF3), DAFoam starts from the means, gate F2m (fine_adjoint.sh)
-           "CARHYBRID_MEANFLOW_START": g("meanflow_start")}
+           "CARHYBRID_MEANFLOW_START": g("meanflow_start"),
+           # owner 2026-12-01 (DECISIONS Z17): start from another case's stored score, mean flow and colouring
+           "SEED_CKPT": g("seed_ckpt")}
     (d / f"{i:02d}_{c['name']}.env").write_text("".join(f"export {k}={shlex.quote(v)}\n" for k, v in env.items()))
 PY
 STOP_ON_FAIL=$(python3 -c "import json; print(1 if json.load(open('$M')).get('stop_on_fail', True) else 0)")
@@ -362,10 +364,18 @@ h = hashlib.sha256(open('$FX', 'rb').read()).hexdigest(); sys.exit(0 if h == m['
     # renumbering and Jacobian colouring (run_docker.sh keeps a colouring for the same mesh), written when DAFoam logs
     # the colouring complete. GMRES itself cannot be checkpointed (DAFoam restarts it). CKPT=0 turns both off.
     CK=$PREFIX/ckpt/$NAME; WK=$W/tmp/fine_adjoint; RD=$W/tmp/restore_$NAME; rm -rf "$RD"
-    if [ "${CKPT:-1}" = 1 ] && store_exists "$CK/ckpt_l1.tar" && ! store_exists "$CK/BAD"; then
+    # SEED_CKPT=<run id>/<case> (owner 2026-12-01, DECISIONS Z17): a case on the SAME car, mesh size, frame and
+    # protocol as an earlier case (fz_gmres: only the solver settings differ) starts from that case's stored score,
+    # mean flow and colouring when it has no checkpoint of its own. Its adjoint solves are never taken from the seed.
+    SRC=$CK
+    SEED=$STORE/runs/${SEED_CKPT%%/*}/ckpt/${SEED_CKPT#*/}
+    if ! store_exists "$CK/ckpt_l1.tar" && [ -n "${SEED_CKPT:-}" ] && store_exists "$SEED/ckpt_l1.tar"; then
+      SRC=$SEED; echo "checkpoint: seeding from $SEED_CKPT (same mesh and flow; adjoint solved here)"
+    fi
+    if [ "${CKPT:-1}" = 1 ] && store_exists "$SRC/ckpt_l1.tar" && ! store_exists "$SRC/BAD" && ! store_exists "$CK/BAD"; then
       mkdir -p "$RD"; TAG=
-      store_cp "$CK/ckpt_l1.tar" "$RD/l1.tar" && tar -xf "$RD/l1.tar" -C "$RD" && TAG=ckpt_l1; rm -f "$RD/l1.tar"
-      if [ -n "$TAG" ] && store_exists "$CK/ckpt_l2.tar" && store_cp "$CK/ckpt_l2.tar" "$RD/l2.tar"; then
+      store_cp "$SRC/ckpt_l1.tar" "$RD/l1.tar" && tar -xf "$RD/l1.tar" -C "$RD" && TAG=ckpt_l1; rm -f "$RD/l1.tar"
+      if [ -n "$TAG" ] && store_exists "$SRC/ckpt_l2.tar" && store_cp "$SRC/ckpt_l2.tar" "$RD/l2.tar"; then
         rm -rf "$RD/daf" && tar -xf "$RD/l2.tar" -C "$RD" && TAG=ckpt_l2; rm -f "$RD/l2.tar"
       fi
       if [ -n "$TAG" ] && [ -d "$RD/daf" ]; then              # + any adjoint function already finished (patch_daf D3)
