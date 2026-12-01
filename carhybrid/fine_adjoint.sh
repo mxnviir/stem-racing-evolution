@@ -171,6 +171,10 @@ import json, re, sys
 from pathlib import Path
 o, w, funcs = Path(sys.argv[1]), Path(sys.argv[2]), [f for f in sys.argv[3].split(",") if f]
 log = (w / "dafoam.out").read_text(errors="replace") if (w / "dafoam.out").exists() else ""
+# a function restored from an earlier run of the case (patch_daf D3, spot checkpoints) has no solve in this log: the
+# solves here belong to the functions DAFoam reports as solved, in order (its own record, dafoam_sens.json "gmres", has all)
+restored = re.findall(r"DAFOAM adjoint (\w+) RESTORED", log)
+funcs = [f for f in funcs if f not in restored]
 # one block per adjoint solve: "Main iteration N KSP Residual norm R t s." lines closed by "**Completed**! ..."
 solves, cur = [], []
 for line in log.splitlines():

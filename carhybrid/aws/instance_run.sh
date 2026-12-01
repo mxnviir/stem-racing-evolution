@@ -134,6 +134,11 @@ PY
   for x in phases.txt mem.tsv make_case.log; do [ -f "$wk/$x" ] && cp "$wk/$x" "$f/${x%.*}.log"; done
   [ -f "$wk/dafoam.out" ] && tail -c 50000000 "$wk/dafoam.out" > "$f/dafoam_partial.log"
   echo "$1" > "$f/spot_notice.json"
+  for x in D L; do                                        # a finished adjoint function not yet in storage (checkpoint 3)
+    [ -f "$wk/daf/dafoam_done_$x.json" ] && ! store_exists "$PREFIX/ckpt/$name/dafoam_done_$x.json" \
+      && store_cp "$wk/daf/dafoam_done_$x.npz" "$PREFIX/ckpt/$name/dafoam_done_$x.npz" \
+      && store_cp "$wk/daf/dafoam_done_$x.json" "$PREFIX/ckpt/$name/dafoam_done_$x.json" && say "flushed adjoint $x checkpoint"
+  done
   store_sync_results "$f" "$dst" 2>/dev/null
   [ -d "$o" ] && store_sync_results "$o" "$dst/out" 2>/dev/null   # the case's own partial results (json, logs, npz)
   [ -d "$o/fd" ] && store_sync_results "$o/fd" "$dst/out/fd" 2>/dev/null
@@ -355,14 +360,26 @@ h = hashlib.sha256(open('$FX', 'rb').read()).hexdigest(); sys.exit(0 if h == m['
       if [ -n "$TAG" ] && store_exists "$CK/ckpt_l2.tar" && store_cp "$CK/ckpt_l2.tar" "$RD/l2.tar"; then
         rm -rf "$RD/daf" && tar -xf "$RD/l2.tar" -C "$RD" && TAG=ckpt_l2; rm -f "$RD/l2.tar"
       fi
+      if [ -n "$TAG" ] && [ -d "$RD/daf" ]; then              # + any adjoint function already finished (patch_daf D3)
+        for x in D L; do
+          if store_exists "$CK/dafoam_done_$x.json" && store_cp "$CK/dafoam_done_$x.npz" "$RD/daf/dafoam_done_$x.npz" \
+             && store_cp "$CK/dafoam_done_$x.json" "$RD/daf/dafoam_done_$x.json"; then TAG="$TAG+$x"; fi
+        done
+      fi
       if [ -n "$TAG" ] && [ -d "$RD/daf" ]; then export FA_RESTORE_DIR=$RD FA_RESTORE_TAG=$TAG; echo "checkpoint: restoring $TAG from $CK"
       else echo "checkpoint: $CK could not be restored: the case runs from the start"; rm -rf "$RD"; fi
     fi
     CKW=
     if [ "${CKPT:-1}" = 1 ]; then
       export CKPT_LOCAL=$W/ckpt/$NAME; rm -rf "$CKPT_LOCAL"; mkdir -p "$CKPT_LOCAL"
-      ( l1=; l2=; [ "${FA_RESTORE_TAG:-}" = ckpt_l2 ] && l2=stored; [ -n "${FA_RESTORE_TAG:-}" ] && l1=stored
-        while [ -z "$l1" ] || [ -z "$l2" ]; do
+      ( l1=; l2=; case "${FA_RESTORE_TAG:-}" in ckpt_l2*) l2=stored;; esac; [ -n "${FA_RESTORE_TAG:-}" ] && l1=stored
+        while :; do                                       # until the case ends (killed below)
+          for x in D L; do                                # checkpoint 3: an adjoint function the moment it is solved
+            if [ -f "$WK/daf/dafoam_done_$x.json" ] && [ ! -f "$CKPT_LOCAL/done_$x" ]; then
+              store_cp "$WK/daf/dafoam_done_$x.npz" "$CK/dafoam_done_$x.npz" && store_cp "$WK/daf/dafoam_done_$x.json" "$CK/dafoam_done_$x.json" \
+                && { touch "$CKPT_LOCAL/done_$x"; echo "[ckpt $(date -u +%T)] checkpoint 3: adjoint $x solved and stored"; }
+            fi
+          done
           if [ -z "$l1" ] && [ -f "$CKPT_LOCAL/ckpt_l1.tar" ]; then
             store_cp "$CKPT_LOCAL/ckpt_l1.tar" "$CK/ckpt_l1.tar" && { l1=1; rm -f "$CKPT_LOCAL/ckpt_l1.tar"; echo "[ckpt $(date -u +%T)] checkpoint 1 (score + case) stored"; }
           fi
@@ -374,7 +391,7 @@ h = hashlib.sha256(open('$FX', 'rb').read()).hexdigest(); sys.exit(0 if h == m['
               rm -f "$CKPT_LOCAL/ckpt_l2.tar"
             else l2=none; echo "[ckpt] colouring complete but no colouring file in the case folder: no checkpoint 2"; fi
           fi
-          sleep 20
+          sleep 10
         done ) & CKW=$!
     fi
     bash carhybrid/fine_adjoint.sh; RC_FA=$?

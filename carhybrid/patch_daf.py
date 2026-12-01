@@ -168,6 +168,15 @@ _MD.DAFoamSolver.solve_linear = _solve_linear
     grads, gmres, secs = {}, {}, {}
     for f in FUNCS:
         ta, n0 = time.time(), len(ADJ_SOLVES)
+        # a function whose adjoint an earlier run of this same case finished (dafoam_done_<f>.npz/.json, kept by
+        # instance_run.sh's checkpoints across a spot interruption) is taken from there, not solved again
+        if os.path.exists(f"dafoam_done_{f}.json") and os.path.exists(f"dafoam_done_{f}.npz"):
+            rec = json.load(open(f"dafoam_done_{f}.json"))
+            gmres[f], secs[f] = rec["gmres"], rec["seconds"]
+            if gcomm.rank == 0:
+                grads[f] = np.load(f"dafoam_done_{f}.npz")["g"]
+                print(f"DAFOAM adjoint {f} RESTORED from dafoam_done_{f}.npz: {json.dumps(gmres[f])}", flush=True)
+            continue
         try:
             tot = prob.compute_totals(of=[f"cruise.aero_post.{f}"], wrt=["mesh.x_aero0"], get_remote=True)
             g = np.asarray(tot[(f"cruise.aero_post.{f}", "mesh.x_aero0")]).ravel()
@@ -184,6 +193,10 @@ _MD.DAFoamSolver.solve_linear = _solve_linear
         gmres[f] = rec[-1] if len(rec) == 1 else {"solves": rec, "converged": bool(rec) and all(r.get("converged") for r in rec)}
         if gcomm.rank == 0:
             print(f"DAFOAM adjoint {f}: {json.dumps(gmres[f])} ({secs[f]:.0f} s)", flush=True)
+            if f in grads:                                # this function's result, at once (json last = complete)
+                np.savez(f"dafoam_done_{f}.part.npz", g=grads[f]); os.replace(f"dafoam_done_{f}.part.npz", f"dafoam_done_{f}.npz")
+                json.dump({"gmres": gmres[f], "seconds": secs[f], "value": val.get(f)}, open(f"dafoam_done_{f}.json.part", "w"))
+                os.replace(f"dafoam_done_{f}.json.part", f"dafoam_done_{f}.json")
     t2 = time.time()
     if gcomm.rank == 0:
         X = np.concatenate(allX).reshape(-1, 3)

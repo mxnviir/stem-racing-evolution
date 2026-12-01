@@ -4,8 +4,9 @@
 #
 #   bash carhybrid/aws/autoresume.sh <batch> <run_id>
 #
-# Every POLL_S (60 s): if the run has a live instance, nothing to do; if the run is DONE (finished, or a case or setup
-# failed: the harness writes DONE then), stop; otherwise (a spot interruption, or nothing started yet) launch it again
+# Every POLL_S (30 s): if the run has a live instance, nothing to do; if the run is DONE (finished, or a case or setup
+# failed: the harness writes DONE then), stop; on a spot interruption notice (INTERRUPTED; the old instance may still be
+# saving) or with no live instance at all, launch it again
 # with RESUME=<run_id>. The resumed instance skips finished cases, restores the interrupted case's checkpoints
 # (instance_run.sh: score + DAFoam case, then the colouring) and reruns only fd_check when the gradient is stored.
 # Launch order: each type of TYPES in turn, each in its availability zones from the cheapest current spot price up.
@@ -22,7 +23,7 @@ cd "$(git rev-parse --show-toplevel)"
 CONF=${CONF:-$HOME/.config/carhybrid/aws.env}; . "$CONF"; export AWS_DEFAULT_REGION=$REGION
 P=s3://$BUCKET/runs/$RUN
 TYPES=${TYPES:-r6a.16xlarge,r7a.16xlarge,r8a.16xlarge,m7a.16xlarge,m6a.16xlarge}
-POLL_S=${POLL_S:-60}; RETRY_S=${RETRY_S:-300}; MAX_LAUNCHES=${MAX_LAUNCHES:-6}; REPACK_NEXT=${REPACK:-1}
+POLL_S=${POLL_S:-30}; RETRY_S=${RETRY_S:-300}; MAX_LAUNCHES=${MAX_LAUNCHES:-6}; REPACK_NEXT=${REPACK:-1}
 launches=0; TMPC=$(mktemp); trap 'rm -f "$TMPC"' EXIT
 log() { echo "[autoresume $(date -u +%FT%TZ)] $*"; }
 s3_has() { aws s3api head-object --bucket "$BUCKET" --key "runs/$RUN/$1" > /dev/null 2>&1; }
@@ -57,6 +58,13 @@ while :; do
     exit 0
   fi
   L=$(live)
+  # the interrupted instance writes INTERRUPTED within seconds of the 2-minute notice and saves its case in < 100 s;
+  # launch the replacement at once (it needs ~3 min to set up before it reads the checkpoints), not after the old one
+  # is gone. launch.sh RESUME clears INTERRUPTED, so the flag always belongs to the newest instance.
+  if [ -n "$L" ] && s3_has INTERRUPTED; then
+    log "spot interruption notice ($(aws s3 cp --quiet "$P/INTERRUPTED" - 2>/dev/null)); old instance still saving: $(echo "$L" | tr '\t\n' '  ')"
+    L=
+  fi
   if [ -n "$L" ]; then
     now=$(aws s3 cp --quiet "$P/status.json" - 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin); print(s.get("phase"), s.get("current"))' 2>/dev/null)
     [ "$now|$L" != "$last" ] && log "live: $(echo "$L" | tr '\t\n' '  ') | $now"; last="$now|$L"
