@@ -344,7 +344,47 @@ h = hashlib.sha256(open('$FX', 'rb').read()).hexdigest(); sys.exit(0 if h == m['
       NP=$PHYS bash carhybrid/fd_check.sh || echo "fd_check: could not be run"
       exit 0
     fi
+    # checkpoints (spot interruptions, owner 2026-12-01): a resumed case does not redo what is stored. ckpt_l1 = the
+    # score's outputs + the DAFoam case as make_case built it (after the score); ckpt_l2 = the DAFoam case after its
+    # renumbering and Jacobian colouring (run_docker.sh keeps a colouring for the same mesh), written when DAFoam logs
+    # the colouring complete. GMRES itself cannot be checkpointed (DAFoam restarts it). CKPT=0 turns both off.
+    CK=$PREFIX/ckpt/$NAME; WK=$W/tmp/fine_adjoint; RD=$W/tmp/restore_$NAME; rm -rf "$RD"
+    if [ "${CKPT:-1}" = 1 ] && store_exists "$CK/ckpt_l1.tar" && ! store_exists "$CK/BAD"; then
+      mkdir -p "$RD"; TAG=
+      store_cp "$CK/ckpt_l1.tar" "$RD/l1.tar" && tar -xf "$RD/l1.tar" -C "$RD" && TAG=ckpt_l1; rm -f "$RD/l1.tar"
+      if [ -n "$TAG" ] && store_exists "$CK/ckpt_l2.tar" && store_cp "$CK/ckpt_l2.tar" "$RD/l2.tar"; then
+        rm -rf "$RD/daf" && tar -xf "$RD/l2.tar" -C "$RD" && TAG=ckpt_l2; rm -f "$RD/l2.tar"
+      fi
+      if [ -n "$TAG" ] && [ -d "$RD/daf" ]; then export FA_RESTORE_DIR=$RD FA_RESTORE_TAG=$TAG; echo "checkpoint: restoring $TAG from $CK"
+      else echo "checkpoint: $CK could not be restored: the case runs from the start"; rm -rf "$RD"; fi
+    fi
+    CKW=
+    if [ "${CKPT:-1}" = 1 ]; then
+      export CKPT_LOCAL=$W/ckpt/$NAME; rm -rf "$CKPT_LOCAL"; mkdir -p "$CKPT_LOCAL"
+      ( l1=; l2=; [ "${FA_RESTORE_TAG:-}" = ckpt_l2 ] && l2=stored; [ -n "${FA_RESTORE_TAG:-}" ] && l1=stored
+        while [ -z "$l1" ] || [ -z "$l2" ]; do
+          if [ -z "$l1" ] && [ -f "$CKPT_LOCAL/ckpt_l1.tar" ]; then
+            store_cp "$CKPT_LOCAL/ckpt_l1.tar" "$CK/ckpt_l1.tar" && { l1=1; rm -f "$CKPT_LOCAL/ckpt_l1.tar"; echo "[ckpt $(date -u +%T)] checkpoint 1 (score + case) stored"; }
+          fi
+          if [ -n "$l1" ] && [ -z "$l2" ] && grep -q -F "Coloring... Completed" "$WK/dafoam.out" 2>/dev/null; then
+            if ls "$WK"/daf/*[Cc]oloring* > /dev/null 2>&1; then
+              tar -cf "$CKPT_LOCAL/ckpt_l2.tar" -C "$WK" --exclude='daf/processor*' --exclude='daf/log.*' daf \
+                && store_cp "$CKPT_LOCAL/ckpt_l2.tar" "$CK/ckpt_l2.tar" \
+                && { l2=1; echo "[ckpt $(date -u +%T)] checkpoint 2 (renumbered case + colouring $(ls "$WK"/daf/ | grep -i coloring | tr '\n' ' ')) stored, $(du -h "$CKPT_LOCAL/ckpt_l2.tar" | cut -f1)"; }
+              rm -f "$CKPT_LOCAL/ckpt_l2.tar"
+            else l2=none; echo "[ckpt] colouring complete but no colouring file in the case folder: no checkpoint 2"; fi
+          fi
+          sleep 20
+        done ) & CKW=$!
+    fi
     bash carhybrid/fine_adjoint.sh; RC_FA=$?
+    [ -n "$CKW" ] && { sleep 1; kill "$CKW" 2>/dev/null; }
+    rm -rf "$RD"
+    # a case that failed after a restore never restores that checkpoint again (a broken one would fail every resume)
+    [ "$RC_FA" != 0 ] && [ -n "${FA_RESTORE_TAG:-}" ] && echo "case failed after restoring $FA_RESTORE_TAG" | store_cp - "$CK/BAD"
+    # the gradient goes to storage BEFORE its check (fix 2026-12-01): an interruption during fd_check then resumes as
+    # fd_check only (FD_ONLY above) instead of recomputing the gradient; before, out/ was stored only at the case's end
+    [ "$RC_FA" = 0 ] && { store_sync_results "$OUT" "$PREFIX/out/$NAME" && echo "gradient stored before fd_check"; }
     if [ -n "${FD:-}" ] && [ "$RC_FA" = 0 ]; then         # the geometry-free gradient check on the same car and frame
       NP=$PHYS bash carhybrid/fd_check.sh || echo "fd_check: could not be run"
     fi

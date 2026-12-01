@@ -132,6 +132,10 @@ What it means:
 
 - **No harness fix was needed for this failure.** The spot interruption was handled as designed: the partial case was
   saved and the instance terminated within the 2-minute notice.
+- **Fixed (2026-12-01, DECISIONS Z12):** the gradient is now stored before fd_check (an interruption during fd_check
+  recomputed the whole gradient on resume). Added score and colouring checkpoints, and `carhybrid/aws/autoresume.sh`,
+  which relaunches an interrupted run within about a minute. All tested locally with the real harness scripts and
+  stubbed CFD; see Z12 for what is still unverified on AWS.
 - **Found, not changed (no failure yet):** on AWS, the memory guard sees only the current run's cases. `launch.sh`
   excludes `carhybrid/results` and never sets `MEM_HISTORY` (only `run_here.sh` does). So a new phase-2 run starts
   with "no prediction yet", despite AWS_TESTS §3's "every later case is predicted from three measured points". With
