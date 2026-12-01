@@ -116,7 +116,7 @@ F1's likely cause, unverified:
 
 **Stopped by the owner at 15:19 GST** at the start of fd_check, which would have checked a broken-down gradient. Saved:
 - DAFoam's full log, the memory record and the runScript as run, in `_aws/<run>/manual_stop/`;
-- checkpoints 1 and 2 in S3, the seed for `fz_mf_fill` (Z19).
+- checkpoints 1 and 2 in S3, the seed for `fz_mf_fill` (Z21).
 
 ## 3. Cost
 

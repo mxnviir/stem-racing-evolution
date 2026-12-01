@@ -420,11 +420,11 @@ h = hashlib.sha256(open('$FX', 'rb').read()).hexdigest(); sys.exit(0 if h == m['
     # the gradient goes to storage BEFORE its check (fix 2026-12-01): an interruption during fd_check then resumes as
     # fd_check only (FD_ONLY above) instead of recomputing the gradient; before, out/ was stored only at the case's end
     [ "$RC_FA" = 0 ] && { store_sync_results "$OUT" "$PREFIX/out/$NAME" && echo "gradient stored before fd_check"; }
-    # fd_only_if_f3 (owner 2026-12-01, DECISIONS Z19): no gradient check on a drag adjoint that did not converge; the
+    # fd_only_if_f3 (owner 2026-12-01, DECISIONS Z21): no gradient check on a drag adjoint that did not converge; the
     # skip is written as fd_check.json so a resume does not run it either
     if [ -n "${FD:-}" ] && [ "$RC_FA" = 0 ] && [ "${FD_ONLY_IF_F3:-}" = 1 ] && \
        ! python3 -c "import json, sys; sys.exit(0 if json.load(open('$OUT/fine_adjoint.json')).get('F3_pass') is True else 1)" 2>/dev/null; then
-      echo '{"skipped": "F3 did not pass (fd_only_if_f3, DECISIONS Z19)", "pass": null}' > "$OUT/fd_check.json"
+      echo '{"skipped": "F3 did not pass (fd_only_if_f3, DECISIONS Z21)", "pass": null}' > "$OUT/fd_check.json"
       echo "fd_check skipped: F3 did not pass"; FD=
     fi
     if [ -n "${FD:-}" ] && [ "$RC_FA" = 0 ]; then         # the geometry-free gradient check on the same car and frame

@@ -3906,6 +3906,6 @@
  "_fz_meanflow_note": "owner 2026-12-01 (DECISIONS Z16): the mean-flow adjoint for every remaining fz_ case: 3000 iterations (earlier if the drag passes F2's test, Z15), fields averaged over 1500-3000, DAFoam from the means with 1 primal iteration. F2m (the window halves' drag within 0.10 mN) is reported, not a gate: the adjoint always runs. fz_f0_2m_mf is the first: the 2.12 M team case.",
  "_fz_f0_2m_mf_aws_max_hours": 20,
  "_fz_pc_fill_note": "owner 2026-12-01 (DECISIONS Z18): ILU fill level 2 for every mean-flow adjoint (DAFoam's advice for poorly converging flows; memory allowing). fz_gmres's cases now differ from the base only by the GMRES restart (fill1's case is superseded) and are redefined if F3 misses.",
- "_fz_mf_fill_note": "owner 2026-12-01 (DECISIONS Z19): fill level 2 broke down (PETSc reason -5 at iteration 200, both functions); the same mean-flow adjoint at ILU fill 1, then fill 0, both seeded from fz_f0_2m_mf's mesh, mean flow and colouring; fd_check only if F3 passes.",
+ "_fz_mf_fill_note": "owner 2026-12-01 (DECISIONS Z21): fill level 2 broke down (PETSc reason -5 at iteration 200, both functions); the same mean-flow adjoint at ILU fill 1, then fill 0, both seeded from fz_f0_2m_mf's mesh, mean flow and colouring; fd_check only if F3 passes.",
  "_fz_mf_fill_aws_max_hours": 16
 }

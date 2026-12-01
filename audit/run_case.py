@@ -64,6 +64,44 @@ def steadiness(F_mN, n=500, block=100):
     return {"iterations": n, "block": block, "block_means_mN": [float(x) for x in b], "span_mN": float(b.max() - b.min())}
 
 
+def mesh_fingerprint(st, logs, c):
+    """Which mesh this score ran on: a hash of the final polyMesh files (constant/, and a time-0 mesh if snappy's
+    layer stage left one), the meshing time, the layer coverage and checkMesh's counts. Two runs with the same hash
+    meshed identically (the parallel-meshing test, owner 2026-12-01)."""
+    import hashlib
+    d = {"mesh_np": int(c.get("mesh_np") or 1), "mesh_decompose": c.get("mesh_decompose") if int(c.get("mesh_np") or 1) > 1 else None}
+    h = hashlib.sha256(); files = []
+    for sub in ("constant/polyMesh", "0/polyMesh"):
+        for f in ("points", "faces", "owner", "neighbour", "boundary", "points.gz", "faces.gz", "owner.gz", "neighbour.gz"):
+            q = Path(st) / sub / f
+            if q.is_file():
+                h.update(f"{sub}/{f}".encode()); h.update(q.read_bytes()); files.append(f"{sub}/{f}")
+    d["polymesh_sha256"] = h.hexdigest() if files else None
+    d["polymesh_files"] = files
+    sn = Path(logs) / "snappyHexMesh.log"
+    if sn.exists():
+        t = sn.read_text(errors="replace")
+        m = re.findall(r"Finished meshing in = ([0-9.eE+-]+) s", t)
+        d["snappy_s"] = float(m[-1]) if m else None
+        tabs = t.split("patch  faces        layers        overall thickness")
+        if len(tabs) > 1:                                      # snappy's final layer table: patch faces target mesh [m] [%]
+            rows = re.findall(r"^(\S+)\s+(\d+)\s+(\d+)\s+([0-9.eE+-]+)\s+([0-9.eE+-]+)\s+([0-9.eE+-]+)\s*$", tabs[-1], flags=re.M)
+            pat = {r[0]: {"faces": int(r[1]), "target": int(r[2]), "layers": float(r[3]), "thickness_pct": float(r[5])} for r in rows}
+            nf = sum(v["faces"] for v in pat.values())
+            d["layers"] = pat
+            d["layer_coverage_pct"] = round(100 * sum(v["faces"] * v["layers"] / v["target"] for v in pat.values()) / nf, 2) if nf else None
+    cm = Path(logs) / "checkMesh.log"
+    if cm.exists():
+        t = cm.read_text(errors="replace")
+        for k, pat in (("cells", r"^\s*cells:\s+(\d+)"), ("points", r"^\s*points:\s+(\d+)"), ("faces", r"^\s*faces:\s+(\d+)")):
+            m = re.findall(pat, t, flags=re.M)
+            d[k] = int(m[-1]) if m else None
+        d["mesh_ok"] = "Mesh OK" in t
+        m = re.findall(r"Max skewness = ([0-9.eE+-]+)", t); d["max_skewness"] = float(m[-1]) if m else None
+        m = re.findall(r"Mesh non-orthogonality Max: ([0-9.eE+-]+)", t); d["max_nonortho"] = float(m[-1]) if m else None
+    return d
+
+
 # Owner 2026-12-01 (DECISIONS Z15): "3000 iterations, or until the last 500 iterations are drag converged, whichever
 # comes first". With SCORE_STOP_STEADY=1 a watcher reads the running solve's force history every 10 s and, once at
 # least STEADY_MIN_ITERS iterations are done and the drag's F2 test holds (the last 500 iterations in 100-iteration
@@ -210,6 +248,8 @@ def main(adj, case, out):
     env = dict(os.environ, GATE_DOMAIN_DX_MM=f"{frame_shift_mm(k, bg):.4f}", PRODCHECK_WALL_RESOLVED="1", PRODCHECK_RES="resolved",
                PRODCHECK_RESULTS=str(out), PRODCHECK_KEEP=str(out / "state"), PRODCHECK_ITERS=str(iters),
                PRODCHECK_TIMEOUT=str(c.get("timeout_s", 19000)), P2_BG_DIV=f"{bg:g}", PRODCHECK_TURB=turb)
+    if int(c.get("mesh_np") or 1) > 1:                         # parallel snappyHexMesh test (carhybrid/patch_mesh.py)
+        env.update(P2_MESH_NP=str(int(c["mesh_np"])), P2_MESH_DECOMPOSE=c.get("mesh_decompose") or "scotch")
     t = time.time()
     stop_steady = os.environ.get("SCORE_STOP_STEADY") == "1" and iters > STEADY_MIN_ITERS
     if stop_steady:
@@ -283,6 +323,7 @@ def main(adj, case, out):
             rec["kept_state"] = keep_state(st, c["keep_state"])
         except Exception as e:                                 # the score stands; the consumer sees the missing state
             rec["kept_state"] = {"error": repr(e)[:400]}
+    rec["mesh"] = mesh_fingerprint(st, out / "logs", c)
     shutil.rmtree(st, ignore_errors=True)
     (out / "result.json").write_text(json.dumps(rec, indent=1))
     print(json.dumps({k: rec.get(k) for k in ("case", "drag_mN", "drag_block_se_mN", "cells", "y_plus_max", "wall_s")}))
