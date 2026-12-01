@@ -2852,6 +2852,24 @@
     "grid": "24,9,12,9"
    }
   ],
+  "fz_diag_snap": [
+   {
+    "name": "fz_diag_snap_team_bg12.889_k0_fill0",
+    "type": "evo",
+    "mode": "grad",
+    "kind": "surfaces",
+    "genome": "carhybrid/results/support_field_test_2026-11-29/genomes2/team_u0_base.json",
+    "id": "team",
+    "fixture": "team",
+    "k": 0,
+    "bg_div": 12.889,
+    "grid": "24,9,12,9",
+    "pc_fill": 0,
+    "funcs": "D",
+    "gmres_iters": 2000,
+    "seed_ckpt": "fz_f0_2m_20261201T063221Z/fz_f0_team_bg12.889_k0"
+   }
+  ],
   "fz_mf_fill": [
    {
     "name": "fz_f0_team_bg12.889_k0_mf_fill1",
@@ -3907,5 +3925,7 @@
  "_fz_f0_2m_mf_aws_max_hours": 20,
  "_fz_pc_fill_note": "owner 2026-12-01 (DECISIONS Z18): ILU fill level 2 for every mean-flow adjoint (DAFoam's advice for poorly converging flows; memory allowing). fz_gmres's cases now differ from the base only by the GMRES restart (fill1's case is superseded) and are redefined if F3 misses.",
  "_fz_mf_fill_note": "owner 2026-12-01 (DECISIONS Z21): fill level 2 broke down (PETSc reason -5 at iteration 200, both functions); the same mean-flow adjoint at ILU fill 1, then fill 0, both seeded from fz_f0_2m_mf's mesh, mean flow and colouring; fd_check only if F3 passes.",
- "_fz_mf_fill_aws_max_hours": 16
+ "_fz_mf_fill_aws_max_hours": 16,
+ "_fz_diag_snap_note": "owner 2026-12-01 (DECISIONS Z23): diagnostic, not a gate. Does the steady adjoint converge on the plain (un-averaged) flow? The 2.12 M team case's 1000-iteration snapshot (fz_f0_2m's checkpoints: state, DAFoam case, colouring), ILU fill 0, drag only, at most 2000 GMRES iterations. Compare with fz_mf_fill fill 0 on the averaged flow (-2.1 % in 6000).",
+ "_fz_diag_snap_aws_max_hours": 4
 }
