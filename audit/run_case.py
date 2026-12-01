@@ -117,8 +117,6 @@ def main(adj, case, out):
     # SCORE_ITERS (owner 2026-12-01, DECISIONS Z14): a longer cold solve for a better-converged state; the score stays
     # the mean of the LAST 800 iterations and F2 the last 500 (both unchanged). Default 1000 = the protocol above.
     iters = int(os.environ.get("SCORE_ITERS") or 1000)
-    if iters != 1000:
-        rec["protocol"] = f"fresh wall-resolved mesh, production linearUpwind, cold, {iters} its, score = mean of the last 800 its"
     py = sys.executable
     design = c["design"]
     if design.startswith("seedevo:"):
@@ -169,6 +167,10 @@ def main(adj, case, out):
             raise SystemExit(f"unknown design {design}")
         else:
             folder = sp / "gate" / "original_rm"
+    # the case's own "iters" (fz_long, GitHub) wins; else SCORE_ITERS (AWS, also reaches fd_check's scores); else 1000
+    iters = int(c.get("iters") or iters)   # the protocol is 1000; longer only for the convergence tests (score = last 800)
+    if iters != 1000:
+        rec["protocol"] = f"fresh wall-resolved mesh, production linearUpwind, cold, {iters} its, score = mean of the last 800 its"
     env = dict(os.environ, GATE_DOMAIN_DX_MM=f"{frame_shift_mm(k, bg):.4f}", PRODCHECK_WALL_RESOLVED="1", PRODCHECK_RES="resolved",
                PRODCHECK_RESULTS=str(out), PRODCHECK_KEEP=str(out / "state"), PRODCHECK_ITERS=str(iters),
                PRODCHECK_TIMEOUT=str(c.get("timeout_s", 19000)), P2_BG_DIV=f"{bg:g}", PRODCHECK_TURB=turb)
@@ -187,13 +189,18 @@ def main(adj, case, out):
         rec.update(prodcheck=j, cells=j.get("n_cells"), y_plus_min=j.get("y_plus_min"), y_plus_max=j.get("y_plus_max"),
                    solver_converged=j.get("converged"))
     fs = sorted((st / "postProcessing" / "forces").glob("*/force.dat"))
+    if fs and iters != 1000:                                   # long runs: the whole force history, kept even if the solve failed
+        H = forces(fs[-1])
+        (out / "force_history.json").write_text(json.dumps({"iterations": int(len(H)), "half_car": True,
+            "drag_mN": [round(float(x) * 1e3, 4) for x in H[:, 1]],
+            "lift_mN": [round(float(x) * 1e3, 4) for x in H[:, 3]] if H.shape[1] > 3 else None}))
     if r.returncode != 0 or not fs:
         rec["error"] = "solve: " + (r.stdout + r.stderr)[-400:]
         (out / "result.json").write_text(json.dumps(rec, indent=1)); return 1
     F = forces(fs[-1])
     rec["iterations_run"] = int(len(F))
     if len(F) < iters:
-        rec["error"] = f"only {len(F)} iterations"
+        rec["error"] = f"only {len(F)} of {iters} iterations"
         (out / "result.json").write_text(json.dumps(rec, indent=1)); return 1
     m, se, blocks = score(F[:, 1] * 1e3)                       # total Fx (half car, N -> mN), as campaign_case
     rec.update(drag_mN=m, drag_block_se_mN=se, drag_blocks_mN=blocks,
