@@ -1,0 +1,124 @@
+fixture team: 95957730922b, built at 011b7d9c6f
+[fine_adjoint 08:31:32] case fz_f0_team_bg12.889_k0_i3000: layout team u zero k 0 bg_div 12.889 grid 24,9,12,9 ranks 64 (score 64) host 64 cores, 494 GB RAM, 0 GB swap, runner ec2-i-096adf3b9858796e1 (aws-ec2)
+[fine_adjoint 08:31:32] phase build
+[fine_adjoint 08:31:32] phase score
+{"case": {"name": "fz_f0_team_bg12.889_k0_i3000", "design": "folder:/opt/ch/car_fz_f0_team_bg12.889_k0_i3000/cfd", "k": 0, "bg_div": 12.889, "np": 64, "keep_state": "/opt/ch/tmp/fine_adjoint/state", "timeout_s": 60000}, "drag_mN": 229.1369171576988, "drag_block_se_mN": 0.17244144010827453, "cells": 2114219, "y_plus_max": 58.53779932776608, "wall_s": 2148.8}
+=== result
+{
+ "case": {
+  "name": "fz_f0_team_bg12.889_k0_i3000",
+  "design": "folder:/opt/ch/car_fz_f0_team_bg12.889_k0_i3000/cfd",
+  "k": 0,
+  "bg_div": 12.889,
+  "np": 64,
+  "keep_state": "/opt/ch/tmp/fine_adjoint/state",
+  "timeout_s": 60000
+ },
+ "converged": true,
+ "adjoint_repo_sha": "",
+ "protocol": "fresh wall-resolved mesh, production linearUpwind, cold, 3000 its, score = mean of the last 800 its",
+ "wall_s": 2148.8,
+ "prodcheck": {
+  "D20_half_N": 0.22899333662518126,
+  "wall_s": 2147.7,
+  "converged": true,
+  "residual_p": 0.002918058558367374,
+  "force_osc": 0.05683007222357502,
+  "force_drift": 0.0014032195019712014,
+  "run_dir": "",
+  "force_mean_stderr": 0.0013375177804731998,
+  "morph_fallback": false,
+  "folder": "/opt/ch/car_fz_f0_team_bg12.889_k0_i3000/cfd",
+  "scheme": "production linearUpwind",
+  "mesh": "fresh",
+  "resolution": "resolved",
+  "iterations": 3000,
+  "n_proc": 64,
+  "y_plus_min": 0.07476004807007404,
+  "y_plus_max": 58.53779932776608,
+  "n_cells": 2114219,
+  "run_dir_kept": "/opt/ch/repo/out/fz_f0_team_bg12.889_k0_i3000/state"
+ },
+ "cells": 2114219,
+ "y_plus_min": 0.07476004807007404,
+ "y_plus_max": 58.53779932776608,
+ "solver_converged": true,
+ "iterations_run": 3000,
+ "drag_mN": 229.1369171576988,
+ "drag_block_se_mN": 0.17244144010827453,
+ "drag_blocks_mN": [
+  229.56765875525198,
+  229.1229767523392,
+  229.13374610081127,
+  228.7232870223927
+ ],
+ "lift_mN": 88.89825993714581,
+ "steady_drag": {
+  "iterations": 500,
+  "block": 100,
+  "block_means_mN":
+[fine_adjoint 09:07:21] phase steady
+=== F2 steadiness: drag block means [229.427, 228.453, 229.815, 228.883, 228.564] span 1.362 mN -> FAIL | lift span 2.959 mN
+[fine_adjoint 09:07:21] F2 failed and this case requires it (F2_REQUIRED, owner 2026-12-01, DECISIONS Z14): no adjoint on an unsteady flow
+[fine_adjoint 09:07:21] phase make_case
+[fine_adjoint 09:07:21] phase dafoam
+[fine_adjoint 09:07:21] phase grad
+[fine_adjoint 09:07:21] phase end
+=== fine_adjoint summary
+  name: "fz_f0_team_bg12.889_k0_i3000"
+  cells: 2114219
+  y_plus_max: 58.53779932776608
+  pipeline_drag_mN: 229.1369171576988
+  pipeline_drag_se_mN: 0.17244144010827453
+  pipeline_lift_mN: 88.89825993714581
+  dafoam_D_mN: null
+  dafoam_L_mN: null
+  F1_dafoam_vs_pipeline_drag: null
+  F1_pass: null
+  lift_dafoam_vs_pipeline: null
+  F2_span_mN: 1.3615585167062818
+  F2_pass: false
+  F3_gmres_converged: {}
+  F3_pass: null
+  F3_lift_converged: null
+  lift_dropped: null
+  gmres: {}
+  gradients: null
+  primal_only: false
+  grad_json: false
+  norm_dT_du_s: null
+=== resources
+{
+ "cells": 2114219,
+ "ranks": 64,
+ "score_ranks": 64,
+ "adjoint_states": null,
+ "peak_GB_whole_machine": 10.1,
+ "peak_GB_score": 10.1,
+ "peak_GB_dafoam": null,
+ "baseline_GB": 7.2,
+ "kB_per_cell_dafoam_peak": null,
+ "estimate_GB_at_150kB_per_cell": 317.1,
+ "gmres_restart": 200,
+ "estimate_GB_krylov_basis": null,
+ "wall_s": {
+  "build": 0,
+  "score": 2149,
+  "steady": 0,
+  "make_case": 0,
+  "dafoam": 0,
+  "grad": 0
+ },
+ "score_wall_s": 2148.8,
+ "dafoam_primal_s": null,
+ "dafoam_adjoint_s": null,
+ "dafoam_adjoint_s_per_function": null,
+ "job_wall_s": 2149,
+ "host_cores": 64,
+ "host_mem_GB": 494.5,
+ "host_swap_GB": 0.0,
+ "runner": "ec2-i-096adf3b9858796e1",
+ "runner_environment": "aws-ec2",
+ "memory_samples": 215,
+ "sample_interval_s": 10
+}

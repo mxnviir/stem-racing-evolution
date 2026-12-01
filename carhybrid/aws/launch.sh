@@ -96,10 +96,11 @@ FROZEN=${FROZEN:-$(python3 -c "import json; print(json.load(open('carhybrid/fixt
 if [ "$FROZEN" != head ]; then
   git cat-file -e "$FROZEN^{commit}" 2>/dev/null || { echo "frozen commit $FROZEN is not in this clone: git fetch"; exit 1; }
   git archive "$FROZEN" | tar -x -C "$WORKD/repo" --exclude="carhybrid/results" --exclude="audit/results"
-  # the harness from HEAD: the AWS scripts, the job scripts, the fixtures, the batches, the gradient check
+  # the harness from HEAD: the AWS scripts, the job scripts, the fixtures, the batches, the gradient check, and
+  # audit/run_case.py (DECISIONS Z14: identical to the frozen one but for SCORE_ITERS, default 1000)
   HARNESS=$(for p in carhybrid/aws carhybrid/cloud carhybrid/fixtures carhybrid/fine_adjoint.sh carhybrid/fd_check.py \
                      carhybrid/fd_check.sh carhybrid/patch_daf.py carhybrid/request.json carhybrid/evolve/batches \
-                     carhybrid/loop/batches; do [ -z "$(git ls-tree HEAD "$p")" ] || echo "$p"; done)
+                     carhybrid/loop/batches audit/run_case.py; do [ -z "$(git ls-tree HEAD "$p")" ] || echo "$p"; done)
   # shellcheck disable=SC2086
   git archive HEAD $HARNESS | tar -x -C "$WORKD/repo"
   say "code: frozen at ${FROZEN:0:10} + harness from HEAD $(git rev-parse --short HEAD)"

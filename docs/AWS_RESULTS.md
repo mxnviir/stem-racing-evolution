@@ -60,6 +60,29 @@ What the partial case already shows:
 - **F1 on the primal:** DAFoam's drag is 229.18 mN, against the pipeline's 231.94 mN (−1.19 %). The gate's own value
   comes from the finished case.
 
+## 2b. fz_f0_2m_i3k: the 2.12 M team score at 3,000 iterations (2026-12-01, run fz_f0_2m_i3k_20261201T082752Z)
+
+r8a.16xlarge spot, 64 ranks. Score wall time 2,149 s: meshing ~21 min on one core, 3,000 iterations ~14 min. Peak
+10.1 GB (score only). **F2 failed**, so **no adjoint ran** (rule `f2_required`, DECISIONS Z14).
+
+| iterations | drag spread of the last 500 (5 blocks of 100), mN | lift spread, mN |
+|---|---|---|
+| 1,000 | 4.56 | 9.09 |
+| 1,500 | 1.99 | 6.26 |
+| 2,000 | 2.94 | 6.57 |
+| 2,500 | 4.12 | 8.13 |
+| 3,000 | **1.36** (gate ≤ 0.10) | 2.96 |
+
+Read from `force_history.json` (all 3,000 iterations):
+- **The drag oscillates and does not decay.**
+  - Dominant period ~61 iterations (autocorrelation 0.48).
+  - Over iterations 1,000–3,000: SD 2.96 mN, range 222.5–239.3 mN. Lift SD 9.7 mN.
+  - The 100-iteration block means wander between 228.3 and 232.5 mN.
+- **Long averages are stable:** iterations 1,000–2,000 average 229.73 mN and 2,000–3,000 average 229.67 mN.
+  The protocol score (the last 800 iterations) is 229.14 mN, block SE 0.17.
+- Conclusion: more iterations do not make this flow steady; it is an unsteady flow computed with a steady solver.
+  The owner decides the approach (`docs/AWS_PLAN.md` D1); the mean-flow adjoint over a long window is proposed.
+
 ## 3. Cost
 
 | item | USD | source |

@@ -107,14 +107,66 @@ d, l = r.get("steady_drag") or {}, r.get("steady_lift") or {}
 s = {"gate": "F2 (mark A1): 100-iteration block means span <= 0.10 mN over the last 500 iterations (half car)",
      "drag": d, "lift": l, "span_mN": d.get("span_mN"), "lift_span_mN": l.get("span_mN"),
      "pass": d.get("span_mN") is not None and d["span_mN"] <= 0.10}
+mf = r.get("meanflow")
+if mf:   # mean-flow mode (owner 2026-12-01, DECISIONS Z16): the adjoint's state is the window mean. How reproducible it
+         # is: do the two halves of the averaging window agree within 0.10 mN? REPORTED, not a gate: the owner chose to
+         # let F3 and fd_check judge (mean-flow cases carry no f2_required). Plain F2 is kept as information.
+    h1, h2 = mf["halves_drag_mN"]
+    s.update(gate="F2m (mean-flow mode, DECISIONS Z16): the drag means of the two halves of the averaging window "
+                  f"(iterations {mf['end'] - mf['window']}-{mf['end']}) agree within 0.10 mN (half car); reported, not a gate (owner)",
+             F2_classic={"span_mN": d.get("span_mN"), "pass": s["pass"]}, halves_drag_mN=[h1, h2],
+             halves_diff_mN=abs(h1 - h2), pass_=abs(h1 - h2) <= 0.10)
+    s["pass"] = s.pop("pass_")
 (o / "steady.json").write_text(json.dumps(s, indent=1))
 print("=== F2 steadiness: drag block means", [round(x, 3) for x in d.get("block_means_mN", [])], "span",
       round(d.get("span_mN") or float("nan"), 3), "mN ->", "PASS" if s["pass"] else "FAIL",
       "| lift span", round(l.get("span_mN") or float("nan"), 3), "mN")
+if mf:
+    print("=== F2m (mean-flow): window halves", [round(x, 3) for x in s["halves_drag_mN"]], "diff",
+          round(s["halves_diff_mN"], 3), "mN ->", "PASS" if s["pass"] else "FAIL")
 PY
 
 # ---------------------------------------------------------------- 3. DAFoam on the kept state
+if [ -z "${STOP:-}" ] && [ "${F2_REQUIRED:-}" = 1 ] && ! $PY -c "import json, sys; sys.exit(0 if json.load(open('$OUT/steady.json')).get('pass') else 1)"; then
+  say "F2 failed and this case requires it (F2_REQUIRED, owner 2026-12-01, DECISIONS Z14): no adjoint on an unsteady flow"; STOP=1
+fi
 phase make_case
+if [ -z "${STOP:-}" ] && [ -n "${CARHYBRID_MEANFLOW_START:-}" ]; then
+  # mean-flow adjoint (owner 2026-12-01, DECISIONS Z16): the score's averaged fields (fieldAverage, patch_daf MF1-MF3:
+  # <f>Mean, ASCII) replace the last iteration's INTERNAL values of U, p, k, omega, nut and phi; each file keeps its
+  # own boundary conditions (a Mean field's boundaries are generic "calculated" ones). The snapshot stays as <f>.inst.
+  $PY - "$WORK/state" "$OUT/meanflow.json" <<'PY' || { say "mean-flow state could not be built: stop"; STOP=1; }
+import json, re, sys
+from pathlib import Path
+st, out = Path(sys.argv[1]), Path(sys.argv[2])
+t = max((p for p in st.iterdir() if p.is_dir() and re.fullmatch(r"\d+", p.name) and p.name != "0"), key=lambda p: int(p.name))
+def internal(text, name):
+    if re.search(r"^\s*format\s+binary\s*;", text, re.M):
+        raise SystemExit(f"{name} is binary: the mean-flow solve must write ASCII (patch_daf MF2)")
+    i = re.search(r"^internalField\b", text, re.M); j = re.search(r"^boundaryField\b", text, re.M)
+    if not i or not j or j.start() < i.start():
+        raise SystemExit(f"{name}: no internalField / boundaryField")
+    return i.start(), j.start()
+done = {}
+for f in ("U", "p", "k", "omega", "nut", "phi"):
+    a, m = t / f, t / f"{f}Mean"
+    if not (a.exists() and m.exists()):
+        continue
+    A, M = a.read_text(), m.read_text()
+    ia, ja = internal(A, f); im, jm = internal(M, f + "Mean")
+    na = re.search(r"\n\s*(\d+)\s*\n\s*\(", A[ia:ja]); nm = re.search(r"\n\s*(\d+)\s*\n\s*\(", M[im:jm])
+    if na and nm and na.group(1) != nm.group(1):
+        raise SystemExit(f"{f}: {na.group(1)} internal values but {f}Mean has {nm.group(1)}")
+    (t / f"{f}.inst").write_text(A)
+    a.write_text(A[:ia] + M[im:jm] + A[ja:])
+    done[f] = int(nm.group(1)) if nm else "uniform"
+if not done:
+    print(f"no <field>Mean in {t}: the solve stopped steady before the averaging window, the state is the last iteration")
+else:
+    print(f"mean-flow state at {t.name}: {done}")
+json.dump({"time": t.name, "fields_from_mean": done}, open(out, "w"), indent=1)
+PY
+fi
 if [ -z "${STOP:-}" ]; then
   $PY carhybrid/patch_daf.py "$ADJ" || { say "patch_daf failed"; STOP=1; }
 fi

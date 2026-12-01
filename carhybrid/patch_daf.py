@@ -262,6 +262,89 @@ _MD.DAFoamSolver.solve_linear = _solve_linear
             print("[openfoam_case] snappy wrote the final points to 0/polyMesh: moved to constant/polyMesh", flush=True)
 ''',
     ),
+    dict(
+        # owner 2026-12-01 (DECISIONS Z15): a solve audit/run_case.py stopped on purpose because its drag passed F2's
+        # test (it writes STEADY_STOP in the run folder, then stopAt writeNow) is a finished solve, not a time-budget
+        # checkpoint to continue. Without the marker nothing changes.
+        id="S1_steady_stop_is_complete",
+        file="part2-simulation/openfoam_case.py",
+        old='''def _checkpoint_if_short(run: Path, cfg) -> None:
+    if _latest_time(run) + 0.5 < cfg.max_iterations:
+''',
+        new='''def _checkpoint_if_short(run: Path, cfg) -> None:
+    if (run / "STEADY_STOP").exists():   # carhybrid/patch_daf.py S1: stopped on purpose, its drag settled (F2 test)
+        return
+    if _latest_time(run) + 0.5 < cfg.max_iterations:
+''',
+    ),
+    dict(
+        id="MF1_meanflow_helpers",
+        file="part2-simulation/openfoam_case.py",
+        old='''def build_transport_properties(cfg: OpenFOAMRunConfig) -> str:
+''',
+        new='''# carhybrid/patch_daf.py MF1 (owner 2026-12-01, DECISIONS Z16): the mean-flow adjoint. CARHYBRID_MEANFLOW_START=<it>
+# averages U, p, k, omega, nut and phi from that iteration to the end of the solve (fieldAverage), and the fields are
+# written as ASCII so carhybrid/fine_adjoint.sh can put the means into the DAFoam case under each file's own boundary
+# conditions. Unset: nothing changes (binary, no averaging).
+def _carhybrid_meanflow_start():
+    v = os.environ.get("CARHYBRID_MEANFLOW_START", "").strip()
+    return int(v) if v.isdigit() and int(v) > 0 else 0
+
+
+def _carhybrid_write_format():
+    return "ascii" if _carhybrid_meanflow_start() else "binary"
+
+
+def _carhybrid_meanflow():
+    t0 = _carhybrid_meanflow_start()
+    if not t0:
+        return ""
+    flds = chr(10).join(f"            {f} {{ mean on; prime2Mean off; base iteration; }}" for f in ("U", "p", "k", "omega", "nut", "phi"))
+    return f"""
+    carhybridMeanFlow
+    {{
+        type            fieldAverage;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    writeTime;
+        timeStart       {t0};
+        fields
+        (
+{flds}
+        );
+    }}"""
+
+
+def build_transport_properties(cfg: OpenFOAMRunConfig) -> str:
+''',
+    ),
+    dict(
+        id="MF2_meanflow_write_format",
+        file="part2-simulation/openfoam_case.py",
+        old='''writeFormat     binary;''',
+        new='''writeFormat     {_carhybrid_write_format()};''',
+    ),
+    dict(
+        id="MF3_meanflow_average",
+        file="part2-simulation/openfoam_case.py",
+        old='''    yPlus
+    {{
+        type            yPlus;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    writeTime;
+        log             true;
+    }}
+}}
+"""''',
+        new='''    yPlus
+    {{
+        type            yPlus;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    writeTime;
+        log             true;
+    }}{_carhybrid_meanflow()}
+}}
+"""''',
+    ),
 ]
 
 
