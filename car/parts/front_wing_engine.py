@@ -513,6 +513,10 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
         except Exception:  # noqa: BLE001
             pass
     g["T6.1_fw_tether_corridor"] = -vol if vol > 1e-3 else 1.0
+    # what T8.7 was measured on (mm), to set beside the files the referee reads
+    info["fw_t87_inputs"] = {"nose_bounds": np.round(front.bounds, 2).tolist(), "nose_mm3": round(float(abs(front.volume)), 1),
+                             "wing_bounds": np.round(wing.bounds, 2).tolist(), "wing_mm3": round(float(abs(wing.volume)), 1),
+                             "nose_faces": int(len(front.faces))}
     dn = clear_of(front)
     if dn is not None:
         g["T8.7_fw_nose"] = dn - CLEAR_MM
