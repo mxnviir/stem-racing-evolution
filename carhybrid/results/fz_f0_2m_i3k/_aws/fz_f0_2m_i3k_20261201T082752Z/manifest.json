@@ -1,0 +1,41 @@
+{
+ "run_id": "fz_f0_2m_i3k_20261201T082752Z",
+ "batch": "fz_f0_2m_i3k",
+ "cases": [
+  {
+   "name": "fz_f0_team_bg12.889_k0_i3000",
+   "type": "evo",
+   "mode": "grad",
+   "kind": "surfaces",
+   "genome": "carhybrid/results/support_field_test_2026-11-29/genomes2/team_u0_base.json",
+   "id": "team",
+   "fixture": "team",
+   "k": 0,
+   "bg_div": 12.889,
+   "grid": "24,9,12,9",
+   "fd": true,
+   "score_iters": 3000,
+   "f2_required": true
+  }
+ ],
+ "domain_m": [
+  [
+   -0.005,
+   0.0,
+   0.0
+  ],
+  [
+   0.285,
+   0.045,
+   0.066
+  ]
+ ],
+ "bg_div": 12.889,
+ "evo_sha": "vendored",
+ "adj_sha": "9ab9092debd0e0297b290d886bf45a765045448c",
+ "repo_sha": "e65d05c4ea3dfa8896ba41d67be1e351aaee47ec",
+ "py_deps": "scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma",
+ "stop_on_fail": false,
+ "note": "owner 2026-12-01 (DECISIONS Z14): the 2.12 M team case with a 3000-iteration cold score (score = last 800 its, F2 = last 500, unchanged); the adjoint runs only if F2 passes.",
+ "aws_max_hours": 20
+}

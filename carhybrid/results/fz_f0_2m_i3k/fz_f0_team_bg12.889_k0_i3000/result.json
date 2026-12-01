@@ -1,0 +1,113 @@
+{
+ "case": {
+  "name": "fz_f0_team_bg12.889_k0_i3000",
+  "design": "folder:/opt/ch/car_fz_f0_team_bg12.889_k0_i3000/cfd",
+  "k": 0,
+  "bg_div": 12.889,
+  "np": 64,
+  "keep_state": "/opt/ch/tmp/fine_adjoint/state",
+  "timeout_s": 60000
+ },
+ "converged": true,
+ "adjoint_repo_sha": "",
+ "protocol": "fresh wall-resolved mesh, production linearUpwind, cold, 3000 its, score = mean of the last 800 its",
+ "wall_s": 2148.8,
+ "prodcheck": {
+  "D20_half_N": 0.22899333662518126,
+  "wall_s": 2147.7,
+  "converged": true,
+  "residual_p": 0.002918058558367374,
+  "force_osc": 0.05683007222357502,
+  "force_drift": 0.0014032195019712014,
+  "run_dir": "",
+  "force_mean_stderr": 0.0013375177804731998,
+  "morph_fallback": false,
+  "folder": "/opt/ch/car_fz_f0_team_bg12.889_k0_i3000/cfd",
+  "scheme": "production linearUpwind",
+  "mesh": "fresh",
+  "resolution": "resolved",
+  "iterations": 3000,
+  "n_proc": 64,
+  "y_plus_min": 0.07476004807007404,
+  "y_plus_max": 58.53779932776608,
+  "n_cells": 2114219,
+  "run_dir_kept": "/opt/ch/repo/out/fz_f0_team_bg12.889_k0_i3000/state"
+ },
+ "cells": 2114219,
+ "y_plus_min": 0.07476004807007404,
+ "y_plus_max": 58.53779932776608,
+ "solver_converged": true,
+ "iterations_run": 3000,
+ "drag_mN": 229.1369171576988,
+ "drag_block_se_mN": 0.17244144010827453,
+ "drag_blocks_mN": [
+  229.56765875525198,
+  229.1229767523392,
+  229.13374610081127,
+  228.7232870223927
+ ],
+ "lift_mN": 88.89825993714581,
+ "steady_drag": {
+  "iterations": 500,
+  "block": 100,
+  "block_means_mN": [
+   229.42670955275415,
+   228.45296684245807,
+   229.81452535916435,
+   228.88275386829903,
+   228.56382017648627
+  ],
+  "span_mN": 1.3615585167062818
+ },
+ "steady_lift": {
+  "iterations": 500,
+  "block": 100,
+  "block_means_mN": [
+   89.99672075932568,
+   90.24132669523314,
+   88.7973000528394,
+   87.28246306256726,
+   88.66224795771433
+  ],
+  "span_mN": 2.9588636326658815
+ },
+ "steady_span_by_iterations_mN": {
+  "1000": {
+   "drag": 4.561255937779919,
+   "lift": 9.085453811968662
+  },
+  "1500": {
+   "drag": 1.9883934386431292,
+   "lift": 6.25659478976138
+  },
+  "2000": {
+   "drag": 2.936928481696043,
+   "lift": 6.57154238748943
+  },
+  "2500": {
+   "drag": 4.12005951823204,
+   "lift": 8.13172794190288
+  },
+  "3000": {
+   "drag": 1.3615585167062818,
+   "lift": 2.9588636326658815
+  }
+ },
+ "body_drag_mN": 77.5485625595439,
+ "wheels_drag_mN": 151.58835459815492,
+ "kept_state": {
+  "path": "/opt/ch/tmp/fine_adjoint/state",
+  "time": "3000",
+  "fields": [
+   "U",
+   "k",
+   "nut",
+   "omega",
+   "p",
+   "phi"
+  ],
+  "mesh_files_from_time_dirs": [],
+  "n_points_owner": 2284829,
+  "n_points_file": 2284829
+ }
+}
