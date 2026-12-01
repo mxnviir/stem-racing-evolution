@@ -211,6 +211,15 @@ something:
   `fz_p1f` / `fz_org_adj`.
 - **Unchanged:** `fz_f0`, including the 0.74 M case, and both of Z4's gradient checks.
 
+### Measured noise on the fixtures (fz_noise, 2026-12-01; DECISIONS G4n, `docs/AWS_RESULTS.md` §4)
+
+- Frame-to-frame scatter at 2.12 M, pooled over the 6 fixtures (frames 0–3): race time 1.32 ms on 18 dof, drag 3.52 mN,
+  lift 7.9 mN (half car). The team car is the quietest: 0.74 mN drag, 0.28 ms; OS0, OS1, OL1 and OL4 are at 3.7–4.8 mN.
+- For fd_check (predicted change ≈ 1.5 % of drag): if a moved car's score scattered like a new frame, noise alone
+  would miss the 0.5–2 band at a/2 5 % of the time on the team car at 2.12 M, 19 % at 1.24 M, and 58–68 % on OS0,
+  OS1, OL1 and OL4. This is an upper bound: fd scores share frame k0. Read T4's fd_check count with it.
+- F2 (span ≤ 0.10 mN) failed on all 28 production scores, so Z4 will most likely keep 2.12 M.
+
 ## 6. What still waits (not AWS now)
 
 Everything that builds new cars waits for the geometry engine to build legal cars again:

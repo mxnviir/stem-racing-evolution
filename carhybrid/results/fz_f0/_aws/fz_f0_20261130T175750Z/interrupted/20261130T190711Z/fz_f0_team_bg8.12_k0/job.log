@@ -1,0 +1,70 @@
+fixture team: 95957730922b, built at 011b7d9c6f
+[fine_adjoint 18:14:43] case fz_f0_team_bg8.12_k0: layout team u zero k 0 bg_div 8.12 grid 24,9,12,9 ranks 32 (score 32) host 64 cores, 493 GB RAM, 0 GB swap, runner ec2-i-08247a6e283fb0c41 (aws-ec2)
+[fine_adjoint 18:14:43] phase build
+[fine_adjoint 18:14:43] phase score
+{"case": {"name": "fz_f0_team_bg8.12_k0", "design": "folder:/opt/ch/runs/fz_f0_20261130T175750Z/car_fz_f0_team_bg8.12_k0/cfd", "k": 0, "bg_div": 8.12, "np": 32, "keep_state": "/opt/ch/runs/fz_f0_20261130T175750Z/tmp/fine_adjoint/state", "timeout_s": 60000}, "drag_mN": 231.94397935148217, "drag_block_se_mN": 0.3562835119759202, "cells": 617196, "y_plus_max": 83.43826537147797, "wall_s": 846.2}
+=== result
+{
+ "case": {
+  "name": "fz_f0_team_bg8.12_k0",
+  "design": "folder:/opt/ch/runs/fz_f0_20261130T175750Z/car_fz_f0_team_bg8.12_k0/cfd",
+  "k": 0,
+  "bg_div": 8.12,
+  "np": 32,
+  "keep_state": "/opt/ch/runs/fz_f0_20261130T175750Z/tmp/fine_adjoint/state",
+  "timeout_s": 60000
+ },
+ "converged": true,
+ "adjoint_repo_sha": "",
+ "protocol": "fresh wall-resolved mesh, production linearUpwind, cold, 1000 its, score its 200-1000",
+ "wall_s": 846.2,
+ "prodcheck": {
+  "D20_half_N": 0.23258443861036868,
+  "wall_s": 844.4,
+  "converged": true,
+  "residual_p": 0.0034869892582277567,
+  "force_osc": 0.08135852190111029,
+  "force_drift": 0.005186938580225343,
+  "run_dir": "",
+  "force_mean_stderr": 0.0033551809837082647,
+  "morph_fallback": false,
+  "folder": "/opt/ch/runs/fz_f0_20261130T175750Z/car_fz_f0_team_bg8.12_k0/cfd",
+  "scheme": "production linearUpwind",
+  "mesh": "fresh",
+  "resolution": "resolved",
+  "iterations": 1000,
+  "n_proc": 32,
+  "y_plus_min": 0.06884706879713264,
+  "y_plus_max": 83.43826537147797,
+  "n_cells": 617196,
+  "run_dir_kept": "/opt/ch/runs/fz_f0_20261130T175750Z/repo/out/fz_f0_team_bg8.12_k0/state"
+ },
+ "cells": 617196,
+ "y_plus_min": 0.06884706879713264,
+ "y_plus_max": 83.43826537147797,
+ "solver_converged": true,
+ "iterations_run": 1000,
+ "drag_mN": 231.94397935148217,
+ "drag_block_se_mN": 0.3562835119759202,
+ "drag_blocks_mN": [
+  230.9378545463366,
+  231.9965729999454,
+  232.25705124927794,
+  232.58443861036866
+ ],
+ "lift_mN": 106.85492703247348,
+ "steady_drag
+[fine_adjoint 18:28:49] phase steady
+=== F2 steadiness: drag block means [231.49, 232.208, 232.306, 232.175, 232.994] span 1.504 mN -> FAIL | lift span 3.141 mN
+[fine_adjoint 18:28:49] phase make_case
+D1_functions_D_and_L: already applied
+D1b_function_list: already applied
+D2_gmres_record: already applied
+D3_totals_per_function: already applied
+D4_mesh_check_env: already applied
+R1_ranks_shm_env: already applied
+R1b_shm_funcs: already applied
+M1_layer_points_to_constant: already applied
+case /opt/ch/runs/fz_f0_20261130T175750Z/tmp/fine_adjoint/daf from /opt/ch/runs/fz_f0_20261130T175750Z/tmp/fine_adjoint/state/1000; schemes kept:
+[fine_adjoint 18:28:49] phase dafoam
+[fine_adjoint 18:28:49] DAFoam: 32 ranks, functions D,L, primal only 0
