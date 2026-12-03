@@ -352,6 +352,7 @@ regulations' text and measured on GitHub (batches geo_fix1, geo_fix2; diagnostic
 | P13 | The CFD export counted an enclosed cavity (negative volume) as a floating piece: OS6 refused for a 4.22 mm3 void | only loose pieces count |
 
 | P14 | Referee chamber_measures took the largest hole 3 mm in from the body's back; OS9's has no bore-sized hole there and it read depth -0.001 mm, axis z 38.8, angle -175 deg: the official block 7.8 mm high, 15.8 cm3 "outside" it | the first section 3-20 mm in with a bore-sized hole (15-21 mm equivalent diameter); the old rule if none |
+| P15 | Engine and referee disagreed on T8.7 by up to 0.8 mm both ways (OS7: engine 5.20 mm, referee 4.75). The engine measured the nose and its pylons as two overlapping meshes, whose buried faces counted as joint contacts; the file is their union. And both measured wing surface buried inside the nose (a root run into it) as if air met it | the engine measures the union, as the file; both drop wing points buried in the nose or the body (T8.7 is "normal from any part of the wing's surface": buried wing is the joint). The track check keeps every point |
 
 **Phase 2 (2026-12-01), on the same branch:**
 | # | finding | what was done |

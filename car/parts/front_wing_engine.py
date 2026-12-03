@@ -499,7 +499,23 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
     # the nose and its pylons are printed as one piece (assembly unions them into nose.stl, which the referee judges):
     # one part, whose joint with the wing is the pylons' feet and wherever the wing runs into the nose. Measured apart,
     # the bare nose near a pylon's foot had no joint of its own and failed (OL1 in geo_fix3, which the referee passed)
-    front = nose if pyl is None else trimesh.util.concatenate([nose, pyl])
+    # the nose and its pylons as ONE solid, as the file the referee reads (assembly unions them): overlapping meshes kept
+    # the pylon's faces buried in the nose, which counted as joint contacts and exempted a wing root the referee measures
+    front = nose
+    if pyl is not None:
+        try:
+            front = trimesh.boolean.union([nose, pyl], engine="manifold")
+        except Exception:  # noqa: BLE001
+            front = trimesh.util.concatenate([nose, pyl])
+    # wing buried in the nose or the body that holds it is the joint, not surface the air meets (the referee drops it)
+    for holder in [front] + ([body_half_m] if body_half_m is not None else []):
+        h = holder
+        if holder is body_half_m:
+            h = body_half_m.copy(); h.apply_scale(1e3)
+        try:
+            pts = pts[_chunked(lambda q: trimesh.proximity.signed_distance(h, q), pts) <= 0.05]
+        except Exception:  # noqa: BLE001
+            pass
     # T6.1 (owner O12): the tether line runs the car's length at its centre; neither the wing nor its pylons may cross
     # the referee's bundle (y +-1, z line +-1 mm), here with 0.3 mm round it. Solid against solid: a part wholly under
     # the line does not touch it (a vertex test failed such pylons, geo_fix5).

@@ -332,6 +332,15 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
             others["nose"] = half("nose")
         if "halo" in stl:
             others["halo"] = half("halo")
+        # T8.7 is measured "normal from any part of the wing's surface": wing buried in the part that holds it (its root
+        # run into the nose or the body) is not surface the air meets, it is the joint. Measured, it read 4.4-4.75 mm
+        # from a wing root inside the nose to the pylon below (OS7, geo_fix9 / 10). The track check keeps every point.
+        for k in ("nose", "machined_body"):
+            if k in others and len(pts):
+                try:
+                    pts = pts[trimesh.proximity.signed_distance(others[k], pts) <= 0.05]
+                except Exception:  # noqa: BLE001
+                    pass
         # T8.7 joint fillet exemption (5.5 mm 3-D from where the wing's own support/nose touches it),
         # applied ONLY to that touching support/nose (not to unrelated parts like machined_body or wheels!).
         # Fixes test_legality_visibility (_foam_nose_half_width masked machined_body 2 mm behind fwing)
