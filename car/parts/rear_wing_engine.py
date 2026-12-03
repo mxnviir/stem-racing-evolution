@@ -361,6 +361,7 @@ def _build_at(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clea
     # T9.6 against its own support: the wing away from the joint (5.5 mm 3-D from tip contact) keeps 5 mm from it.
     import trimesh as _tm
     Pw_all, _ = _tm.sample.sample_surface_even(wing_tm, 2500, seed=3)
+    Pw_dense, _ = _tm.sample.sample_surface_even(wing_tm, 8000, seed=3)   # as the final gate (measure)
     # Intersect against the actual wing solid inside y <= hs - 0.5 (not its giant AABB, which formed a
     # 15 mm solid wall under dihedral/upturned tips and falsely rejected tip struts on OL3/OL5/OS4/OL1).
     span_solid = se._to_manifold(wing_tm) ^ se._box(-1e3, 1e3, -1.0, hs - 0.5, -1e3, 1e3)
@@ -440,7 +441,17 @@ def _build_at(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clea
                 return no("nothing_outside_body")
             t = wl.to_trimesh(T)
             b = t.bounds
-            if len(Pw) and _tm.proximity.closest_point(t, Pw)[1].min() < cc.CLEAR_AIR + 0.05:
+            if check_span:
+                # a tip strut: T9.6 as the final gate and the referee measure it (the wing outside 5.45 mm of where this
+                # strut touches it keeps 5 mm, on 8000 points); the fixed ball round the tip let OS2 / OS9 through here
+                # and fail the gate after (4.84 / 4.96 mm, geo_fix10)
+                S = np.vstack([t.vertices, t.sample(int(min(20000, max(3000, t.area * 4))), seed=17)])
+                sdw = _tm.proximity.signed_distance(wing_tm, S)
+                C = S[sdw > -0.5]
+                q = Pw_dense[cKDTree(C).query(Pw_dense)[0] > cc.CLEAR_AIR + 0.45] if len(C) else Pw_dense
+                if len(q) and _tm.proximity.closest_point(t, q)[1].min() < cc.CLEAR_AIR + 0.05:
+                    return no("T9.6_clear_of_own_wing")
+            elif len(Pw) and _tm.proximity.closest_point(t, Pw)[1].min() < cc.CLEAR_AIR + 0.05:
                 return no("T9.6_clear_of_own_wing")
             for k, ok in (("T9.4.1_ahead_of_ref_B", b[0, 0] >= ref_b + MARGIN_MM),
                           ("T9.4.2_overhang_or_body_back", b[1, 0] <= min(ref_b + cc.REAR_OVERHANG_MAX - MARGIN_MM, x_aft_max)),
