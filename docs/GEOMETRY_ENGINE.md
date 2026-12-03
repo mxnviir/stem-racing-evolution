@@ -130,7 +130,7 @@ was a 50 × 25 mm box).
   - `team_halo_walled`, `team_halo_face_joined`, `team_rear_supports_at_tips`;
   - T9.5.1 and T8.6.1 as the owner reads them (R13).
 - A failed check is named with where it failed. Nothing is waived silently: the searches waive only
-  T3.6_mass (met by lead) and T5.1_diameter (the 1 mm grid draws the bore 0.6 mm small), both listed in
+  T3.6_mass (met by lead) only (T5.1_diameter was waived until 2026-12-03: the exact bore cut now makes it 18.17-18.18 mm), listed in
   `layout_car.WAIVED_PREFIXES`.
 
 ### 3.5 Out to the CFD

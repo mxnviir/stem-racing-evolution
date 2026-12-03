@@ -42,7 +42,9 @@ CHAMBER_Z_MM = 31.0             # Part 1's chamber axis (geometry_contract.CHAMB
 # drilled bore (18.10-18.15 mm), which this 1 mm build grid draws 0.6 mm small -- the finalists are rebuilt
 # on the fine grid, where it is measured properly. The wheel supports are on every car (support_engine.py)
 # and every one of their rules, loads and machining checks counts.
-WAIVED_PREFIXES = ("T3.6_mass", "T5.1_diameter")
+# T5.1_diameter is no longer waived (2026-12-03): the exact bore cut (exact_zones.cut_boxes) makes every bore 18.17-18.18 mm,
+# measured on all 38 cars of geo_fix10/11 (0 cut fallbacks); the 1 mm grid alone drew it 0.6 mm small
+WAIVED_PREFIXES = ("T3.6_mass",)
 LEAD_CAP_G = None               # read from Part 1's ballast.capacity_kg("lead") at run time
 
 
