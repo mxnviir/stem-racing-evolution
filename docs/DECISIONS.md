@@ -366,7 +366,7 @@ regulations' text and measured on GitHub (batches geo_fix1, geo_fix2; diagnostic
 
 Campaign dispatch is paused (`carhybrid/DISPATCH_PAUSED`, owner 2026-11-30) until the engine builds legal again.
 
-Legal (strict referee, O12): geo_fix3 OS0, OS8; geo_fix4 OS0, OL1 (OS8 then failed T6.1 at full length; the team car failed only the engine's own T9.6, P12); geo_fix5 team, OS0, OS6, OS8; **geo_fix8 team, OS0, OS6, OS8, OL1, OL5** (5 of 18 seeds, as before d803a53, now under the strict T8.7 and the whole-length T6.1); geo_fix9 team, OS0, OS6, OS8, OL1 (OL5 0.06 mm short over its slot with the axle at R: Q6). Still failing: T8.7 to the nose on 9 seeds (0.04-1.4 mm short), wheel supports on OS3 / OS10 / OS11, OS9's block, OS4's rear wing.
+Legal (strict referee, O12): geo_fix3 OS0, OS8; geo_fix4 OS0, OL1 (OS8 then failed T6.1 at full length; the team car failed only the engine's own T9.6, P12); geo_fix5 team, OS0, OS6, OS8; **geo_fix8 team, OS0, OS6, OS8, OL1, OL5** (5 of 18 seeds, as before d803a53, now under the strict T8.7 and the whole-length T6.1); geo_fix9 team, OS0, OS6, OS8, OL1 (OL5 0.06 mm short over its slot with the axle at R: Q6); geo_fix10 team + 5 (OL5 back); **geo_fix11 team + 11 of 17 read: OL1-OL5, OS0, OS1, OS5, OS6, OS7, OS8** (P15 cleared every T8.7 failure). Then: the rear tip-strut search refuses by the referee's T9.6 (OS2, OS9) and the referee takes the piece reaching the centre as the rear wing (OS4), in geo_fix12. Earlier list, still failing at geo_fix8: T8.7 to the nose on 9 seeds (0.04-1.4 mm short), wheel supports on OS3 / OS10 / OS11, OS9's block, OS4's rear wing.
 
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
 
