@@ -611,8 +611,13 @@ def _wing_split(mesh_mm, across_centre=False):
         w, V = np.linalg.eigh(P.T @ P)
         return abs(V[1, -1]) >= np.cos(np.radians(35.0))
     el = [p for p in pieces if p.extents[1] >= WING_ELEMENT_MIN_Y_MM and along_span(p)]
-    if across_centre and any(p.bounds[0, 1] < 0.5 for p in el):
-        el = [p for p in el if p.bounds[0, 1] < 0.5]
+    if across_centre:
+        # the wing is one piece across the car and no support reaches the centre plane (team rule): the piece that does
+        # IS the wing, whatever its shape. A strongly dihedral wing failed along_span, and its tip strut (sweeping out
+        # past the tip, along y) was taken for the wing instead: OS4, geo_fix10 / 11
+        centre = [p for p in pieces if p.bounds[0, 1] < 0.5 and p.extents[1] >= WING_ELEMENT_MIN_Y_MM]
+        if centre:
+            el = centre
     rest = [p for p in pieces if not any(p is e for e in el)]
     return el, rest
 
