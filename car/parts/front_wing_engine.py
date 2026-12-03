@@ -195,7 +195,8 @@ def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None, 
 
 
 T87_PARTS = ("T8.7_fw_nose", "T8.7_fw_body")
-PLACE_BUDGET_S = 600.0      # the placement search stops after this (s), keeping its best: hard seeds took 20-45 min
+PLACE_MAX_BUILDS = 20       # the placement search builds at most this many wings, keeping its best (hard seeds took 20-45 min
+                            # at ~32); a count, not a clock, so the same genome always gets the same wing
 T87_MOVES = ((-1.0, 0.0), (1.0, 0.0), (-2.0, 0.0), (2.0, 0.0), (0.0, 2.0), (0.0, 4.0), (-2.0, 2.0), (2.0, 2.0))
 
 
@@ -211,7 +212,7 @@ def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m, judg
         return r
     import time
     t_start = time.monotonic()
-    late = lambda: time.monotonic() - t_start > PLACE_BUDGET_S          # noqa: E731
+    late = lambda: len(tried) >= PLACE_MAX_BUILDS                         # noqa: E731
     z0, gap0 = r["info"]["z_mm"], r["info"].get("te_gap_used_mm", d.te_gap_mm)
     moves = list(T87_MOVES)
     # a wing already at its lowest (5 mm over the track) that runs under the nose's belly can only go up: into
