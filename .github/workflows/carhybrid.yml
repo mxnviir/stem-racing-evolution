@@ -106,6 +106,7 @@ jobs:
           fi
           pip install $PY_DEPS
           python seedhybrid/patch_adj.py adj
+          python carhybrid/patch_mesh.py adj      # opt-in parallel snappyHexMesh (P2_MESH_NP); off by default
           case "${{ matrix.case.type }}" in dafoam|fine_adjoint) for i in 1 2 3; do docker pull -q dafoam/opt-packages:v5.1.1 && break; sleep 30; done;; esac
       - name: build the car (evolution builder) and adapt it for OpenFOAM
         timeout-minutes: 90
@@ -113,6 +114,13 @@ jobs:
         run: |
           mkdir -p out/${{ matrix.case.name }}
           rm -rf /tmp/car                                     # a self-hosted machine keeps /tmp between jobs
+          if [ -n "${{ matrix.case.fixture }}" ]; then        # frozen geometry (carhybrid/fixtures, DECISIONS Z1): nothing built
+            FX=carhybrid/fixtures/${{ matrix.case.fixture }}.tgz
+            python3 -c "import hashlib, json, sys; m = json.load(open('carhybrid/fixtures/manifest.json'))['cars']['${{ matrix.case.fixture }}']; sys.exit(0 if hashlib.sha256(open('$FX', 'rb').read()).hexdigest() == m['sha256'] and m['legal'] else 'fixture: sha256 or legality does not match the manifest')"
+            mkdir -p /tmp/car && tar -xzf $FX -C /tmp/car
+            cp /tmp/car/rec.json /tmp/car/cfd/adapt.json out/${{ matrix.case.name }}/ 2>/dev/null || true
+            echo "fixture ${{ matrix.case.fixture }} unpacked: $(sha256sum $FX | cut -c1-12)"; exit 0
+          fi
           set +e
           if [ "${{ matrix.case.type }}" = "evo" ] || [ -n "${{ matrix.case.genome }}" ]; then   # a genome (evo, or a build-only genome case)
             # carhybrid/EVOLUTION.md, DECISIONS G6: the genome is built as given (the builder's masks add or cut only what a
@@ -162,7 +170,7 @@ jobs:
           if grep -q '"screened": true' out/${{ matrix.case.name }}/result.json 2>/dev/null; then echo "screened: not scored"; exit 0; fi
           source /usr/lib/openfoam/openfoam2412/etc/bashrc || true
           export GATE_DOMAIN_JSON='${{ needs.init.outputs.domain }}'
-          python3 -c "import json; print(json.dumps({'name': '${{ matrix.case.name }}', 'design': 'folder:/tmp/car/cfd', 'k': ${{ matrix.case.k || 0 }}, 'bg_div': ${{ matrix.case.bg_div || needs.init.outputs.bgdiv }}}))" > /tmp/case.json
+          python3 -c "import json; print(json.dumps({'name': '${{ matrix.case.name }}', 'design': 'folder:/tmp/car/cfd', 'k': ${{ matrix.case.k || 0 }}, 'bg_div': ${{ matrix.case.bg_div || needs.init.outputs.bgdiv }}, 'iters': ${{ matrix.case.iters || 1000 }}, 'mesh_np': ${{ matrix.case.mesh_np || 1 }}, 'mesh_decompose': '${{ matrix.case.mesh_decompose || 'scotch' }}'}))" > /tmp/case.json
           python -W ignore audit/run_case.py adj /tmp/case.json out/${{ matrix.case.name }} | tail -1
           echo "=== result"; cat out/${{ matrix.case.name }}/result.json | head -c 1500
           echo "=== prodcheck tail"; tail -c 3000 out/${{ matrix.case.name }}/prodcheck.log || true

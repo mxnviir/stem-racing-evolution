@@ -13,7 +13,10 @@ D=carhybrid/results/$BATCH
 mkdir -p "$D/_aws/$RUN"
 aws s3 sync --only-show-errors "$P/out/" "$D/" --exclude "*" --include "*.json" --include "*.log" --include "*.out" \
     --include "*.md" --include "*.png" --include "*.npz"
-for f in manifest.json status.json instance.log boot.log DONE; do aws s3 cp --quiet "$P/$f" "$D/_aws/$RUN/$f" 2>/dev/null || true; done
+for f in manifest.json status.json instance.log boot.log DONE INTERRUPTED; do aws s3 cp --quiet "$P/$f" "$D/_aws/$RUN/$f" 2>/dev/null || true; done
+# what a spot interruption saved of the case it stopped (instance_run.sh save_interrupted)
+aws s3 sync --only-show-errors "$P/interrupted/" "$D/_aws/$RUN/interrupted/" --exclude "*" --include "*.json" --include "*.log" \
+    --include "*.npz" 2>/dev/null || true
 # GitHub refuses files over 100 MB; the workflow keeps npz up to 90 MB
 find "$D" -name "*.npz" -size +90M -print -delete | sed 's/^/too large for git, left in S3: /'
 echo "fetched into $D:"; ls "$D"

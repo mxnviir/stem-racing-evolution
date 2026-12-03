@@ -47,28 +47,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ needs.init.outputs.sha }}" }
+      - name: the fixture request (from the branch, not the frozen commit)
+        run: git show origin/${{ github.ref_name }}:carhybrid/fixtures/request.json > _req.json 2>/dev/null || (git fetch -q origin ${{ github.ref_name }} && git show FETCH_HEAD:carhybrid/fixtures/request.json > _req.json); cat _req.json
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - name: python deps
         run: |
           for i in 1 2 3 4; do sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 && break; sleep 30; done
           pip install -q $PY_DEPS
+          pip freeze | grep -iE "^(shapely|scikit-image|numba|cadquery|pandas|jax|trimesh|manifold3d|numpy|scipy)" | tee /tmp/pip_versions.txt
       - name: build ${{ matrix.car }} with the frozen builder
         run: |
           set +e
           C=${{ matrix.car }}; F=/tmp/fx/$C; mkdir -p /tmp/fx
           git rev-parse HEAD > /tmp/frozen_sha
-          if [ "$C" = team ]; then
-            python -W ignore carhybrid/make_car.py . team zero $F > /tmp/make_car.log 2>&1
-          else
-            G=carhybrid/evolve/org/genomes/$C.json
-            python -W ignore carhybrid/genome.py csg $G /tmp/genome_in.json || cp $G /tmp/genome_in.json
+          # the car's genome: carhybrid/fixtures/request.json "genomes" (e.g. the team car), else an organic seed
+          G=$(python3 -c "import json; print(((json.load(open('$GITHUB_WORKSPACE/_req.json')).get('genomes') or {}).get('$C') or {}).get('genome') or 'carhybrid/evolve/org/genomes/$C.json')")
+          PROJ=$(python3 -c "import json; print(((json.load(open('$GITHUB_WORKSPACE/_req.json')).get('genomes') or {}).get('$C') or {}).get('project') or 'csg')")
+          echo "car $C: genome $G, projection $PROJ"
+          if true; then
+            if [ "$PROJ" = none ]; then cp $G /tmp/genome_in.json
+            else python -W ignore carhybrid/genome.py csg $G /tmp/genome_in.json || cp $G /tmp/genome_in.json; fi
             python -W ignore carhybrid/make_car.py . --genome /tmp/genome_in.json $F > /tmp/make_car.log 2>&1
             cp /tmp/genome_in.json $F/genome_in.json
             python -W ignore carhybrid/genome.py fitback /tmp/genome_in.json $F/evo $F/genome.json || cp /tmp/genome_in.json $F/genome.json
             python -c "import json; print(json.load(open('$G')).get('kind') or '')" > $F/kind.txt
           fi
           tail -c 1500 /tmp/make_car.log
+          python3 -c "import json; r = json.load(open('$F/rec.json')); print(json.dumps({k: v for k, v in (r.get('checks') or r.get('gates') or {}).items() if 'halo' in k}))" 2>/dev/null || true
+          grep -iE "halo" $F/evo/run_car.log | tail -8 || true
           python3 -c "import json, sys; r = json.load(open('$F/rec.json')); print('legal', r.get('legal'), r.get('failed')); sys.exit(0 if r.get('legal') and not r.get('failed') else 1)"
       - name: pack (only what the CFD and the gradient maps read)
         run: |
@@ -95,16 +102,24 @@ jobs:
         env: { SHA: "${{ needs.init.outputs.sha }}" }
         run: |
           D=carhybrid/fixtures; mkdir -p $D
-          for d in /tmp/fx/fixture-*/; do cp $d/*.tgz $D/ 2>/dev/null; done
+          for d in /tmp/fx/fixture-*/; do cp $d/*.tgz $D/ 2>/dev/null || true; done
           FULL=$(git rev-parse "$SHA" 2>/dev/null || echo "$SHA")
           python3 - "$D" "$FULL" "${{ github.run_id }}" <<'PY'
           import hashlib, json, sys, glob, os
           d, sha, run = sys.argv[1:4]
           man = {"frozen_sha": sha, "run": run, "note": "built once by carhybrid_fixtures.yml with the builder at frozen_sha; "
                  "the AWS tests use these files and build nothing", "cars": {}}
+          old = {}
+          try: old = json.load(open(f"{d}/manifest.json"))
+          except Exception: pass
+          if old.get("frozen_sha") == sha:                   # a later run adds cars: the earlier ones stay as they were
+              man["cars"].update(old.get("cars") or {}); man["runs"] = sorted(set(old.get("runs", [old.get("run")]) + [run]) - {None})
           for p in sorted(glob.glob(f"{d}/*.tgz")):
               n = os.path.basename(p)[:-4]
-              rec = json.load(open(glob.glob(f"/tmp/fx/fixture-{n}/{n}.rec.json")[0]))
+              recs = glob.glob(f"/tmp/fx/fixture-{n}/{n}.rec.json")
+              if not recs:
+                  continue
+              rec = json.load(open(recs[0]))
               man["cars"][n] = {"sha256": hashlib.sha256(open(p, "rb").read()).hexdigest(), "bytes": os.path.getsize(p),
                                 "legal": bool(rec.get("legal")), "mass": rec.get("mass", {}).get("race_mass_g") if rec.get("mass") else None}
           json.dump(man, open(f"{d}/manifest.json", "w"), indent=1)

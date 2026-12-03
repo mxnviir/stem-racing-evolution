@@ -1,0 +1,86 @@
+{
+ "name": "fz_f0_team_bg12.889_k0_mf",
+ "cells": 2114219,
+ "y_plus_max": 59.04611292641283,
+ "pipeline_drag_mN": 230.7182844329776,
+ "pipeline_drag_se_mN": 0.2154050154053297,
+ "pipeline_lift_mN": 90.2129324176181,
+ "dafoam_D_mN": 236.46018754446584,
+ "dafoam_L_mN": 103.46952094062752,
+ "F1_dafoam_vs_pipeline_drag": 0.024887074405913534,
+ "F1_pass": false,
+ "lift_dafoam_vs_pipeline": 0.14694776200868143,
+ "F2_span_mN": 3.894383461795769,
+ "F2_pass": false,
+ "F3_gmres_converged": {
+  "D": false,
+  "L": false
+ },
+ "F3_pass": false,
+ "F3_lift_converged": false,
+ "lift_dropped": null,
+ "gmres": {
+  "D": {
+   "seconds": 697.5,
+   "error": null,
+   "iterations": 200,
+   "reason": -5,
+   "residual_norm": 0.007505000266385674,
+   "converged": false,
+   "gradient_kept_unconverged": false
+  },
+  "L": {
+   "seconds": 325.8,
+   "error": null,
+   "iterations": 400,
+   "reason": -5,
+   "residual_norm": 0.015786686000483708,
+   "converged": false,
+   "gradient_kept_unconverged": false
+  }
+ },
+ "gradients": [
+  "D",
+  "L"
+ ],
+ "primal_only": false,
+ "grad_json": true,
+ "norm_dT_du_s": 0.0017904657881092423,
+ "resources": {
+  "cells": 2114219,
+  "ranks": 64,
+  "score_ranks": 64,
+  "adjoint_states": 19327376,
+  "peak_GB_whole_machine": 402.07,
+  "peak_GB_score": 6.76,
+  "peak_GB_dafoam": 402.07,
+  "baseline_GB": 6.76,
+  "kB_per_cell_dafoam_peak": 199.4,
+  "estimate_GB_at_150kB_per_cell": 317.1,
+  "gmres_restart": 200,
+  "estimate_GB_krylov_basis": 31.08,
+  "wall_s": {
+   "build": 0,
+   "score": 0,
+   "steady": 0,
+   "make_case": 0,
+   "dafoam": 1191,
+   "grad": 16
+  },
+  "score_wall_s": 2163.1,
+  "dafoam_primal_s": 60.71122193336487,
+  "dafoam_adjoint_s": 1045.1804769039154,
+  "dafoam_adjoint_s_per_function": {
+   "D": 710.0726008415222,
+   "L": 335.102814912796
+  },
+  "job_wall_s": 1207,
+  "host_cores": 64,
+  "host_mem_GB": 494.5,
+  "host_swap_GB": 0.0,
+  "runner": "ec2-i-0c4e5e87c31d47dad",
+  "runner_environment": "aws-ec2",
+  "memory_samples": 121,
+  "sample_interval_s": 10
+ }
+}

@@ -168,6 +168,15 @@ _MD.DAFoamSolver.solve_linear = _solve_linear
     grads, gmres, secs = {}, {}, {}
     for f in FUNCS:
         ta, n0 = time.time(), len(ADJ_SOLVES)
+        # a function whose adjoint an earlier run of this same case finished (dafoam_done_<f>.npz/.json, kept by
+        # instance_run.sh's checkpoints across a spot interruption) is taken from there, not solved again
+        if os.path.exists(f"dafoam_done_{f}.json") and os.path.exists(f"dafoam_done_{f}.npz"):
+            rec = json.load(open(f"dafoam_done_{f}.json"))
+            gmres[f], secs[f] = rec["gmres"], rec["seconds"]
+            if gcomm.rank == 0:
+                grads[f] = np.load(f"dafoam_done_{f}.npz")["g"]
+                print(f"DAFOAM adjoint {f} RESTORED from dafoam_done_{f}.npz: {json.dumps(gmres[f])}", flush=True)
+            continue
         try:
             tot = prob.compute_totals(of=[f"cruise.aero_post.{f}"], wrt=["mesh.x_aero0"], get_remote=True)
             g = np.asarray(tot[(f"cruise.aero_post.{f}", "mesh.x_aero0")]).ravel()
@@ -184,6 +193,10 @@ _MD.DAFoamSolver.solve_linear = _solve_linear
         gmres[f] = rec[-1] if len(rec) == 1 else {"solves": rec, "converged": bool(rec) and all(r.get("converged") for r in rec)}
         if gcomm.rank == 0:
             print(f"DAFOAM adjoint {f}: {json.dumps(gmres[f])} ({secs[f]:.0f} s)", flush=True)
+            if f in grads:                                # this function's result, at once (json last = complete)
+                np.savez(f"dafoam_done_{f}.part.npz", g=grads[f]); os.replace(f"dafoam_done_{f}.part.npz", f"dafoam_done_{f}.npz")
+                json.dump({"gmres": gmres[f], "seconds": secs[f], "value": val.get(f)}, open(f"dafoam_done_{f}.json.part", "w"))
+                os.replace(f"dafoam_done_{f}.json.part", f"dafoam_done_{f}.json")
     t2 = time.time()
     if gcomm.rank == 0:
         X = np.concatenate(allX).reshape(-1, 3)
@@ -225,6 +238,112 @@ _MD.DAFoamSolver.solve_linear = _solve_linear
         file=RD,
         old='''docker run --rm -u dafoamuser --shm-size=2g \\''',
         new='''docker run --rm -u dafoamuser --shm-size=${DAF_SHM:-16g} ${DAF_MEM:+--memory=$DAF_MEM --memory-swap=${DAF_MEMSWAP:-$DAF_MEM}} -e DAF_FUNCS -e DAF_KEEP_UNCONVERGED -e DAF_MAX_ASPECT -e DAF_MAX_NONORTH -e DAF_MAX_SKEW -e DAF_MAX_BADFACES \\''',
+    ),
+    dict(
+        # AWS deploy 2026-11-30. snappyHexMesh -overwrite writes the LAYER stage's points to 0/polyMesh/points (time 0
+        # exists: the fields), while faces/owner/neighbour/pointLevel go to constant/polyMesh. constant/polyMesh/points
+        # keeps the SNAP stage's fewer points (team fixture, OpenFOAM 2412.260127, the build install_openfoam.sh pins:
+        # bg 4.5 120,321 vs nPoints 153,705; bg 8.12 547,252 vs 690,274). checkMesh and a serial solve read time 0 and
+        # see the right mesh; decomposePar reads constant, so it indexes past the end of the stale points: processor
+        # points of uninitialised memory (-nan, 1e-309) and SIGFPE in boundBox, for every cut tried (scotch and
+        # hierarchical, 4 to 64 ranks). This is the "intermittent" decomposePar SIGFPE of plumb2/plumb3. With the
+        # layer points moved into constant both meshes decompose at 32 and 64 ranks and checkMesh reads the same mesh.
+        # Only where the files sit changes: no cell, face or point moves.
+        id="M1_layer_points_to_constant",
+        file="part2-simulation/openfoam_case.py",
+        old='''        _run("snappyHexMesh -overwrite", run, bashrc, "snappyHexMesh.log", timeout_s)
+''',
+        new='''        _run("snappyHexMesh -overwrite", run, bashrc, "snappyHexMesh.log", timeout_s)
+        # carhybrid/patch_daf.py M1: the layer stage's points, written to 0/polyMesh, belong with its faces in constant
+        _stray = run / "0" / "polyMesh"
+        if (_stray / "points").exists():
+            shutil.move(str(_stray / "points"), str(run / "constant" / "polyMesh" / "points"))
+            shutil.rmtree(_stray, ignore_errors=True)
+            print("[openfoam_case] snappy wrote the final points to 0/polyMesh: moved to constant/polyMesh", flush=True)
+''',
+    ),
+    dict(
+        # owner 2026-12-01 (DECISIONS Z15): a solve audit/run_case.py stopped on purpose because its drag passed F2's
+        # test (it writes STEADY_STOP in the run folder, then stopAt writeNow) is a finished solve, not a time-budget
+        # checkpoint to continue. Without the marker nothing changes.
+        id="S1_steady_stop_is_complete",
+        file="part2-simulation/openfoam_case.py",
+        old='''def _checkpoint_if_short(run: Path, cfg) -> None:
+    if _latest_time(run) + 0.5 < cfg.max_iterations:
+''',
+        new='''def _checkpoint_if_short(run: Path, cfg) -> None:
+    if (run / "STEADY_STOP").exists():   # carhybrid/patch_daf.py S1: stopped on purpose, its drag settled (F2 test)
+        return
+    if _latest_time(run) + 0.5 < cfg.max_iterations:
+''',
+    ),
+    dict(
+        id="MF1_meanflow_helpers",
+        file="part2-simulation/openfoam_case.py",
+        old='''def build_transport_properties(cfg: OpenFOAMRunConfig) -> str:
+''',
+        new='''# carhybrid/patch_daf.py MF1 (owner 2026-12-01, DECISIONS Z16): the mean-flow adjoint. CARHYBRID_MEANFLOW_START=<it>
+# averages U, p, k, omega, nut and phi from that iteration to the end of the solve (fieldAverage), and the fields are
+# written as ASCII so carhybrid/fine_adjoint.sh can put the means into the DAFoam case under each file's own boundary
+# conditions. Unset: nothing changes (binary, no averaging).
+def _carhybrid_meanflow_start():
+    v = os.environ.get("CARHYBRID_MEANFLOW_START", "").strip()
+    return int(v) if v.isdigit() and int(v) > 0 else 0
+
+
+def _carhybrid_write_format():
+    return "ascii" if _carhybrid_meanflow_start() else "binary"
+
+
+def _carhybrid_meanflow():
+    t0 = _carhybrid_meanflow_start()
+    if not t0:
+        return ""
+    flds = chr(10).join(f"            {f} {{ mean on; prime2Mean off; base iteration; }}" for f in ("U", "p", "k", "omega", "nut", "phi"))
+    return f"""
+    carhybridMeanFlow
+    {{
+        type            fieldAverage;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    writeTime;
+        timeStart       {t0};
+        fields
+        (
+{flds}
+        );
+    }}"""
+
+
+def build_transport_properties(cfg: OpenFOAMRunConfig) -> str:
+''',
+    ),
+    dict(
+        id="MF2_meanflow_write_format",
+        file="part2-simulation/openfoam_case.py",
+        old='''writeFormat     binary;''',
+        new='''writeFormat     {_carhybrid_write_format()};''',
+    ),
+    dict(
+        id="MF3_meanflow_average",
+        file="part2-simulation/openfoam_case.py",
+        old='''    yPlus
+    {{
+        type            yPlus;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    writeTime;
+        log             true;
+    }}
+}}
+"""''',
+        new='''    yPlus
+    {{
+        type            yPlus;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    writeTime;
+        log             true;
+    }}{_carhybrid_meanflow()}
+}}
+"""''',
     ),
 ]
 

@@ -13,6 +13,7 @@ car/            the car builder: one set of numbers -> a whole legal car (vendor
 search/layout/  layout numbers, one car's record (layout_car), race time (race.py), named layouts
 search/shape/   the free-form body's stage-2 grid (shape_space.py)
 cfd/            CAD I/O and the closed CFD surface of a car (cadio, layout_wrap)
+methods/        one folder per optimisation method: how it works, commands, cost, status (methods/README.md)
 carhybrid/      OpenFOAM + DAFoam: adapt, score, adjoint gradient, the trust-region loop, the layout search,
                 evolution; GitHub and AWS automation (METHOD.md, LOOP.md, BO.md, EVOLUTION.md)
 audit/          the audit protocol's scoring script (fresh wall-resolved mesh, 1000 its, mean of 200-1000)

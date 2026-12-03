@@ -11,6 +11,7 @@ IID=$(aws s3 cp --quiet "$P/instance.json" - 2>/dev/null | python3 -c "import js
 echo "run $RUN  instance ${IID:-?}: $( [ -n "$IID" ] && aws ec2 describe-instances --instance-ids "$IID" \
      --query 'Reservations[0].Instances[0].State.Name' --output text 2>/dev/null || echo unknown)"
 if aws s3 cp --quiet "$P/DONE" - 2>/dev/null; then echo "(batch ended)"; fi
+if N=$(aws s3 cp --quiet "$P/INTERRUPTED" - 2>/dev/null); then echo "SPOT INTERRUPTED: $N (partial data in $P/interrupted/; resume: RESUME=$RUN bash carhybrid/aws/launch.sh <batch>)"; fi
 echo "=== status"; aws s3 cp --quiet "$P/status.json" - 2>/dev/null || echo "(no status yet: the machine is still booting / installing)"
 echo; echo "=== instance log (tail)"; aws s3 cp --quiet "$P/instance.log" - 2>/dev/null | tail -15
 echo "=== running case (tail)"; aws s3 cp --quiet "$P/current_job.log" - 2>/dev/null | tail -"${TAIL:-25}"

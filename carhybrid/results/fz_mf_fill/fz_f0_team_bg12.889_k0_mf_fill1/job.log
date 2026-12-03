@@ -1,0 +1,386 @@
+fixture team: 95957730922b, built at 011b7d9c6f
+checkpoint: seeding from fz_f0_2m_mf_20261201T092228Z/fz_f0_team_bg12.889_k0_mf (same mesh and flow; adjoint solved here)
+checkpoint: restoring ckpt_l2 from s3://carhybrid-dafoam-3aade72a/runs/fz_mf_fill_20261201T113828Z/ckpt/fz_f0_team_bg12.889_k0_mf_fill1
+[fine_adjoint 11:42:48] case fz_f0_team_bg12.889_k0_mf_fill1: layout team u zero k 0 bg_div 12.889 grid 24,9,12,9 ranks 64 (score 64) host 64 cores, 494 GB RAM, 0 GB swap, runner ec2-i-0c4e5e87c31d47dad (aws-ec2)
+[fine_adjoint 11:42:48] phase build
+[fine_adjoint 11:42:48] phase score
+[fine_adjoint 11:42:48] phase steady
+[fine_adjoint 11:42:48] phase make_case
+[fine_adjoint 11:42:48] RESTORED from checkpoint /opt/ch/tmp/restore_fz_f0_team_bg12.889_k0_mf_fill1 (2 colouring file(s)): score, F2 and the DAFoam case reused
+[fine_adjoint 11:42:48] phase dafoam
+[fine_adjoint 11:42:48] DAFoam: 64 ranks, functions D,L, primal only 0
+[ckpt 11:57:00] checkpoint 3: adjoint D solved and stored
+[fine_adjoint 12:02:38] DAFoam exit code 0
+=== DAFoam key lines
+Global Adjoint States: 19327376
+maxSkewness: 1000
+maxAspectRatio: 1000000
+maxIncorrectlyOrientedFaces: 0
+Global Adjoint States: 19327376
+maxSkewness: 1000
+maxAspectRatio: 1000000
+maxIncorrectlyOrientedFaces: 0
+        maxAspectRatio  1000000;
+        maxSkewness     1000;
+        maxIncorrectlyOrientedFaces 0;
+    Max aspect ratio = 58.10331693317018 OK.
+    Mesh non-orthogonality Max: 74.96043357401554 average: 6.095529345815758
+    Non-orthogonality check OK.
+    Max skewness = 4.103280148117421 OK.
+Mesh OK.
+Total Residual Norm2: 463389682705.07
+DAFOAM primal D_half = 0.236460 N  L_half = 0.103470 N  (61 s)
+**Completed**! Total iterations: 200. PetscConvergedReason: -5. 726.08 s
+DAFOAM adjoint D: {"seconds": 697.5, "error": null, "iterations": 200, "reason": -5, "residual_norm": 0.007505000266385674, "converged": false, "gradient_kept_unconverged": false} (710 s)
+**Completed**! Total iterations: 400. PetscConvergedReason: -5. 1062.56 s
+DAFOAM adjoint L: {"seconds": 325.8, "error": null, "iterations": 400, "reason": -5, "residual_norm": 0.015786686000483708, "converged": false, "gradient_kept_unconverged": false} (335 s)
+DAFOAM adjoint done: 36288 surface points, gradients ['D', 'L'], 1045 s
+=== DAFoam GMRES (every 500th line)
+Main iteration 0 KSP Residual norm 7.623093819368e-03 560.62 s. 
+Main iteration 200 KSP Residual norm 1.879987320906e-02 901.48 s. 
+=== DAFoam tail
+dRdWTPC: 2100 of 2556, ExecutionTime: 466.72 s
+dRdWTPC: 2200 of 2556, ExecutionTime: 486.6 s
+dRdWTPC: 2300 of 2556, ExecutionTime: 506.41 s
+dRdWTPC: 2400 of 2556, ExecutionTime: 526.59 s
+dRdWTPC: 2500 of 2556, ExecutionTime: 546.36 s
+dRdWTPC: 2555 of 2556, ExecutionTime: 557.2 s
+Solver Type: gmres
+GMRES Restart: 200
+ASM Overlap: 1
+Global PC Iters: 0
+Local PC Iters: 1
+Mat ReOrdering: rcm
+ILU PC Fill Level: 1
+GMRES Max Iterations: 6000
+GMRES Relative Tolerance: 1e-06
+GMRES Absolute Tolerance: 1e-16
+Solving Linear Equation... 558.02 s
+Main iteration 0 KSP Residual norm 7.623093819368e-03 560.62 s. 
+Main iteration 100 KSP Residual norm 7.565618948022e-03 639.62 s. 
+Main iteration 200 KSP Residual norm 6.578186953524e-313 726.08 s 
+**Completed**! Total iterations: 200. PetscConvergedReason: -5. 726.08 s
+Residual tolerance satisfied, solution finished!
+Computing d[aero_residuals]/d[aero_vol_coords]^T * psi 727.11 s
+DAFOAM adjoint D: {"seconds": 697.5, "error": null, "iterations": 200, "reason": -5, "residual_norm": 0.007505000266385674, "converged": false, "gradient_kept_unconverged": false} (710 s)
+Computing d[L]/d[aero_states]^T * psi 734.8 s
+Computing d[L]/d[aero_vol_coords]^T * psi 735.45 s
+Latest solution time 0.0001 less than 1, not renamed.
+Solving Linear Equation... 737.92 s
+Main iteration 0 KSP Residual norm 1.826797931990e-02 737.92 s. 
+Main iteration 100 KSP Residual norm 1.826081904517e-02 815.21 s. 
+Main iteration 200 KSP Residual norm 1.879987320906e-02 901.48 s. 
+Main iteration 300 KSP Residual norm 1.694924458002e-02 977.53 s. 
+Main iteration 400 KSP Residual norm 7.002586111816e-313 1062.56 s 
+**Completed**! Total iterations: 400. PetscConvergedReason: -5. 1062.56 s
+Residual tolerance satisfied, solution finished!
+Computing d[aero_residuals]/d[aero_vol_coords]^T * psi 1063.57 s
+DAFOAM adjoint L: {"seconds": 325.8, "error": null, "iterations": 400, "reason": -5, "residual_norm": 0.015786686000483708, "converged": false, "gradient_kept_unconverged": false} (335 s)
+DAFOAM adjoint done: 36288 surface points, gradients ['D', 'L'], 1045 s
+Finalising parallel run
+Finalising parallel run
+[fine_adjoint 12:02:39] phase grad
+[fine_adjoint 12:02:39] grad.py --body /opt/ch/car_fz_f0_team_bg12.889_k0_mf_fill1/evo --d20 0.46143656886595524 --l20 0.1804258648352362 --grid 24,9,12,9 --smooth 10
+[ckpt 12:02:41] checkpoint 3: adjoint L solved and stored
+{"n": 720, "n_frames": 1, "n_points_on_body": 15689, "T0_s": 0.7656120339806577, "dT_dD_s_per_N": 0.1853784737017583, "dT_dL_s_per_N": -0.002020625295973133, "dT_dm_s_per_g": 0.0, "norm_dT_du_s": 0.0017904657881092423, "largest_share": 0.17968693346582337, "run_s": 16.37}
+=== grad.json
+{
+ "grid": [
+  24,
+  9,
+  12,
+  9
+ ],
+ "n": 720,
+ "method": "lin",
+ "smooth_mm": 10.0,
+ "held_by_rules": true,
+ "hold_cells": 0.6,
+ "n_points_on_body": 15689,
+ "n_points_total": 36288,
+ "n_frames": 1,
+ "frames": [
+  {
+   "npz": "/opt/ch/repo/out/fz_f0_team_bg12.889_k0_mf_fill1/dafoam_sens.npz",
+   "n_points_on_body": 15689,
+   "n_points_total": 36288,
+   "D_half_N": 0.23646018754446585,
+   "L_half_N": 0.10346952094062752,
+   "has_lift": true,
+   "cos_dD_vs_mean": 1.0000000000000002,
+   "cos_dL_vs_mean": 1.0
+  }
+ ],
+ "cos_dD_frames": [
+  [
+   1.0000000000000002
+  ]
+ ],
+ "u": [
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0
+[fine_adjoint 12:02:55] phase end
+=== fine_adjoint summary
+  name: "fz_f0_team_bg12.889_k0_mf"
+  cells: 2114219
+  y_plus_max: 59.04611292641283
+  pipeline_drag_mN: 230.7182844329776
+  pipeline_drag_se_mN: 0.2154050154053297
+  pipeline_lift_mN: 90.2129324176181
+  dafoam_D_mN: 236.46018754446584
+  dafoam_L_mN: 103.46952094062752
+  F1_dafoam_vs_pipeline_drag: 0.024887074405913534
+  F1_pass: false
+  lift_dafoam_vs_pipeline: 0.14694776200868143
+  F2_span_mN: 3.894383461795769
+  F2_pass: false
+  F3_gmres_converged: {"D": false, "L": false}
+  F3_pass: false
+  F3_lift_converged: false
+  lift_dropped: null
+  gmres: {"D": {"seconds": 697.5, "error": null, "iterations": 200, "reason": -5, "residual_norm": 0.007505000266385674, "converged": false, "gradient_kept_unconverged": false}, "L": {"seconds": 325.8, "error": null, "iterations": 400, "reason": -5, "residual_norm": 0.015786686000483708, "converged": false, "gradient_kept_unconverged": false}}
+  gradients: ["D", "L"]
+  primal_only: false
+  grad_json: true
+  norm_dT_du_s: 0.0017904657881092423
+=== resources
+{
+ "cells": 2114219,
+ "ranks": 64,
+ "score_ranks": 64,
+ "adjoint_states": 19327376,
+ "peak_GB_whole_machine": 402.07,
+ "peak_GB_score": 6.76,
+ "peak_GB_dafoam": 402.07,
+ "baseline_GB": 6.76,
+ "kB_per_cell_dafoam_peak": 199.4,
+ "estimate_GB_at_150kB_per_cell": 317.1,
+ "gmres_restart": 200,
+ "estimate_GB_krylov_basis": 31.08,
+ "wall_s": {
+  "build": 0,
+  "score": 0,
+  "steady": 0,
+  "make_case": 0,
+  "dafoam": 1191,
+  "grad": 16
+ },
+ "score_wall_s": 2163.1,
+ "dafoam_primal_s": 60.71122193336487,
+ "dafoam_adjoint_s": 1045.1804769039154,
+ "dafoam_adjoint_s_per_function": {
+  "D": 710.0726008415222,
+  "L": 335.102814912796
+ },
+ "job_wall_s": 1207,
+ "host_cores": 64,
+ "host_mem_GB": 494.5,
+ "host_swap_GB": 0.0,
+ "runner": "ec2-i-0c4e5e87c31d47dad",
+ "runner_environment": "aws-ec2",
+ "memory_samples": 121,
+ "sample_interval_s": 10
+}
+gradient stored before fd_check
+fd_check skipped: F3 did not pass

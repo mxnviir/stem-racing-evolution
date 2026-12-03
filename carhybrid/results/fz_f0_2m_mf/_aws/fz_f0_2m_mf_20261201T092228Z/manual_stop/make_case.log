@@ -1,0 +1,15 @@
+case /opt/ch/tmp/fine_adjoint/daf from /opt/ch/tmp/fine_adjoint/state/3000; schemes kept:
+ddtSchemes      { default steadyState; }
+// Limited: one bad cell at a wing-to-nose junction blew the unlimited solve up to
+gradSchemes     { default Gauss linear; grad(U) cellLimited Gauss linear 1; }
+    default         none;
+    div(pc)         bounded Gauss upwind;
+    div(phi,U)      bounded Gauss linearUpwind grad(U);
+    div(phi,k)      bounded Gauss upwind;
+    div(phi,omega)  bounded Gauss upwind;
+    div(phi,ReThetat) bounded Gauss upwind;
+    div(phi,gammaInt) bounded Gauss upwind;
+    div((nuEff*dev2(T(grad(U))))) Gauss linear;
+laplacianSchemes { default Gauss linear limited corrected 0.5; }
+interpolationSchemes { default linear; }
+snGradSchemes   { default limited corrected 0.5; }

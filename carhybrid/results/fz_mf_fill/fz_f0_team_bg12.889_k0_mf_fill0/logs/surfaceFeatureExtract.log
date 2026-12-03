@@ -1,0 +1,150 @@
+/*---------------------------------------------------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2412                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+Build  : _b8cf4d35-20260127 OPENFOAM=2412 patch=260127 version=2412
+Arch   : "LSB;label=32;scalar=64"
+Exec   : surfaceFeatureExtract
+Date   : Dec 01 2026
+Time   : 09:26:22
+Host   : ip-172-31-3-99
+PID    : 12546
+I/O    : uncollated
+Case   : /opt/ch/repo/adj/part2-simulation/cfd_case_template/runs/run_12330_d0b87dc35719
+nProcs : 1
+trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
+allowSystemOperations : Allowing user-supplied system call operations
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+
+Note: Feature line extraction only valid on closed manifold surfaces
+
+Reading surfaceFeatureExtractDict
+
+Surfaces     : car.stl
+Output       : car
+Load options : offset
+Write options: writeObj=no writeVTK=off
+
+Statistics:
+Triangles    : 483204 in 1 region(s)
+Vertices     : 241602
+Bounding Box : (0.016956917941570282 0 0.0020013109315186739) (0.27005490660667419 0.036503318697214127 0.051201313734054565)
+
+Constructing feature set from included angle 150
+Selecting edges based purely on geometric tests: no
+
+Initial Feature set:
+    points : 416
+    edges  : 10052
+    of which
+        region edges   : 0
+        external edges : 7033
+        internal edges : 3019
+
+Final Feature set:
+    points : 10860
+    of which
+        convex             : 136
+        concave            : 106
+        mixed              : 174
+        non-feature        : 10444
+    edges  : 10052
+    of which
+        external edges     : 7033
+        internal edges     : 3019
+        flat edges         : 0
+        open edges         : 0
+        multiply connected : 0
+
+Writing extendedFeatureEdgeMesh to "/opt/ch/repo/adj/part2-simulation/cfd_case_template/runs/run_12330_d0b87dc35719/constant/extendedFeatureEdgeMesh/car.extendedFeatureEdgeMesh"
+
+Writing featureEdgeMesh to "/opt/ch/repo/adj/part2-simulation/cfd_case_template/runs/run_12330_d0b87dc35719/constant/triSurface/car.eMesh"
+Surfaces     : wheelF.stl
+Output       : wheelF
+Load options : offset
+Write options: writeObj=no writeVTK=off
+
+Statistics:
+Triangles    : 508 in 1 region(s)
+Vertices     : 256
+Bounding Box : (0.041276674717664719 0.023250000551342964 -0.00030000001424923539) (0.069523319602012634 0.036499999463558197 0.027946649119257927)
+
+Constructing feature set from included angle 150
+Selecting edges based purely on geometric tests: no
+
+Initial Feature set:
+    points : 0
+    edges  : 256
+    of which
+        region edges   : 0
+        external edges : 256
+        internal edges : 0
+
+Final Feature set:
+    points : 256
+    of which
+        convex             : 0
+        concave            : 0
+        mixed              : 0
+        non-feature        : 256
+    edges  : 256
+    of which
+        external edges     : 256
+        internal edges     : 0
+        flat edges         : 0
+        open edges         : 0
+        multiply connected : 0
+
+Writing extendedFeatureEdgeMesh to "/opt/ch/repo/adj/part2-simulation/cfd_case_template/runs/run_12330_d0b87dc35719/constant/extendedFeatureEdgeMesh/wheelF.extendedFeatureEdgeMesh"
+
+Writing featureEdgeMesh to "/opt/ch/repo/adj/part2-simulation/cfd_case_template/runs/run_12330_d0b87dc35719/constant/triSurface/wheelF.eMesh"
+Surfaces     : wheelR.stl
+Output       : wheelR
+Load options : offset
+Write options: writeObj=no writeVTK=off
+
+Statistics:
+Triangles    : 508 in 1 region(s)
+Vertices     : 256
+Bounding Box : (0.17927667498588562 0.016249999403953552 -0.00030000001424923539) (0.20752333104610443 0.033500000834465027 0.027946649119257927)
+
+Constructing feature set from included angle 150
+Selecting edges based purely on geometric tests: no
+
+Initial Feature set:
+    points : 0
+    edges  : 256
+    of which
+        region edges   : 0
+        external edges : 256
+        internal edges : 0
+
+Final Feature set:
+    points : 256
+    of which
+        convex             : 0
+        concave            : 0
+        mixed              : 0
+        non-feature        : 256
+    edges  : 256
+    of which
+        external edges     : 256
+        internal edges     : 0
+        flat edges         : 0
+        open edges         : 0
+        multiply connected : 0
+
+Writing extendedFeatureEdgeMesh to "/opt/ch/repo/adj/part2-simulation/cfd_case_template/runs/run_12330_d0b87dc35719/constant/extendedFeatureEdgeMesh/wheelR.extendedFeatureEdgeMesh"
+
+Writing featureEdgeMesh to "/opt/ch/repo/adj/part2-simulation/cfd_case_template/runs/run_12330_d0b87dc35719/constant/triSurface/wheelR.eMesh"
+ExecutionTime = 0.93999999999999995 s  ClockTime = 1 s
+
+End
+

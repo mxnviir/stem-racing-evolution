@@ -97,7 +97,72 @@ finish() {
 store_cp "$PREFIX/status.json" "$W/status.json" > /dev/null 2>&1 || true   # a resumed run keeps its record
 status setup
 ( while :; do sleep 60; push_status; done ) & PUSHER=$!
-trap 'kill $PUSHER 2>/dev/null' EXIT
+# ---------------------------------------------------------------- spot interruption (AWS deploy 2026-11-30, owner:
+# "if it is given that you have 2 minutes remaining ... it actually saves all of the important stuff and then
+# terminates the instance"). EC2 posts spot/instance-action ~2 min before it reclaims a spot instance. Every 5 s this
+# asks the metadata service; on the notice it saves the running case's partial outputs, its job log, the score /
+# DAFoam logs, the memory record and the phase times to $PREFIX/interrupted/<time>/<case>/, marks the run
+# INTERRUPTED (never DONE), and shuts down (= terminates). Finished cases are in out/ already. The partial files go to
+# interrupted/, NOT out/: RESUME skips a case whose out/<case>/fine_adjoint.json exists, and a case killed during
+# fd_check already has one locally. RESUME=<run id> then re-runs only the interrupted case. A rebalance
+# recommendation (an earlier, softer signal) only pushes the status and logs. SPOT_WATCH=0 turns it off; IMDS (tests)
+# the metadata endpoint.
+IMDS=${IMDS:-http://169.254.169.254}
+imds_get() {   # path -> body on stdout, exit 0 only on HTTP 200
+  local tok code
+  tok=$(curl -s -m 3 -X PUT "$IMDS/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 300" 2>/dev/null)
+  code=$(curl -s -m 3 -o "$W/.imds_body" -w '%{http_code}' -H "X-aws-ec2-metadata-token: $tok" "$IMDS/latest/meta-data/$1" 2>/dev/null)
+  [ "$code" = 200 ] && cat "$W/.imds_body"
+}
+save_interrupted() {   # $1 = the notice; everything here must fit well inside the 2 minutes
+  local name ts dst wk o f
+  name=$(cat "$W/current_name" 2>/dev/null || echo none); ts=$(date -u +%Y%m%dT%H%M%SZ)
+  dst=$PREFIX/interrupted/$ts/$name; wk=$W/tmp/fine_adjoint; o=$R/out/$name
+  say "SPOT INTERRUPTION notice: $1; saving case $name to $dst, then terminating"
+  status "interrupted: spot $ts" "$name"
+  python3 - "$W/status.json" "$name" "$ts" <<'PY'
+import json, sys
+p, n, ts = sys.argv[1:4]
+s = json.load(open(p)); s.setdefault("cases", {}).setdefault(n, {}).update({"interrupted": "spot " + ts})
+s.setdefault("interruptions", []).append({"case": n, "time": ts})
+json.dump(s, open(p, "w"), indent=1)
+PY
+  push_status                                             # small and first: status, instance log, the job log
+  echo "$1" | store_cp - "$PREFIX/INTERRUPTED" 2>/dev/null
+  mkdir -p "$W/interrupted"; f=$W/interrupted
+  [ -f "$W/current_job.log" ] && cp "$W/current_job.log" "$f/job.log"
+  for x in phases.txt mem.tsv make_case.log; do [ -f "$wk/$x" ] && cp "$wk/$x" "$f/${x%.*}.log"; done
+  [ -f "$wk/dafoam.out" ] && tail -c 50000000 "$wk/dafoam.out" > "$f/dafoam_partial.log"
+  echo "$1" > "$f/spot_notice.json"
+  for x in D L; do                                        # a finished adjoint function not yet in storage (checkpoint 3)
+    [ -f "$wk/daf/dafoam_done_$x.json" ] && ! store_exists "$PREFIX/ckpt/$name/dafoam_done_$x.json" \
+      && store_cp "$wk/daf/dafoam_done_$x.npz" "$PREFIX/ckpt/$name/dafoam_done_$x.npz" \
+      && store_cp "$wk/daf/dafoam_done_$x.json" "$PREFIX/ckpt/$name/dafoam_done_$x.json" && say "flushed adjoint $x checkpoint"
+  done
+  store_sync_results "$f" "$dst" 2>/dev/null
+  [ -d "$o" ] && store_sync_results "$o" "$dst/out" 2>/dev/null   # the case's own partial results (json, logs, npz)
+  [ -d "$o/fd" ] && store_sync_results "$o/fd" "$dst/out/fd" 2>/dev/null
+  say "saved; terminating"; push_status
+}
+spot_watch() {
+  local n rebal=0
+  while :; do
+    if n=$(imds_get spot/instance-action) && [ -n "$n" ]; then
+      ( save_interrupted "$n" ) & local sp=$! i
+      for i in $(seq 100); do kill -0 $sp 2>/dev/null || break; sleep 1; done   # at most 100 s of the 120
+      kill $sp 2>/dev/null
+      [ "${NO_POWEROFF:-0}" = 1 ] || { sync; shutdown -h now; }
+      return
+    fi
+    if [ $rebal = 0 ] && imds_get events/recommendations/rebalance > /dev/null; then
+      rebal=1; say "spot rebalance recommendation (interruption risk raised): status and logs pushed"; push_status
+    fi
+    sleep "${SPOT_POLL_S:-5}"
+  done
+}
+WATCHER=
+if [ "$CLOUD" = aws ] && [ "${SPOT_WATCH:-1}" = 1 ]; then spot_watch & WATCHER=$!; fi   # its lines go to the instance log
+trap 'kill $PUSHER $WATCHER 2>/dev/null' EXIT
 say "run $RUN_ID on $(nproc) cores, $(awk '/MemTotal/{printf "%.0f", $2/1048576}' /proc/meminfo) GB RAM;" \
     "$(df -h / | awk 'NR==2{print $4}') disk free; hard stop after ${MAX_HOURS:-?} h"
 
@@ -112,17 +177,21 @@ if [ "${SKIP_SETUP:-0}" != 1 ]; then
   systemctl enable --now docker
   # Python 3.11, as actions/setup-python gives the workflow (the pinned deps are tested there): uv's standalone build
   curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh || finish "failed: uv install"
-  uv python install 3.11 && uv venv -q -p 3.11 "$W/venv" || finish "failed: python 3.11"
-  . "$W/venv/bin/activate"
+  uv python install 3.11 && uv venv -q --allow-existing -p 3.11 "$VENV_DIR" || finish "failed: python 3.11"
+  . "$VENV_DIR/bin/activate"
   # shellcheck disable=SC2086
   uv pip install -q $PY_DEPS || finish "failed: python deps"
   OF_DEBS=$W/ofdebs bash adj/.github/scripts/install_openfoam.sh || finish "failed: OpenFOAM install"
   for i in 1 2 3; do docker pull -q dafoam/opt-packages:v5.1.1 && break; sleep 30; done
   docker image inspect dafoam/opt-packages:v5.1.1 > /dev/null || finish "failed: DAFoam image"
 else
-  [ -f "${VENV:-$W/venv}/bin/activate" ] && . "${VENV:-$W/venv}/bin/activate"
+  [ -f "$VENV_DIR/bin/activate" ] || finish "failed: no Python environment at $VENV_DIR (SKIP_SETUP=1 needs the one setup made)"
+  . "$VENV_DIR/bin/activate"
 fi
 python seedhybrid/patch_adj.py adj || finish "failed: patch_adj"
+# before the first score, not only before DAFoam (fine_adjoint.sh applies it again; idempotent): M1 fixes the score's
+# decomposePar (carhybrid/patch_daf.py)
+python carhybrid/patch_daf.py adj || finish "failed: patch_daf"
 # the builder is vendored in the repository (no run-time patches)
 # OpenFOAM's bashrc reads unset variables: source it without -u (as the workflow, whose steps have no -u)
 set +u; [ -f /usr/lib/openfoam/openfoam2412/etc/bashrc ] && . /usr/lib/openfoam/openfoam2412/etc/bashrc; set -u
@@ -157,7 +226,17 @@ for i, c in enumerate(m["cases"]):
            # frozen geometry (carhybrid/fixtures, owner 2026-11-30): the car is unpacked, nothing is built
            "FIXTURE": g("fixture"),
            # the geometry-free gradient check after the case (carhybrid/fd_check.sh)
-           "FD": "1" if c.get("fd") else "", "FD_TARGET": g("fd_target"), "FD_SIGMA_MM": g("fd_sigma_mm")}
+           "FD": "1" if c.get("fd") else "", "FD_TARGET": g("fd_target"), "FD_SIGMA_MM": g("fd_sigma_mm"),
+           # owner 2026-12-01 (DECISIONS Z14): the score's iterations (audit/run_case.py; also the fd scores) and
+           # "no adjoint on a flow that failed F2"
+           "SCORE_ITERS": g("score_iters"), "F2_REQUIRED": "1" if c.get("f2_required") else "",
+           # owner 2026-12-01 (DECISIONS Z15): stop the score once the last 500 iterations' drag passes F2's test
+           "SCORE_STOP_STEADY": "1" if c.get("stop_when_steady") else "",
+           # owner 2026-12-01 (DECISIONS Z16): the mean-flow adjoint: the score averages its fields from this iteration
+           # (patch_daf MF1-MF3), DAFoam starts from the means, gate F2m (fine_adjoint.sh)
+           "CARHYBRID_MEANFLOW_START": g("meanflow_start"),
+           # owner 2026-12-01 (DECISIONS Z17): start from another case's stored score, mean flow and colouring
+           "SEED_CKPT": g("seed_ckpt"), "FD_ONLY_IF_F3": "1" if c.get("fd_only_if_f3") else ""}
     (d / f"{i:02d}_{c['name']}.env").write_text("".join(f"export {k}={shlex.quote(v)}\n" for k, v in env.items()))
 PY
 STOP_ON_FAIL=$(python3 -c "import json; print(1 if json.load(open('$M')).get('stop_on_fail', True) else 0)")
@@ -172,7 +251,83 @@ for E in "$W"/cases/*.env; do
   ( . "$E"; echo "$NAME" ) > "$W/current_name"; NAME=$(cat "$W/current_name")
   status running "$NAME"; say "case $NAME: start"; push_status
   # resume (launch.sh RESUME=<run_id>): a case already finished in this run's S3 folder is not run again
-  if store_exists "$PREFIX/out/$NAME/fine_adjoint.json"; then say "case $NAME: already in storage, skipped"; continue; fi
+  # (only a case that produced its product: fine_adjoint.json is written by failed cases too, which are run again;
+  # review 2026-11-30)
+  # a case with "fd": true is finished only with its gradient check's verdict too (fd_check.json; AWS deploy
+  # 2026-11-30: a check stopped by an interruption or a harness bug is otherwise never run again)
+  # When only the check is missing, the check alone runs again on the stored score and sensitivities (FD_ONLY): the
+  # gradient itself is not recomputed.
+  WANT_FD=$( . "$E"; echo "${FD:-}" ); FD_ONLY=
+  if store_exists "$PREFIX/out/$NAME/grad.json" || store_exists "$PREFIX/out/$NAME/dafoam_primal.json"; then
+    if [ -z "$WANT_FD" ] || store_exists "$PREFIX/out/$NAME/fd_check.json"; then
+      say "case $NAME: already in storage, skipped"; continue; fi
+    FD_ONLY=1; say "case $NAME: gradient in storage, its gradient check is not: running fd_check only"
+  fi
+  # memory guard (owner 2026-11-30: the machine has 512 GB): the case's peak predicted from the cases already measured
+  # (this run's out/ and MEM_HISTORY, e.g. the repository's carhybrid/results): peak = a + b x cells, cells from
+  # bg_div by the measured power law. A case predicted over MEM_FRAC (0.92) of RAM is skipped, not run into the OOM
+  # killer hours in. MEM_GUARD=0 turns it off.
+  if [ "${MEM_GUARD:-1}" = 1 ] && [ -z "$FD_ONLY" ]; then
+    MEMV=$(python3 - "$E" "out" "${MEM_HISTORY:-}" "${MEM_FRAC:-0.92}" <<'PY'
+import glob, json, re, sys
+import numpy as np
+env, here, hist, frac = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
+kv = dict(re.findall(r"export (\w+)='?([^'\n]*)'?", open(env).read()))
+bg = float(kv.get("BG_DIV") or 12.889)
+ram = int(open("/proc/meminfo").read().split("MemTotal:")[1].split()[0]) / 1048576
+pts = []
+for f in glob.glob(f"{here}/*/fine_adjoint.json") + (glob.glob(f"{hist}/fz_*/*/fine_adjoint.json") if hist else []):
+    try:
+        j = json.load(open(f)); r = j.get("resources") or {}
+        cells, pk = j.get("cells"), r.get("peak_GB_whole_machine")
+        case = json.load(open(f.replace("fine_adjoint.json", "result.json"))).get("case") or {}
+        b = float(case.get("bg_div")) if isinstance(case, dict) and case.get("bg_div") else None
+        if cells and pk and not j.get("primal_only"):
+            pts.append((float(cells), float(pk), b))
+    except Exception:
+        pass
+# the case's cells: measured at this bg_div if any case was, else the team car's known counts (f0 note in
+# request.json, p0's 2,121,126 at 12.889), else a power law on cases >= 0.5 M cells only (a 129 k-cell smoke point
+# steepened the fit to 2.50 M at 12.889 and skipped a case that fits: review 2026-11-30)
+KNOWN = {4.5: 0.129e6, 8.12: 0.74e6, 10.23: 1.24e6, 12.889: 2.121e6}
+same = [c for c, _, b in pts if b and abs(b - bg) < 1e-3]
+big = [(c, b) for c, _, b in pts if b and c >= 0.5e6]
+if same:
+    cells = float(np.mean(same))
+elif any(abs(bg - k) < 1e-3 for k in KNOWN):
+    cells = next(v for k, v in KNOWN.items() if abs(bg - k) < 1e-3)
+elif len({b for _, b in big}) >= 2:
+    p = np.polyfit(np.log([b for _, b in big]), np.log([c for c, _ in big]), 1)
+    cells = float(np.exp(np.polyval(p, np.log(bg))))
+elif pts:
+    c0, _, b0 = max((x for x in pts if x[2]), key=lambda x: x[0], default=(pts[0][0], 0, bg))
+    cells = c0 * (bg / b0) ** 2.4
+else:
+    cells = None
+if cells is None or len({round(c) for c, _, _ in pts}) < 2:
+    print(f"ok no prediction yet ({len(pts)} measured case(s)); RAM {ram:.0f} GB"); sys.exit()
+# peak against cells: the cases >= 0.5 M cells when there are two, else all
+use = [(c, pk) for c, pk, _ in pts if c >= 0.5e6]
+if len({round(c) for c, _ in use}) < 2:
+    use = [(c, pk) for c, pk, _ in pts]
+a1, a0 = np.polyfit([c for c, _ in use], [pk for _, pk in use], 1)
+pred = a0 + a1 * cells
+print(("skip" if pred > frac * ram else "ok") + f" predicted {pred:.0f} GB at ~{cells / 1e6:.2f} M cells (RAM {ram:.0f} GB, limit {frac * ram:.0f})")
+PY
+)
+    say "case $NAME: memory: $MEMV"
+    if [[ "$MEMV" == skip* ]]; then
+      mkdir -p "out/$NAME"; echo "{\"skipped\": \"memory: $MEMV\"}" > "out/$NAME/skipped.json"
+      store_sync_results "out/$NAME" "$PREFIX/out/$NAME"
+      python3 - "$W/status.json" "$NAME" "$MEMV" <<'PY'
+import json, sys
+p, n, why = sys.argv[1:4]
+s = json.load(open(p)); s.setdefault("cases", {})[n] = {"exit": None, "skipped": "memory: " + why}
+json.dump(s, open(p, "w"), indent=1)
+PY
+      continue
+    fi
+  fi
   ( . "$E"; NP=${NP:-$PHYS}; SCORE_NP=${SCORE_NP:-$PHYS}
     export NP SCORE_NP CAR=$W/car_$NAME RUNNER_TEMP=$W/tmp ADJ=adj EVO=. OUT=out/$NAME
     rm -rf "$CAR"
@@ -198,13 +353,87 @@ h = hashlib.sha256(open('$FX', 'rb').read()).hexdigest(); sys.exit(0 if h == m['
       cp "$CAR/rec.json" "$OUT/" 2>/dev/null || true
       python -W ignore carhybrid/genome.py descr "$CAR/evo" "$OUT/descr.json" "$OUT/genome.json" || true
     fi
+    if [ -n "$FD_ONLY" ]; then                    # the stored case's score and sensitivities; the check only
+      for f in result.json dafoam_sens.npz dafoam_sens.json fine_adjoint.json grad.json resources.json steady.json; do
+        store_cp "$PREFIX/out/$NAME/$f" "$OUT/$f" 2>/dev/null || true; done
+      NP=$PHYS bash carhybrid/fd_check.sh || echo "fd_check: could not be run"
+      exit 0
+    fi
+    # checkpoints (spot interruptions, owner 2026-12-01): a resumed case does not redo what is stored. ckpt_l1 = the
+    # score's outputs + the DAFoam case as make_case built it (after the score); ckpt_l2 = the DAFoam case after its
+    # renumbering and Jacobian colouring (run_docker.sh keeps a colouring for the same mesh), written when DAFoam logs
+    # the colouring complete. GMRES itself cannot be checkpointed (DAFoam restarts it). CKPT=0 turns both off.
+    CK=$PREFIX/ckpt/$NAME; WK=$W/tmp/fine_adjoint; RD=$W/tmp/restore_$NAME; rm -rf "$RD"
+    # SEED_CKPT=<run id>/<case> (owner 2026-12-01, DECISIONS Z17): a case on the SAME car, mesh size, frame and
+    # protocol as an earlier case (fz_gmres: only the solver settings differ) starts from that case's stored score,
+    # mean flow and colouring when it has no checkpoint of its own. Its adjoint solves are never taken from the seed.
+    SRC=$CK
+    SEED=$STORE/runs/${SEED_CKPT%%/*}/ckpt/${SEED_CKPT#*/}
+    if ! store_exists "$CK/ckpt_l1.tar" && [ -n "${SEED_CKPT:-}" ] && store_exists "$SEED/ckpt_l1.tar"; then
+      SRC=$SEED; echo "checkpoint: seeding from $SEED_CKPT (same mesh and flow; adjoint solved here)"
+    fi
+    if [ "${CKPT:-1}" = 1 ] && store_exists "$SRC/ckpt_l1.tar" && ! store_exists "$SRC/BAD" && ! store_exists "$CK/BAD"; then
+      mkdir -p "$RD"; TAG=
+      store_cp "$SRC/ckpt_l1.tar" "$RD/l1.tar" && tar -xf "$RD/l1.tar" -C "$RD" && TAG=ckpt_l1; rm -f "$RD/l1.tar"
+      if [ -n "$TAG" ] && store_exists "$SRC/ckpt_l2.tar" && store_cp "$SRC/ckpt_l2.tar" "$RD/l2.tar"; then
+        rm -rf "$RD/daf" && tar -xf "$RD/l2.tar" -C "$RD" && TAG=ckpt_l2; rm -f "$RD/l2.tar"
+      fi
+      if [ -n "$TAG" ] && [ -d "$RD/daf" ]; then              # + any adjoint function already finished (patch_daf D3)
+        for x in D L; do
+          if store_exists "$CK/dafoam_done_$x.json" && store_cp "$CK/dafoam_done_$x.npz" "$RD/daf/dafoam_done_$x.npz" \
+             && store_cp "$CK/dafoam_done_$x.json" "$RD/daf/dafoam_done_$x.json"; then TAG="$TAG+$x"; fi
+        done
+      fi
+      if [ -n "$TAG" ] && [ -d "$RD/daf" ]; then export FA_RESTORE_DIR=$RD FA_RESTORE_TAG=$TAG; echo "checkpoint: restoring $TAG from $CK"
+      else echo "checkpoint: $CK could not be restored: the case runs from the start"; rm -rf "$RD"; fi
+    fi
+    CKW=
+    if [ "${CKPT:-1}" = 1 ]; then
+      export CKPT_LOCAL=$W/ckpt/$NAME; rm -rf "$CKPT_LOCAL"; mkdir -p "$CKPT_LOCAL"
+      ( l1=; l2=; case "${FA_RESTORE_TAG:-}" in ckpt_l2*) l2=stored;; esac; [ -n "${FA_RESTORE_TAG:-}" ] && l1=stored
+        while :; do                                       # until the case ends (killed below)
+          for x in D L; do                                # checkpoint 3: an adjoint function the moment it is solved
+            if [ -f "$WK/daf/dafoam_done_$x.json" ] && [ ! -f "$CKPT_LOCAL/done_$x" ]; then
+              store_cp "$WK/daf/dafoam_done_$x.npz" "$CK/dafoam_done_$x.npz" && store_cp "$WK/daf/dafoam_done_$x.json" "$CK/dafoam_done_$x.json" \
+                && { touch "$CKPT_LOCAL/done_$x"; echo "[ckpt $(date -u +%T)] checkpoint 3: adjoint $x solved and stored"; }
+            fi
+          done
+          if [ -z "$l1" ] && [ -f "$CKPT_LOCAL/ckpt_l1.tar" ]; then
+            store_cp "$CKPT_LOCAL/ckpt_l1.tar" "$CK/ckpt_l1.tar" && { l1=1; rm -f "$CKPT_LOCAL/ckpt_l1.tar"; echo "[ckpt $(date -u +%T)] checkpoint 1 (score + case) stored"; }
+          fi
+          if [ -n "$l1" ] && [ -z "$l2" ] && grep -q -F "Coloring... Completed" "$WK/dafoam.out" 2>/dev/null; then
+            if ls "$WK"/daf/*[Cc]oloring* > /dev/null 2>&1; then
+              tar -cf "$CKPT_LOCAL/ckpt_l2.tar" -C "$WK" --exclude='daf/processor*' --exclude='daf/log.*' daf \
+                && store_cp "$CKPT_LOCAL/ckpt_l2.tar" "$CK/ckpt_l2.tar" \
+                && { l2=1; echo "[ckpt $(date -u +%T)] checkpoint 2 (renumbered case + colouring $(ls "$WK"/daf/ | grep -i coloring | tr '\n' ' ')) stored, $(du -h "$CKPT_LOCAL/ckpt_l2.tar" | cut -f1)"; }
+              rm -f "$CKPT_LOCAL/ckpt_l2.tar"
+            else l2=none; echo "[ckpt] colouring complete but no colouring file in the case folder: no checkpoint 2"; fi
+          fi
+          sleep 10
+        done ) & CKW=$!
+    fi
     bash carhybrid/fine_adjoint.sh; RC_FA=$?
+    [ -n "$CKW" ] && { sleep 1; kill "$CKW" 2>/dev/null; }
+    rm -rf "$RD"
+    # a case that failed after a restore never restores that checkpoint again (a broken one would fail every resume)
+    [ "$RC_FA" != 0 ] && [ -n "${FA_RESTORE_TAG:-}" ] && echo "case failed after restoring $FA_RESTORE_TAG" | store_cp - "$CK/BAD"
+    # the gradient goes to storage BEFORE its check (fix 2026-12-01): an interruption during fd_check then resumes as
+    # fd_check only (FD_ONLY above) instead of recomputing the gradient; before, out/ was stored only at the case's end
+    [ "$RC_FA" = 0 ] && { store_sync_results "$OUT" "$PREFIX/out/$NAME" && echo "gradient stored before fd_check"; }
+    # fd_only_if_f3 (owner 2026-12-01, DECISIONS Z21): no gradient check on a drag adjoint that did not converge; the
+    # skip is written as fd_check.json so a resume does not run it either
+    if [ -n "${FD:-}" ] && [ "$RC_FA" = 0 ] && [ "${FD_ONLY_IF_F3:-}" = 1 ] && \
+       ! python3 -c "import json, sys; sys.exit(0 if json.load(open('$OUT/fine_adjoint.json')).get('F3_pass') is True else 1)" 2>/dev/null; then
+      echo '{"skipped": "F3 did not pass (fd_only_if_f3, DECISIONS Z21)", "pass": null}' > "$OUT/fd_check.json"
+      echo "fd_check skipped: F3 did not pass"; FD=
+    fi
     if [ -n "${FD:-}" ] && [ "$RC_FA" = 0 ]; then         # the geometry-free gradient check on the same car and frame
       NP=$PHYS bash carhybrid/fd_check.sh || echo "fd_check: could not be run"
     fi
     exit $RC_FA ) > "$W/current_job.log" 2>&1
   RC=$?
-  mkdir -p "out/$NAME"; cp "$W/current_job.log" "out/$NAME/job.log"; rm -f "$W/current_job.log"
+  # (an fd_check-only rerun keeps the case's own job.log in storage: its log goes beside it)
+  mkdir -p "out/$NAME"; cp "$W/current_job.log" "out/$NAME/job${FD_ONLY:+_fd_only}.log"; rm -f "$W/current_job.log"
   # the results as the workflow's collect step keeps them (json, logs, npz up to 90 MB, renders), then to S3
   store_sync_results "out/$NAME" "$PREFIX/out/$NAME"
   GATES=$(python3 - "out/$NAME/fine_adjoint.json" <<'PY'

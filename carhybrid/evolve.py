@@ -419,8 +419,9 @@ def next_batch(S):
                 mine.append(score_case(S, batch, gid, int(k), screen=False))
         # context re-tuning (DECISIONS X5): a NEW elite gets 2 children that change only the layout and wing numbers,
         # so the layout is re-judged around the body that earned its place (generic: any new elite, no cells)
-        # off by default: on the synthetic interaction problem it did not help (bumps + learned archive 70 %, with
-        # re-tuning 50 %, 20 seeds each: DECISIONS X12); --retune turns it on for the bake-off to measure
+        # off by default: on the synthetic interaction problem it did not help (the first test's 70 % against 50 % was
+        # withdrawn; redone on this code: 30 % without, 15 % with, from the team layout, not significant at 20 seeds:
+        # DECISIONS "X12 redone"); --retune turns it on for the bake-off to measure
         seen = S.setdefault("retuned", [])
         for gid_e in (archive(S, kind).values() if S.get("retune") else []):
             if gid_e not in seen and len(mine) < J - 1:

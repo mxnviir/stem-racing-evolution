@@ -1,0 +1,1862 @@
+ 
+-------------------------------------------------------------------------------
+|                               DAFoam v5.1.1                                 |
+-------------------------------------------------------------------------------
+ 
+/*---------------------------------------------------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2506                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+Build  : _615aae61d7-20250627 OPENFOAM=2506 version=v2506
+Arch   : "LSB;label=32;scalar=64"
+Exec   : decomposePar
+Date   : Dec 01 2026
+Time   : 10:03:16
+Host   : 0ece6f30bf1d
+PID    : 9152
+I/O    : uncollated
+Case   : /home/dafoamuser/case
+nProcs : 1
+trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
+allowSystemOperations : Allowing user-supplied system call operations
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+
+
+Decomposing mesh
+
+Create mesh
+
+Calculating distribution of cells
+Decomposition method scotch [64] (region region0)
+
+Finished decomposition in 5.29 s
+
+Calculating original mesh data
+
+Distributing cells to processors
+
+Distributing faces to processors
+
+Distributing points to processors
+
+Constructing processor meshes
+Reading hexRef8 data : cellLevel
+Reading hexRef8 data : pointLevel
+Reading hexRef8 data : level0Edge
+
+Processor 0
+    Number of cells = 33364
+    Number of points = 37642
+    Number of faces shared with processor 1 = 1390
+    Number of faces shared with processor 2 = 89
+    Number of faces shared with processor 3 = 1130
+    Number of faces shared with processor 4 = 962
+    Number of faces shared with processor 5 = 365
+    Number of faces shared with processor 8 = 98
+    Number of faces shared with processor 10 = 14
+    Number of faces shared with processor 16 = 1165
+    Number of faces shared with processor 17 = 48
+    Number of faces shared with processor 18 = 260
+    Number of faces shared with processor 22 = 10
+    Number of faces shared with processor 45 = 11
+    Number of faces shared with processor 48 = 108
+    Number of processor patches = 13
+    Number of processor faces = 5650
+    Number of boundary faces = 9
+
+Processor 1
+    Number of cells = 33360
+    Number of points = 39066
+    Number of faces shared with processor 0 = 1390
+    Number of faces shared with processor 2 = 535
+    Number of faces shared with processor 3 = 587
+    Number of faces shared with processor 4 = 1018
+    Number of faces shared with processor 8 = 26
+    Number of faces shared with processor 10 = 175
+    Number of faces shared with processor 12 = 285
+    Number of faces shared with processor 16 = 412
+    Number of faces shared with processor 17 = 233
+    Number of processor patches = 9
+    Number of processor faces = 4661
+    Number of boundary faces = 3324
+
+Processor 2
+    Number of cells = 32704
+    Number of points = 39633
+    Number of faces shared with processor 0 = 89
+    Number of faces shared with processor 1 = 535
+    Number of faces shared with processor 3 = 1277
+    Number of faces shared with processor 12 = 269
+    Number of faces shared with processor 17 = 120
+    Number of faces shared with processor 18 = 768
+    Number of faces shared with processor 19 = 589
+    Number of processor patches = 7
+    Number of processor faces = 3647
+    Number of boundary faces = 4786
+
+Processor 3
+    Number of cells = 33069
+    Number of points = 38671
+    Number of faces shared with processor 0 = 1130
+    Number of faces shared with processor 1 = 587
+    Number of faces shared with processor 2 = 1277
+    Number of faces shared with processor 5 = 407
+    Number of faces shared with processor 8 = 203
+    Number of faces shared with processor 9 = 138
+    Number of faces shared with processor 12 = 515
+    Number of faces shared with processor 13 = 332
+    Number of faces shared with processor 18 = 724
+    Number of faces shared with processor 19 = 50
+    Number of faces shared with processor 48 = 8
+    Number of processor patches = 11
+    Number of processor faces = 5371
+    Number of boundary faces = 1905
+
+Processor 4
+    Number of cells = 33348
+    Number of points = 37956
+    Number of faces shared with processor 0 = 962
+    Number of faces shared with processor 1 = 1018
+    Number of faces shared with processor 5 = 1122
+    Number of faces shared with processor 6 = 291
+    Number of faces shared with processor 7 = 478
+    Number of faces shared with processor 10 = 361
+    Number of faces shared with processor 41 = 6
+    Number of faces shared with processor 45 = 873
+    Number of faces shared with processor 48 = 21
+    Number of processor patches = 9
+    Number of processor faces = 5132
+    Number of boundary faces = 1448
+
+Processor 5
+    Number of cells = 33197
+    Number of points = 37915
+    Number of faces shared with processor 0 = 365
+    Number of faces shared with processor 3 = 407
+    Number of faces shared with processor 4 = 1122
+    Number of faces shared with processor 6 = 759
+    Number of faces shared with processor 7 = 197
+    Number of faces shared with processor 8 = 380
+    Number of faces shared with processor 9 = 289
+    Number of faces shared with processor 10 = 47
+    Number of faces shared with processor 11 = 379
+    Number of faces shared with processor 14 = 138
+    Number of faces shared with processor 41 = 5
+    Number of faces shared with processor 44 = 5
+    Number of faces shared with processor 45 = 804
+    Number of faces shared with processor 46 = 415
+    Number of faces shared with processor 47 = 604
+    Number of faces shared with processor 48 = 33
+    Number of processor patches = 16
+    Number of processor faces = 5949
+    Number of boundary faces = 808
+
+Processor 6
+    Number of cells = 33304
+    Number of points = 40873
+    Number of faces shared with processor 4 = 291
+    Number of faces shared with processor 5 = 759
+    Number of faces shared with processor 7 = 825
+    Number of faces shared with processor 10 = 444
+    Number of faces shared with processor 11 = 311
+    Number of faces shared with processor 14 = 507
+    Number of faces shared with processor 45 = 19
+    Number of faces shared with processor 46 = 329
+    Number of faces shared with processor 47 = 1009
+    Number of processor patches = 9
+    Number of processor faces = 4494
+    Number of boundary faces = 4330
+
+Processor 7
+    Number of cells = 32705
+    Number of points = 38129
+    Number of faces shared with processor 4 = 478
+    Number of faces shared with processor 5 = 197
+    Number of faces shared with processor 6 = 825
+    Number of faces shared with processor 45 = 440
+    Number of faces shared with processor 47 = 205
+    Number of processor patches = 5
+    Number of processor faces = 2145
+    Number of boundary faces = 4025
+
+Processor 8
+    Number of cells = 32746
+    Number of points = 38208
+    Number of faces shared with processor 0 = 98
+    Number of faces shared with processor 1 = 26
+    Number of faces shared with processor 3 = 203
+    Number of faces shared with processor 5 = 380
+    Number of faces shared with processor 9 = 1191
+    Number of faces shared with processor 10 = 453
+    Number of faces shared with processor 11 = 895
+    Number of faces shared with processor 12 = 556
+    Number of faces shared with processor 13 = 84
+    Number of processor patches = 9
+    Number of processor faces = 3886
+    Number of boundary faces = 2813
+
+Processor 9
+    Number of cells = 32704
+    Number of points = 37597
+    Number of faces shared with processor 3 = 138
+    Number of faces shared with processor 5 = 289
+    Number of faces shared with processor 8 = 1191
+    Number of faces shared with processor 11 = 201
+    Number of faces shared with processor 13 = 525
+    Number of faces shared with processor 14 = 463
+    Number of processor patches = 6
+    Number of processor faces = 2807
+    Number of boundary faces = 3206
+
+Processor 10
+    Number of cells = 32789
+    Number of points = 38836
+    Number of faces shared with processor 0 = 14
+    Number of faces shared with processor 1 = 175
+    Number of faces shared with processor 4 = 361
+    Number of faces shared with processor 5 = 47
+    Number of faces shared with processor 6 = 444
+    Number of faces shared with processor 8 = 453
+    Number of faces shared with processor 11 = 1064
+    Number of faces shared with processor 12 = 847
+    Number of faces shared with processor 14 = 128
+    Number of faces shared with processor 15 = 200
+    Number of processor patches = 10
+    Number of processor faces = 3733
+    Number of boundary faces = 3372
+
+Processor 11
+    Number of cells = 32704
+    Number of points = 37968
+    Number of faces shared with processor 5 = 379
+    Number of faces shared with processor 6 = 311
+    Number of faces shared with processor 8 = 895
+    Number of faces shared with processor 9 = 201
+    Number of faces shared with processor 10 = 1064
+    Number of faces shared with processor 14 = 961
+    Number of processor patches = 6
+    Number of processor faces = 3811
+    Number of boundary faces = 2524
+
+Processor 12
+    Number of cells = 32704
+    Number of points = 40230
+    Number of faces shared with processor 1 = 285
+    Number of faces shared with processor 2 = 269
+    Number of faces shared with processor 3 = 515
+    Number of faces shared with processor 8 = 556
+    Number of faces shared with processor 10 = 847
+    Number of faces shared with processor 13 = 1350
+    Number of faces shared with processor 15 = 603
+    Number of processor patches = 7
+    Number of processor faces = 4425
+    Number of boundary faces = 3781
+
+Processor 13
+    Number of cells = 32704
+    Number of points = 38052
+    Number of faces shared with processor 3 = 332
+    Number of faces shared with processor 8 = 84
+    Number of faces shared with processor 9 = 525
+    Number of faces shared with processor 12 = 1350
+    Number of faces shared with processor 15 = 459
+    Number of processor patches = 5
+    Number of processor faces = 2750
+    Number of boundary faces = 3633
+
+Processor 14
+    Number of cells = 32704
+    Number of points = 38480
+    Number of faces shared with processor 5 = 138
+    Number of faces shared with processor 6 = 507
+    Number of faces shared with processor 9 = 463
+    Number of faces shared with processor 10 = 128
+    Number of faces shared with processor 11 = 961
+    Number of faces shared with processor 15 = 1016
+    Number of processor patches = 6
+    Number of processor faces = 3213
+    Number of boundary faces = 3861
+
+Processor 15
+    Number of cells = 32712
+    Number of points = 38656
+    Number of faces shared with processor 10 = 200
+    Number of faces shared with processor 12 = 603
+    Number of faces shared with processor 13 = 459
+    Number of faces shared with processor 14 = 1016
+    Number of processor patches = 4
+    Number of processor faces = 2278
+    Number of boundary faces = 4113
+
+Processor 16
+    Number of cells = 33295
+    Number of points = 37241
+    Number of faces shared with processor 0 = 1165
+    Number of faces shared with processor 1 = 412
+    Number of faces shared with processor 17 = 1054
+    Number of faces shared with processor 18 = 823
+    Number of faces shared with processor 22 = 822
+    Number of faces shared with processor 23 = 575
+    Number of faces shared with processor 48 = 37
+    Number of processor patches = 7
+    Number of processor faces = 4888
+    Number of boundary faces = 708
+
+Processor 17
+    Number of cells = 33341
+    Number of points = 40592
+    Number of faces shared with processor 0 = 48
+    Number of faces shared with processor 1 = 233
+    Number of faces shared with processor 2 = 120
+    Number of faces shared with processor 16 = 1054
+    Number of faces shared with processor 18 = 883
+    Number of faces shared with processor 19 = 446
+    Number of faces shared with processor 22 = 169
+    Number of faces shared with processor 23 = 621
+    Number of faces shared with processor 29 = 333
+    Number of faces shared with processor 31 = 159
+    Number of processor patches = 10
+    Number of processor faces = 4066
+    Number of boundary faces = 4532
+
+Processor 18
+    Number of cells = 33162
+    Number of points = 38738
+    Number of faces shared with processor 0 = 260
+    Number of faces shared with processor 2 = 768
+    Number of faces shared with processor 3 = 724
+    Number of faces shared with processor 16 = 823
+    Number of faces shared with processor 17 = 883
+    Number of faces shared with processor 19 = 1259
+    Number of faces shared with processor 22 = 508
+    Number of faces shared with processor 26 = 273
+    Number of faces shared with processor 27 = 41
+    Number of faces shared with processor 30 = 109
+    Number of faces shared with processor 31 = 165
+    Number of faces shared with processor 48 = 2
+    Number of processor patches = 12
+    Number of processor faces = 5815
+    Number of boundary faces = 1786
+
+Processor 19
+    Number of cells = 32704
+    Number of points = 39330
+    Number of faces shared with processor 2 = 589
+    Number of faces shared with processor 3 = 50
+    Number of faces shared with processor 17 = 446
+    Number of faces shared with processor 18 = 1259
+    Number of faces shared with processor 29 = 486
+    Number of faces shared with processor 30 = 222
+    Number of faces shared with processor 31 = 130
+    Number of processor patches = 7
+    Number of processor faces = 3182
+    Number of boundary faces = 4719
+
+Processor 20
+    Number of cells = 33364
+    Number of points = 37163
+    Number of faces shared with processor 21 = 1260
+    Number of faces shared with processor 22 = 804
+    Number of faces shared with processor 23 = 929
+    Number of faces shared with processor 48 = 125
+    Number of processor patches = 4
+    Number of processor faces = 3118
+    Number of boundary faces = 909
+
+Processor 21
+    Number of cells = 33044
+    Number of points = 36808
+    Number of faces shared with processor 20 = 1260
+    Number of faces shared with processor 22 = 460
+    Number of faces shared with processor 23 = 232
+    Number of faces shared with processor 24 = 636
+    Number of faces shared with processor 26 = 163
+    Number of faces shared with processor 29 = 222
+    Number of faces shared with processor 48 = 44
+    Number of processor patches = 7
+    Number of processor faces = 3017
+    Number of boundary faces = 1999
+
+Processor 22
+    Number of cells = 33364
+    Number of points = 37664
+    Number of faces shared with processor 0 = 10
+    Number of faces shared with processor 16 = 822
+    Number of faces shared with processor 17 = 169
+    Number of faces shared with processor 18 = 508
+    Number of faces shared with processor 20 = 804
+    Number of faces shared with processor 21 = 460
+    Number of faces shared with processor 23 = 1662
+    Number of faces shared with processor 24 = 190
+    Number of faces shared with processor 25 = 4
+    Number of faces shared with processor 26 = 413
+    Number of faces shared with processor 27 = 338
+    Number of faces shared with processor 31 = 20
+    Number of faces shared with processor 48 = 84
+    Number of processor patches = 13
+    Number of processor faces = 5484
+    Number of boundary faces = 9
+
+Processor 23
+    Number of cells = 32704
+    Number of points = 36494
+    Number of faces shared with processor 16 = 575
+    Number of faces shared with processor 17 = 621
+    Number of faces shared with processor 20 = 929
+    Number of faces shared with processor 21 = 232
+    Number of faces shared with processor 22 = 1662
+    Number of faces shared with processor 24 = 167
+    Number of faces shared with processor 27 = 19
+    Number of faces shared with processor 28 = 87
+    Number of faces shared with processor 29 = 482
+    Number of faces shared with processor 31 = 32
+    Number of faces shared with processor 48 = 10
+    Number of processor patches = 11
+    Number of processor faces = 4816
+    Number of boundary faces = 1595
+
+Processor 24
+    Number of cells = 32710
+    Number of points = 38417
+    Number of faces shared with processor 21 = 636
+    Number of faces shared with processor 22 = 190
+    Number of faces shared with processor 23 = 167
+    Number of faces shared with processor 25 = 571
+    Number of faces shared with processor 26 = 203
+    Number of faces shared with processor 27 = 337
+    Number of faces shared with processor 28 = 528
+    Number of faces shared with processor 29 = 709
+    Number of processor patches = 8
+    Number of processor faces = 3341
+    Number of boundary faces = 3362
+
+Processor 25
+    Number of cells = 32882
+    Number of points = 38117
+    Number of faces shared with processor 22 = 4
+    Number of faces shared with processor 24 = 571
+    Number of faces shared with processor 26 = 565
+    Number of faces shared with processor 27 = 541
+    Number of faces shared with processor 28 = 764
+    Number of faces shared with processor 29 = 159
+    Number of processor patches = 6
+    Number of processor faces = 2604
+    Number of boundary faces = 3484
+
+Processor 26
+    Number of cells = 32879
+    Number of points = 38357
+    Number of faces shared with processor 18 = 273
+    Number of faces shared with processor 21 = 163
+    Number of faces shared with processor 22 = 413
+    Number of faces shared with processor 24 = 203
+    Number of faces shared with processor 25 = 565
+    Number of faces shared with processor 27 = 1138
+    Number of faces shared with processor 30 = 637
+    Number of faces shared with processor 31 = 6
+    Number of processor patches = 8
+    Number of processor faces = 3398
+    Number of boundary faces = 3258
+
+Processor 27
+    Number of cells = 33096
+    Number of points = 38540
+    Number of faces shared with processor 18 = 41
+    Number of faces shared with processor 22 = 338
+    Number of faces shared with processor 23 = 19
+    Number of faces shared with processor 24 = 337
+    Number of faces shared with processor 25 = 541
+    Number of faces shared with processor 26 = 1138
+    Number of faces shared with processor 28 = 264
+    Number of faces shared with processor 30 = 97
+    Number of faces shared with processor 31 = 795
+    Number of processor patches = 9
+    Number of processor faces = 3570
+    Number of boundary faces = 2866
+
+Processor 28
+    Number of cells = 33220
+    Number of points = 39896
+    Number of faces shared with processor 23 = 87
+    Number of faces shared with processor 24 = 528
+    Number of faces shared with processor 25 = 764
+    Number of faces shared with processor 27 = 264
+    Number of faces shared with processor 29 = 1030
+    Number of faces shared with processor 30 = 191
+    Number of faces shared with processor 31 = 870
+    Number of processor patches = 7
+    Number of processor faces = 3734
+    Number of boundary faces = 3647
+
+Processor 29
+    Number of cells = 32738
+    Number of points = 41286
+    Number of faces shared with processor 17 = 333
+    Number of faces shared with processor 19 = 486
+    Number of faces shared with processor 21 = 222
+    Number of faces shared with processor 23 = 482
+    Number of faces shared with processor 24 = 709
+    Number of faces shared with processor 25 = 159
+    Number of faces shared with processor 28 = 1030
+    Number of faces shared with processor 30 = 107
+    Number of faces shared with processor 31 = 375
+    Number of processor patches = 9
+    Number of processor faces = 3903
+    Number of boundary faces = 5276
+
+Processor 30
+    Number of cells = 32830
+    Number of points = 38357
+    Number of faces shared with processor 18 = 109
+    Number of faces shared with processor 19 = 222
+    Number of faces shared with processor 26 = 637
+    Number of faces shared with processor 27 = 97
+    Number of faces shared with processor 28 = 191
+    Number of faces shared with processor 29 = 107
+    Number of faces shared with processor 31 = 1256
+    Number of processor patches = 7
+    Number of processor faces = 2619
+    Number of boundary faces = 3660
+
+Processor 31
+    Number of cells = 32865
+    Number of points = 38907
+    Number of faces shared with processor 17 = 159
+    Number of faces shared with processor 18 = 165
+    Number of faces shared with processor 19 = 130
+    Number of faces shared with processor 22 = 20
+    Number of faces shared with processor 23 = 32
+    Number of faces shared with processor 26 = 6
+    Number of faces shared with processor 27 = 795
+    Number of faces shared with processor 28 = 870
+    Number of faces shared with processor 29 = 375
+    Number of faces shared with processor 30 = 1256
+    Number of processor patches = 10
+    Number of processor faces = 3808
+    Number of boundary faces = 2914
+
+Processor 32
+    Number of cells = 33137
+    Number of points = 38230
+    Number of faces shared with processor 33 = 1795
+    Number of faces shared with processor 34 = 28
+    Number of faces shared with processor 35 = 594
+    Number of faces shared with processor 36 = 626
+    Number of faces shared with processor 37 = 1812
+    Number of faces shared with processor 41 = 43
+    Number of faces shared with processor 48 = 120
+    Number of faces shared with processor 54 = 672
+    Number of faces shared with processor 55 = 153
+    Number of processor patches = 9
+    Number of processor faces = 5843
+    Number of boundary faces = 1290
+
+Processor 33
+    Number of cells = 33218
+    Number of points = 37161
+    Number of faces shared with processor 32 = 1795
+    Number of faces shared with processor 34 = 1200
+    Number of faces shared with processor 35 = 378
+    Number of faces shared with processor 37 = 57
+    Number of faces shared with processor 48 = 6
+    Number of faces shared with processor 49 = 5
+    Number of faces shared with processor 53 = 375
+    Number of faces shared with processor 54 = 1419
+    Number of faces shared with processor 55 = 15
+    Number of processor patches = 9
+    Number of processor faces = 5250
+    Number of boundary faces = 612
+
+Processor 34
+    Number of cells = 32843
+    Number of points = 36514
+    Number of faces shared with processor 32 = 28
+    Number of faces shared with processor 33 = 1200
+    Number of faces shared with processor 35 = 1686
+    Number of faces shared with processor 53 = 1504
+    Number of faces shared with processor 54 = 97
+    Number of processor patches = 5
+    Number of processor faces = 4515
+    Number of boundary faces = 2152
+
+Processor 35
+    Number of cells = 33354
+    Number of points = 37447
+    Number of faces shared with processor 32 = 594
+    Number of faces shared with processor 33 = 378
+    Number of faces shared with processor 34 = 1686
+    Number of faces shared with processor 37 = 957
+    Number of faces shared with processor 38 = 9
+    Number of faces shared with processor 39 = 1378
+    Number of faces shared with processor 48 = 10
+    Number of faces shared with processor 49 = 10
+    Number of faces shared with processor 53 = 20
+    Number of processor patches = 9
+    Number of processor faces = 5042
+    Number of boundary faces = 1649
+
+Processor 36
+    Number of cells = 33364
+    Number of points = 37870
+    Number of faces shared with processor 32 = 626
+    Number of faces shared with processor 37 = 1881
+    Number of faces shared with processor 38 = 836
+    Number of faces shared with processor 39 = 408
+    Number of faces shared with processor 40 = 1244
+    Number of faces shared with processor 41 = 640
+    Number of faces shared with processor 48 = 22
+    Number of processor patches = 7
+    Number of processor faces = 5657
+    Number of boundary faces = 1102
+
+Processor 37
+    Number of cells = 33184
+    Number of points = 37486
+    Number of faces shared with processor 32 = 1812
+    Number of faces shared with processor 33 = 57
+    Number of faces shared with processor 35 = 957
+    Number of faces shared with processor 36 = 1881
+    Number of faces shared with processor 38 = 304
+    Number of faces shared with processor 39 = 1277
+    Number of faces shared with processor 48 = 9
+    Number of processor patches = 7
+    Number of processor faces = 6297
+    Number of boundary faces = 365
+
+Processor 38
+    Number of cells = 33364
+    Number of points = 37338
+    Number of faces shared with processor 35 = 9
+    Number of faces shared with processor 36 = 836
+    Number of faces shared with processor 37 = 304
+    Number of faces shared with processor 39 = 1587
+    Number of faces shared with processor 40 = 705
+    Number of faces shared with processor 43 = 1607
+    Number of faces shared with processor 48 = 4
+    Number of processor patches = 7
+    Number of processor faces = 5052
+    Number of boundary faces = 1598
+
+Processor 39
+    Number of cells = 33157
+    Number of points = 36985
+    Number of faces shared with processor 35 = 1378
+    Number of faces shared with processor 36 = 408
+    Number of faces shared with processor 37 = 1277
+    Number of faces shared with processor 38 = 1587
+    Number of processor patches = 4
+    Number of processor faces = 4650
+    Number of boundary faces = 2366
+
+Processor 40
+    Number of cells = 33246
+    Number of points = 36950
+    Number of faces shared with processor 36 = 1244
+    Number of faces shared with processor 38 = 705
+    Number of faces shared with processor 41 = 1586
+    Number of faces shared with processor 42 = 430
+    Number of faces shared with processor 43 = 1034
+    Number of processor patches = 5
+    Number of processor faces = 4999
+    Number of boundary faces = 888
+
+Processor 41
+    Number of cells = 33364
+    Number of points = 38407
+    Number of faces shared with processor 4 = 6
+    Number of faces shared with processor 5 = 5
+    Number of faces shared with processor 32 = 43
+    Number of faces shared with processor 36 = 640
+    Number of faces shared with processor 40 = 1586
+    Number of faces shared with processor 42 = 785
+    Number of faces shared with processor 43 = 21
+    Number of faces shared with processor 44 = 1614
+    Number of faces shared with processor 45 = 119
+    Number of faces shared with processor 46 = 14
+    Number of faces shared with processor 48 = 150
+    Number of processor patches = 11
+    Number of processor faces = 4983
+    Number of boundary faces = 1263
+
+Processor 42
+    Number of cells = 33200
+    Number of points = 37346
+    Number of faces shared with processor 40 = 430
+    Number of faces shared with processor 41 = 785
+    Number of faces shared with processor 43 = 1905
+    Number of faces shared with processor 44 = 1101
+    Number of faces shared with processor 46 = 1704
+    Number of faces shared with processor 47 = 93
+    Number of processor patches = 6
+    Number of processor faces = 6018
+    Number of boundary faces = 1658
+
+Processor 43
+    Number of cells = 32731
+    Number of points = 36588
+    Number of faces shared with processor 38 = 1607
+    Number of faces shared with processor 40 = 1034
+    Number of faces shared with processor 41 = 21
+    Number of faces shared with processor 42 = 1905
+    Number of faces shared with processor 46 = 97
+    Number of faces shared with processor 48 = 2
+    Number of processor patches = 6
+    Number of processor faces = 4666
+    Number of boundary faces = 1818
+
+Processor 44
+    Number of cells = 33107
+    Number of points = 37092
+    Number of faces shared with processor 5 = 5
+    Number of faces shared with processor 41 = 1614
+    Number of faces shared with processor 42 = 1101
+    Number of faces shared with processor 45 = 1147
+    Number of faces shared with processor 46 = 628
+    Number of faces shared with processor 47 = 1036
+    Number of processor patches = 6
+    Number of processor faces = 5531
+    Number of boundary faces = 573
+
+Processor 45
+    Number of cells = 32820
+    Number of points = 36841
+    Number of faces shared with processor 0 = 11
+    Number of faces shared with processor 4 = 873
+    Number of faces shared with processor 5 = 804
+    Number of faces shared with processor 6 = 19
+    Number of faces shared with processor 7 = 440
+    Number of faces shared with processor 41 = 119
+    Number of faces shared with processor 44 = 1147
+    Number of faces shared with processor 47 = 1208
+    Number of faces shared with processor 48 = 31
+    Number of processor patches = 9
+    Number of processor faces = 4652
+    Number of boundary faces = 786
+
+Processor 46
+    Number of cells = 33220
+    Number of points = 37567
+    Number of faces shared with processor 5 = 415
+    Number of faces shared with processor 6 = 329
+    Number of faces shared with processor 41 = 14
+    Number of faces shared with processor 42 = 1704
+    Number of faces shared with processor 43 = 97
+    Number of faces shared with processor 44 = 628
+    Number of faces shared with processor 47 = 1709
+    Number of faces shared with processor 48 = 6
+    Number of processor patches = 8
+    Number of processor faces = 4902
+    Number of boundary faces = 2285
+
+Processor 47
+    Number of cells = 32760
+    Number of points = 39124
+    Number of faces shared with processor 5 = 604
+    Number of faces shared with processor 6 = 1009
+    Number of faces shared with processor 7 = 205
+    Number of faces shared with processor 42 = 93
+    Number of faces shared with processor 44 = 1036
+    Number of faces shared with processor 45 = 1208
+    Number of faces shared with processor 46 = 1709
+    Number of processor patches = 7
+    Number of processor faces = 5864
+    Number of boundary faces = 2700
+
+Processor 48
+    Number of cells = 33120
+    Number of points = 38648
+    Number of faces shared with processor 0 = 108
+    Number of faces shared with processor 3 = 8
+    Number of faces shared with processor 4 = 21
+    Number of faces shared with processor 5 = 33
+    Number of faces shared with processor 16 = 37
+    Number of faces shared with processor 18 = 2
+    Number of faces shared with processor 20 = 125
+    Number of faces shared with processor 21 = 44
+    Number of faces shared with processor 22 = 84
+    Number of faces shared with processor 23 = 10
+    Number of faces shared with processor 32 = 120
+    Number of faces shared with processor 33 = 6
+    Number of faces shared with processor 35 = 10
+    Number of faces shared with processor 36 = 22
+    Number of faces shared with processor 37 = 9
+    Number of faces shared with processor 38 = 4
+    Number of faces shared with processor 41 = 150
+    Number of faces shared with processor 43 = 2
+    Number of faces shared with processor 45 = 31
+    Number of faces shared with processor 46 = 6
+    Number of faces shared with processor 49 = 1020
+    Number of faces shared with processor 51 = 676
+    Number of faces shared with processor 55 = 715
+    Number of faces shared with processor 58 = 208
+    Number of processor patches = 24
+    Number of processor faces = 3451
+    Number of boundary faces = 4736
+
+Processor 49
+    Number of cells = 32985
+    Number of points = 36693
+    Number of faces shared with processor 33 = 5
+    Number of faces shared with processor 35 = 10
+    Number of faces shared with processor 48 = 1020
+    Number of faces shared with processor 51 = 1017
+    Number of faces shared with processor 52 = 434
+    Number of faces shared with processor 53 = 8
+    Number of faces shared with processor 55 = 692
+    Number of processor patches = 7
+    Number of processor faces = 3186
+    Number of boundary faces = 2554
+
+Processor 50
+    Number of cells = 33110
+    Number of points = 36834
+    Number of faces shared with processor 51 = 1555
+    Number of faces shared with processor 58 = 706
+    Number of faces shared with processor 59 = 994
+    Number of processor patches = 3
+    Number of processor faces = 3255
+    Number of boundary faces = 1853
+
+Processor 51
+    Number of cells = 33224
+    Number of points = 37025
+    Number of faces shared with processor 48 = 676
+    Number of faces shared with processor 49 = 1017
+    Number of faces shared with processor 50 = 1555
+    Number of faces shared with processor 58 = 39
+    Number of processor patches = 4
+    Number of processor faces = 3287
+    Number of boundary faces = 2169
+
+Processor 52
+    Number of cells = 32931
+    Number of points = 36712
+    Number of faces shared with processor 49 = 434
+    Number of faces shared with processor 53 = 1691
+    Number of faces shared with processor 54 = 321
+    Number of faces shared with processor 55 = 1280
+    Number of processor patches = 4
+    Number of processor faces = 3726
+    Number of boundary faces = 1896
+
+Processor 53
+    Number of cells = 32877
+    Number of points = 36592
+    Number of faces shared with processor 33 = 375
+    Number of faces shared with processor 34 = 1504
+    Number of faces shared with processor 35 = 20
+    Number of faces shared with processor 49 = 8
+    Number of faces shared with processor 52 = 1691
+    Number of faces shared with processor 54 = 1019
+    Number of faces shared with processor 55 = 2
+    Number of processor patches = 7
+    Number of processor faces = 4619
+    Number of boundary faces = 1764
+
+Processor 54
+    Number of cells = 33070
+    Number of points = 37144
+    Number of faces shared with processor 32 = 672
+    Number of faces shared with processor 33 = 1419
+    Number of faces shared with processor 34 = 97
+    Number of faces shared with processor 52 = 321
+    Number of faces shared with processor 53 = 1019
+    Number of faces shared with processor 55 = 1776
+    Number of processor patches = 6
+    Number of processor faces = 5304
+    Number of boundary faces = 1098
+
+Processor 55
+    Number of cells = 33364
+    Number of points = 37754
+    Number of faces shared with processor 32 = 153
+    Number of faces shared with processor 33 = 15
+    Number of faces shared with processor 48 = 715
+    Number of faces shared with processor 49 = 692
+    Number of faces shared with processor 52 = 1280
+    Number of faces shared with processor 53 = 2
+    Number of faces shared with processor 54 = 1776
+    Number of processor patches = 7
+    Number of processor faces = 4633
+    Number of boundary faces = 924
+
+Processor 56
+    Number of cells = 33230
+    Number of points = 36935
+    Number of faces shared with processor 57 = 1490
+    Number of faces shared with processor 58 = 653
+    Number of faces shared with processor 59 = 1070
+    Number of processor patches = 3
+    Number of processor faces = 3213
+    Number of boundary faces = 2063
+
+Processor 57
+    Number of cells = 32955
+    Number of points = 36663
+    Number of faces shared with processor 56 = 1490
+    Number of faces shared with processor 58 = 108
+    Number of faces shared with processor 60 = 858
+    Number of faces shared with processor 61 = 830
+    Number of processor patches = 4
+    Number of processor faces = 3286
+    Number of boundary faces = 2062
+
+Processor 58
+    Number of cells = 33232
+    Number of points = 38822
+    Number of faces shared with processor 48 = 208
+    Number of faces shared with processor 50 = 706
+    Number of faces shared with processor 51 = 39
+    Number of faces shared with processor 56 = 653
+    Number of faces shared with processor 57 = 108
+    Number of faces shared with processor 59 = 1201
+    Number of faces shared with processor 60 = 146
+    Number of faces shared with processor 61 = 28
+    Number of faces shared with processor 62 = 21
+    Number of faces shared with processor 63 = 159
+    Number of processor patches = 10
+    Number of processor faces = 3269
+    Number of boundary faces = 5603
+
+Processor 59
+    Number of cells = 32821
+    Number of points = 36494
+    Number of faces shared with processor 50 = 994
+    Number of faces shared with processor 56 = 1070
+    Number of faces shared with processor 58 = 1201
+    Number of processor patches = 3
+    Number of processor faces = 3265
+    Number of boundary faces = 2442
+
+Processor 60
+    Number of cells = 33138
+    Number of points = 37330
+    Number of faces shared with processor 57 = 858
+    Number of faces shared with processor 58 = 146
+    Number of faces shared with processor 61 = 1461
+    Number of faces shared with processor 62 = 1061
+    Number of faces shared with processor 63 = 27
+    Number of processor patches = 5
+    Number of processor faces = 3553
+    Number of boundary faces = 1407
+
+Processor 61
+    Number of cells = 33229
+    Number of points = 36875
+    Number of faces shared with processor 57 = 830
+    Number of faces shared with processor 58 = 28
+    Number of faces shared with processor 60 = 1461
+    Number of faces shared with processor 62 = 766
+    Number of processor patches = 4
+    Number of processor faces = 3085
+    Number of boundary faces = 2557
+
+Processor 62
+    Number of cells = 32897
+    Number of points = 36563
+    Number of faces shared with processor 58 = 21
+    Number of faces shared with processor 60 = 1061
+    Number of faces shared with processor 61 = 766
+    Number of faces shared with processor 63 = 1374
+    Number of processor patches = 4
+    Number of processor faces = 3222
+    Number of boundary faces = 2239
+
+Processor 63
+    Number of cells = 32951
+    Number of points = 36627
+    Number of faces shared with processor 58 = 159
+    Number of faces shared with processor 60 = 27
+    Number of faces shared with processor 62 = 1374
+    Number of processor patches = 3
+    Number of processor faces = 1560
+    Number of boundary faces = 2153
+
+Number of processor faces = 132575
+Max number of cells = 33364 (0.9969165918951631% above average 33034.671875)
+Max number of processor patches = 24 (220% above average 7.5)
+Max number of faces between processors = 6297 (51.99245709975486% above average 4142.96875)
+
+Time = 0
+
+Processor 0: field transfer
+Processor 1: field transfer
+Processor 2: field transfer
+Processor 3: field transfer
+Processor 4: field transfer
+Processor 5: field transfer
+Processor 6: field transfer
+Processor 7: field transfer
+Processor 8: field transfer
+Processor 9: field transfer
+Processor 10: field transfer
+Processor 11: field transfer
+Processor 12: field transfer
+Processor 13: field transfer
+Processor 14: field transfer
+Processor 15: field transfer
+Processor 16: field transfer
+Processor 17: field transfer
+Processor 18: field transfer
+Processor 19: field transfer
+Processor 20: field transfer
+Processor 21: field transfer
+Processor 22: field transfer
+Processor 23: field transfer
+Processor 24: field transfer
+Processor 25: field transfer
+Processor 26: field transfer
+Processor 27: field transfer
+Processor 28: field transfer
+Processor 29: field transfer
+Processor 30: field transfer
+Processor 31: field transfer
+Processor 32: field transfer
+Processor 33: field transfer
+Processor 34: field transfer
+Processor 35: field transfer
+Processor 36: field transfer
+Processor 37: field transfer
+Processor 38: field transfer
+Processor 39: field transfer
+Processor 40: field transfer
+Processor 41: field transfer
+Processor 42: field transfer
+Processor 43: field transfer
+Processor 44: field transfer
+Processor 45: field transfer
+Processor 46: field transfer
+Processor 47: field transfer
+Processor 48: field transfer
+Processor 49: field transfer
+Processor 50: field transfer
+Processor 51: field transfer
+Processor 52: field transfer
+Processor 53: field transfer
+Processor 54: field transfer
+Processor 55: field transfer
+Processor 56: field transfer
+Processor 57: field transfer
+Processor 58: field transfer
+Processor 59: field transfer
+Processor 60: field transfer
+Processor 61: field transfer
+Processor 62: field transfer
+Processor 63: field transfer
+
+End
+
+I/O    : uncollated
+Case   : /home/dafoamuser/case
+nProcs : 64
+Hosts  :
+(
+    (0ece6f30bf1d 64)
+)
+Pstream initialized with:
+    node communication : off [type=host] (64 ranks, 1 nodes)
+    topology controls  : none
+    consensus exchange : 0 (tuning: 0)
+    exchange algorithm : 0
+    commsType          : nonBlocking
+    polling iterations : 0
+Initializing mesh and runtime for DASolver
+Create time
+
+Create mesh for time = 0
+Replacing wallDist.method meshWave -> meshWaveFrozen
+DAOption created. DASolver initialized.
+[0] UPstream::init : could not attach buffer
+[1] UPstream::init : could not attach buffer
+[2] UPstream::init : could not attach buffer
+[3] UPstream::init : could not attach buffer
+[4] UPstream::init : could not attach buffer
+[5] UPstream::init : could not attach buffer
+[6] UPstream::init : could not attach buffer
+[7] UPstream::init : could not attach buffer
+[8] UPstream::init : could not attach buffer
+[9] UPstream::init : could not attach buffer
+[10] UPstream::init : could not attach buffer
+[11] UPstream::init : could not attach buffer
+[12] UPstream::init : could not attach buffer
+[13] UPstream::init : could not attach buffer
+[14] UPstream::init : could not attach buffer
+[15] UPstream::init : could not attach buffer
+[16] UPstream::init : could not attach buffer
+[17] UPstream::init : could not attach buffer
+[18] UPstream::init : could not attach buffer
+[19] UPstream::init : could not attach buffer
+[20] UPstream::init : could not attach buffer
+[21] UPstream::init : could not attach buffer
+[22] UPstream::init : could not attach buffer
+[23] UPstream::init : could not attach buffer
+[24] UPstream::init : could not attach buffer
+[25] UPstream::init : could not attach buffer
+[26] UPstream::init : could not attach buffer
+[27] UPstream::init : could not attach buffer
+[28] UPstream::init : could not attach buffer
+[29] UPstream::init : could not attach buffer
+[30] UPstream::init : could not attach buffer
+[31] UPstream::init : could not attach buffer
+[32] UPstream::init : could not attach buffer
+[33] UPstream::init : could not attach buffer
+[34] UPstream::init : could not attach buffer
+[35] UPstream::init : could not attach buffer
+[36] UPstream::init : could not attach buffer
+[37] UPstream::init : could not attach buffer
+[38] UPstream::init : could not attach buffer
+[39] UPstream::init : could not attach buffer
+[40] UPstream::init : could not attach buffer
+[41] UPstream::init : could not attach buffer
+[42] UPstream::init : could not attach buffer
+[43] UPstream::init : could not attach buffer
+[44] UPstream::init : could not attach buffer
+[45] UPstream::init : could not attach buffer
+[46] UPstream::init : could not attach buffer
+[47] UPstream::init : could not attach buffer
+[48] [49] UPstream::init : could not attach buffer
+[50] UPstream::init : could not attach buffer
+[51] UPstream::init : could not attach buffer
+[52] UPstream::init : could not attach buffer
+[53] UPstream::init : could not attach buffer
+[54] UPstream::init : could not attach buffer
+[55] UPstream::init : could not attach buffer
+[56] UPstream::init : could not attach buffer
+[57] UPstream::init : could not attach buffer
+[58] UPstream::init : could not attach buffer
+[59] UPstream::init : could not attach buffer
+[60] UPstream::init : could not attach buffer
+[61] UPstream::init : could not attach buffer
+[62] UPstream::init : could not attach buffer
+[63] UPstream::init : could not attach buffer
+I/O    : uncollated
+UPstream::init : could not attach buffer
+Case   : /home/dafoamuser/case
+nProcs : 64
+Hosts  :
+(
+    (0ece6f30bf1d 64)
+)
+Pstream initialized with:
+    node communication : off [type=host] (64 ranks, 1 nodes)
+    topology controls  : none
+    consensus exchange : 0 (tuning: 0)
+    exchange algorithm : 0
+    commsType          : nonBlocking
+    polling iterations : 0
+Initializing mesh and runtime for DASolver
+Create time
+
+Create mesh for time = 0
+Replacing wallDist.method meshWave -> meshWaveFrozen
+DAOption created. DASolver initialized.
+Initializing fields for DASimpleFoam
+Create simpleControl.
+
+SIMPLE: no convergence criteria found. Calculations will run for 1 steps.
+
+Reading field p
+
+Reading field U
+
+Reading/calculating face flux field phi
+
+Creating source term. 
+Selecting incompressible transport model Newtonian
+Selecting turbulence model type RAS
+Selecting RAS turbulence model kOmegaSST
+Selecting patchDistMethod meshWaveFrozen
+RAS
+{
+    RASModel        kOmegaSST;
+    turbulence      on;
+    printCoeffs     on;
+    alphaK1         0.85;
+    alphaK2         1;
+    alphaOmega1     0.5;
+    alphaOmega2     0.856;
+    gamma1          0.5555555555555556;
+    gamma2          0.44;
+    beta1           0.075;
+    beta2           0.0828;
+    betaStar        0.09;
+    a1              0.31;
+    b1              1;
+    c1              10;
+    F3              false;
+    decayControl    false;
+    kInf            0;
+    omegaInf        0;
+}
+
+No MRF models present
+
+Turbulence model is incompressible
+Adjoint States: 
+5
+(
+U volVectorState
+k modelState
+phi surfaceScalarState
+p volScalarState
+omega modelState
+)
+Global Cells: 2114219
+Global Faces: 6642062
+Global Xv: 7279428
+Undecomposed points: 2284829
+Global Adjoint States: 19327376
+
+SIMPLE: no convergence criteria found. Calculations will run for 1 steps.
+
+DACheckMesh Thresholds: 
+maxNonOrth: 89
+maxSkewness: 1000
+maxAspectRatio: 1000000
+maxIncorrectlyOrientedFaces: 0
+    Adding all faces of patches: (car wheelF wheelR) ...
+    Found matching patch car with 31635 faces
+    Found matching patch wheelF with 17728 faces
+    Found matching patch wheelR with 20187 faces
+    Adding all faces of patches: (car wheelF wheelR) ...
+    Found matching patch car with 31635 faces
+    Found matching patch wheelF with 17728 faces
+    Found matching patch wheelR with 20187 faces
+Initializing fields for DASimpleFoam
+Create simpleControl.
+
+SIMPLE: no convergence criteria found. Calculations will run for 1 steps.
+
+Reading field p
+
+Reading field U
+
+Reading/calculating face flux field phi
+
+Creating source term. 
+Selecting incompressible transport model Newtonian
+Selecting turbulence model type RAS
+Selecting RAS turbulence model kOmegaSST
+Selecting patchDistMethod meshWaveFrozen
+RAS
+{
+    RASModel        kOmegaSST;
+    turbulence      on;
+    printCoeffs     on;
+    alphaK1         0.85;
+    alphaK2         1;
+    alphaOmega1     0.5;
+    alphaOmega2     0.856;
+    gamma1          0.5555555555555556;
+    gamma2          0.44;
+    beta1           0.075;
+    beta2           0.0828;
+    betaStar        0.09;
+    a1              0.31;
+    b1              1;
+    c1              10;
+    F3              false;
+    decayControl    false;
+    kInf            0;
+    omegaInf        0;
+}
+
+No MRF models present
+
+Turbulence model is incompressible
+Adjoint States: 
+5
+(
+U volVectorState
+k modelState
+phi surfaceScalarState
+p volScalarState
+omega modelState
+)
+Global Cells: 2114219
+Global Faces: 6642062
+Global Xv: 7279428
+Undecomposed points: 2284829
+Global Adjoint States: 19327376
+
+SIMPLE: no convergence criteria found. Calculations will run for 1 steps.
+
+DACheckMesh Thresholds: 
+maxNonOrth: 89
+maxSkewness: 1000
+maxAspectRatio: 1000000
+maxIncorrectlyOrientedFaces: 0
+    Adding all faces of patches: (car wheelF wheelR) ...
+    Found matching patch car with 31635 faces
+    Found matching patch wheelF with 17728 faces
+    Found matching patch wheelR with 20187 faces
+    Adding all faces of patches: (car wheelF wheelR) ...
+    Found matching patch car with 31635 faces
+    Found matching patch wheelF with 17728 faces
+    Found matching patch wheelR with 20187 faces
+Init solver done! ElapsedClockTime 1.000000 s
+Init solver done! ElapsedCpuTime 1.610000 s
+initState: 
+7
+(
+k 1.391330822081814
+phi 0
+U1 0.06002331278061691
+U2 0.182715765348565
+p -13.19024868484832
+omega 451159.6980668813
+U0 14.2480341736246
+)
+Reading OpenFOAM mesh information...
+I/O    : uncollated
+Case   : /home/dafoamuser/case
+nProcs : 64
+Hosts  :
+(
+    (0ece6f30bf1d 64)
+)
+Pstream initialized with:
+    node communication : off [type=host] (64 ranks, 1 nodes)
+    topology controls  : none
+    consensus exchange : 0 (tuning: 0)
+    exchange algorithm : 0
+    commsType          : nonBlocking
+    polling iterations : 0
+Reading the OpenFOAM mesh..
+Finalising parallel run
+DAFoam option dictionary: 
+{
+    solverName      DASimpleFoam;
+    primalMinResTol 1e-12;
+    primalFuncStdTol
+    {
+        stdTol          -1;
+        slopeTol        -1;
+        funcNames       1 ( CD );
+        nStepsFrac      0.2;
+    }
+    primalBC
+    {
+    }
+    primalInitCondition
+    {
+    }
+    normalizeStates
+    {
+        U               20;
+        p               200;
+        k               0.015;
+        omega           202.7027;
+        phi             1;
+    }
+    function
+    {
+        D
+        {
+            type            force;
+            source          patchToFace;
+            patches         3 ( car wheelF wheelR );
+            directionMode   fixedDirection;
+            direction       3 ( 1 0 0 );
+            scale           1.225;
+        }
+        L
+        {
+            type            force;
+            source          patchToFace;
+            patches         3 ( car wheelF wheelR );
+            directionMode   fixedDirection;
+            direction       3 ( 0 0 1 );
+            scale           1.225;
+        }
+    }
+    inputInfo
+    {
+        aero_vol_coords
+        {
+            type            volCoord;
+            components      2 ( solver function );
+        }
+    }
+    outputInfo
+    {
+    }
+    designSurfaces  1 ( car );
+    fvSource
+    {
+    }
+    prepareCaseOnly 0;
+    adjEqnSolMethod Krylov;
+    dynamicMesh
+    {
+        active          0;
+        mode            rotation;
+        center          3 ( 0.25 0 0 );
+        axis            z;
+        omega           0.1;
+        s               2;
+        t0              0.35;
+    }
+    primalVarBounds
+    {
+        UMax            1000;
+        UMin            -1000;
+        pMax            50000;
+        pMin            -50000;
+        p_rghMax        50000;
+        p_rghMin        -50000;
+        eMax            55000;
+        eMin            -220000;
+        TMax            1000;
+        TMin            100;
+        hMax            200000;
+        hMin            -200000;
+        DMax            1e+16;
+        DMin            -1e+16;
+        rhoMax          5;
+        rhoMin          0.2;
+        nuTildaMax      1e+16;
+        nuTildaMin      1e-16;
+        kMax            1e+16;
+        kMin            1e-16;
+        omegaMax        1e+16;
+        omegaMin        1e-16;
+        epsilonMax      1e+16;
+        epsilonMin      1e-16;
+        ReThetatMax     1e+16;
+        ReThetatMin     1e-16;
+        gammaIntMax     1e+16;
+        gammaIntMin     1e-16;
+    }
+    discipline      aero;
+    adjPartDerivFDStep
+    {
+        State           1e-06;
+    }
+    transonicPCOption -1;
+    unsteadyAdjoint
+    {
+        mode            None;
+        PCMatPrecomputeInterval 100;
+        PCMatUpdateInterval 1;
+        reduceIO        1;
+        additionalOutput 1 ( None );
+        additionalOldTime 1 ( None );
+        readZeroFields  1;
+    }
+    adjPCLag        1;
+    useAD
+    {
+        mode            reverse;
+        dvName          None;
+        seedIndex       -9999;
+    }
+    useConstrainHbyA 1;
+    forceMeshWaveFrozen 1;
+    useDdtCorr      0;
+    writeSurfForces
+    {
+        active          0;
+        patchNames      1 ( None );
+    }
+    regressionModel
+    {
+        active          0;
+    }
+    useMeanStates   0;
+    solveLinearFunctionName None;
+    printDAOptions  1;
+    debug           0;
+    writeJacobians  1 ( None );
+    printInterval   100;
+    printIntervalUnsteady 1;
+    primalMinResTolDiff 1000000000000;
+    adjUseColoring  1;
+    adjEqnOption
+    {
+        globalPCIters   0;
+        asmOverlap      1;
+        localPCIters    1;
+        jacMatReOrdering rcm;
+        pcFillLevel     2;
+        gmresMaxIters   6000;
+        gmresRestart    200;
+        gmresRelTol     1e-06;
+        gmresAbsTol     1e-16;
+        gmresTolDiff    100;
+        useNonZeroInitGuess 0;
+        useMGSO         0;
+        printInfo       1;
+        fpMaxIters      2000;
+        fpRelTol        1e-06;
+        fpMinResTolDiff 1000000000000;
+        fpPCUpwind      0;
+        dynAdjustTol    0;
+        KSPCalcEigen    0;
+        KSPCalcSingularVal 0;
+        readPCMat       0;
+    }
+    normalizeResiduals 11 ( URes pRes p_rghRes nuTildaRes phiRes TRes DRes kRes omegaRes epsilonRes alpha.waterRes );
+    maxResConLv4JacPCMat
+    {
+        pRes            1;
+        phiRes          0;
+        URes            1;
+        TRes            2;
+        nuTildaRes      2;
+        kRes            1;
+        epsilonRes      2;
+        omegaRes        1;
+        p_rghRes        2;
+        DRes            2;
+        gammaIntRes     2;
+        ReThetatRes     2;
+        alpha.waterRes  2;
+    }
+    jacLowerBounds
+    {
+        dRdW            1e-30;
+        dRdWPC          1e-30;
+    }
+    maxTractionBCIters 100;
+    decomposeParDict
+    {
+        method          scotch;
+        simpleCoeffs
+        {
+            n               3 ( 2 2 1 );
+            delta           0.001;
+        }
+        kahipCoeffs
+        {
+            config          fast;
+            imbalance       0.01;
+        }
+        preservePatches 1 ( None );
+        singleProcessorFaceSets 1 ( None );
+        args            1 ( None );
+    }
+    adjStateOrdering state;
+    checkMeshThreshold
+    {
+        maxAspectRatio  1000000;
+        maxNonOrth      89;
+        maxSkewness     1000;
+        maxIncorrectlyOrientedFaces 0;
+    }
+    writeDeformedFFDs 0;
+    writeDeformedConstraints 0;
+    writeAdjointFields 0;
+    maxCorrectBCCalls 2;
+    writeMinorIterations 0;
+    primalMinIters  1;
+    tensorflow
+    {
+        active          0;
+    }
+    wallDistanceMethod default;
+    unsteadyCompOutput
+    {
+    }
+}
+
+pyDAFoam initialization done!
++----------------------------------------+
+|          All IDWarp Options:           |
++----------------------------------------+
+{'LdefFact': 1.0,
+ 'aExp': 3.0,
+ 'alpha': 0.25,
+ 'bExp': 5.0,
+ 'bucketSize': 8,
+ 'cornerAngle': 30.0,
+ 'errTol': 0.0005,
+ 'evalMode': 'fast',
+ 'fileType': 'OpenFOAM',
+ 'gridFile': '/home/dafoamuser/case',
+ 'restartFile': None,
+ 'specifiedSurfaces': None,
+ 'symmTol': 1e-06,
+ 'symmetryPlanes': [[[0.0, 0.0, 0.0], [0.0, 1.0, 0.0]]],
+ 'symmetrySurfaces': None,
+ 'useRotations': True,
+ 'zeroCornerRotations': True}
+I/O    : uncollated
+Case   : /home/dafoamuser/case
+nProcs : 64
+Hosts  :
+(
+    (0ece6f30bf1d 64)
+)
+Pstream initialized with:
+    node communication : off [type=host] (64 ranks, 1 nodes)
+    topology controls  : none
+    consensus exchange : 0 (tuning: 0)
+    exchange algorithm : 0
+    commsType          : nonBlocking
+    polling iterations : 0
+Reading the OpenFOAM mesh..
+#------------------------------#
+ Total Volume Nodes :   2426476 
+#------------------------------#
+Finalising parallel run
++-------------------- Symmetry Planes -------------------+
+|           Point                        Normal          |
+| (  0.000   0.000   0.000)    (  0.000   1.000   0.000) |
++--------------------------------------------------------+
+#--------------------------------#
+ Unique Surface Nodes :    104479 
+#--------------------------------#
+ Computing Denominator Estimate...
+ Load Balancing...
+ Finished Mesh Initialization.
+OrderedDict({'car': [0], 'inlet': [1], 'lowerWall': [2], 'outer': [3], 'outlet': [4], 'procBoundary0to1': [5], 'procBoundary0to10': [6], 'procBoundary0to16': [7], 'procBoundary0to17': [8], 'procBoundary0to18': [9], 'procBoundary0to2': [10], 'procBoundary0to22': [11], 'procBoundary0to3': [12], 'procBoundary0to4': [13], 'procBoundary0to45': [14], 'procBoundary0to48': [15], 'procBoundary0to5': [16], 'procBoundary0to8': [17], 'symmetry': [18], 'upperWall': [19], 'wheelF': [20], 'wheelR': [21], 'allSurfaces': [np.int64(0), np.int64(1), np.int64(2), np.int64(3), np.int64(4), np.int64(5), np.int64(6), np.int64(7), np.int64(8), np.int64(9), np.int64(10), np.int64(11), np.int64(12), np.int64(13), np.int64(14), np.int64(15), np.int64(16), np.int64(17), np.int64(18), np.int64(19), np.int64(20), np.int64(21)], 'allWalls': [np.int64(0), np.int64(2), np.int64(20), np.int64(21)], 'designSurfaces': [np.int64(0)]})
+I/O    : uncollated
+dRdWT Jacobian Free created!
+DAInputVolCoord. 
+Setting volume coordinates. 
+Checking mesh quality for time = 0
+    Overall domain bounding box (-0.875 0 0) (2.605 0.27 0.3960000000000001)
+    Mesh has 3 geometric (non-empty/wedge) directions (1 1 1)
+    Mesh has 3 solution (non-empty) directions (1 1 1)
+    Boundary openness (3.460679247015045e-16 -4.550928433990418e-15 -2.548112943289576e-16) OK.
+    Max cell openness = 1.557955157234722e-15 OK.
+    Max aspect ratio = 58.10331693317018 OK.
+    Minimum face area = 1.80980784115175e-09. Maximum face area = 0.000508574306725273.  Face area magnitudes OK.
+    Min volume = 4.177415190443952e-13. Max volume = 1.117798843865156e-05.  Total volume = 0.371975447886307.  Cell volumes OK.
+    Mesh non-orthogonality Max: 74.96043357401554 average: 6.095529345815758
+    Non-orthogonality check OK.
+    Face pyramids OK.
+    Max skewness = 4.103280148117421 OK.
+    Coupled point location match (average 0) OK.
+
+Mesh OK.
+
+Running Primal Solver 001
+Previous solution time -1e+10 not found and nothing deleted.
+No finite volume options present
+
+Starting time loop
+
+Time = 1
+
+smoothSolver:  Solving for Ux, Initial residual = 0.001869492437005927, Final residual = 0.0001233473781369483, No Iterations 6
+smoothSolver:  Solving for Uy, Initial residual = 0.03625410019895843, Final residual = 0.00347770560486671, No Iterations 5
+smoothSolver:  Solving for Uz, Initial residual = 0.02128927715886826, Final residual = 0.001417087698622093, No Iterations 6
+U0 initRes: 0.001869492437005927 finalRes: 0.0001233473781369483 nIters: 6
+U1 initRes: 0.03625410019895843 finalRes: 0.00347770560486671 nIters: 5
+U2 initRes: 0.02128927715886826 finalRes: 0.001417087698622093 nIters: 6
+GAMG:  Solving for p, Initial residual = 0.015622176766531, Final residual = 9.727669151662503e-05, No Iterations 5
+p initRes: 0.015622176766531 finalRes: 9.727669151662503e-05 nIters: 5
+GAMG:  Solving for p, Initial residual = 0.003044591861079408, Final residual = 2.536462772622667e-05, No Iterations 4
+p initRes: 0.003044591861079408 finalRes: 2.536462772622667e-05 nIters: 4
+Time step continuity errors : sum local = 0.0002647225630802606
+                                 global = -1.944841832313319e-06
+                             cumulative = -1.944841832313319e-06
+smoothSolver:  Solving for omega, Initial residual = 5.96909848897743e-06, Final residual = 2.254069058038514e-07, No Iterations 2
+omega initRes: 5.96909848897743e-06 finalRes: 2.254069058038514e-07 nIters: 2
+smoothSolver:  Solving for k, Initial residual = 0.001373882707590903, Final residual = 8.784404297401551e-05, No Iterations 2
+k initRes: 0.001373882707590903 finalRes: 8.784404297401551e-05 nIters: 2
+D: 0.2364601875444658 final: 0.2364601875444658
+L: 0.1034695209406275 final: 0.1034695209406275
+yPlus min: 0.04587288401942064 max: 120.824352504302 mean: 8.046276823623941
+ExecutionTime = 23.09 s  ClockTime = 23 s
+
+End
+
+Printing Primal Residual Statistics.
+U Residual Norm2: (3572824.521893566 2821543.799647933 2699797.984789527)
+U Residual Mean: (688.2946567633144 439.2052550214846 545.3780603338132)
+U Residual Max: (985614.4606626158 499656.9490139536 584911.6131358815)
+p Residual Norm2: 843370.499164779
+p Residual Mean: 77.2843953278327
+p Residual Max: 261309.5196817147
+omega Residual Norm2: 463389682665.3742
+omega Residual Mean: 8387740.715885405
+omega Residual Max: 101537452973.872
+k Residual Norm2: 2839520.95808446
+k Residual Mean: 511.0896406321284
+k Residual Max: 362314.1380281793
+phi Residual Norm2: 176.255508394987
+phi Residual Mean: 0.01835367838796054
+phi Residual Max: 18.09769000998438
+Total Residual Norm2: 463389682705.07
+ 
+ 
+DAFOAM primal D_half = 0.236460 N  L_half = 0.103470 N  (60 s)
+Computing d[D]/d[aero_states]^T * psi 24.65 s
+Computing d[D]/d[aero_vol_coords]^T * psi 25.65 s
+Checking if Coloring file exists..
+dRdWCon Created. 67.95 s
+Calculating dRdW Coloring... 67.95 s
+Calculating dRdW Coloring..
+Parallel Distance 2 Graph Coloring....
+MaxCols: 906
+AllNonZeros: 2936630179
+nUniqueCols: 393041
+ColorSweep: 0   122.66 s
+number of uncolored: 15583812 64
+ColorSweep: 100   162.15 s
+number of uncolored: 13470713 64
+ColorSweep: 200   201.35 s
+number of uncolored: 11708136 64
+ColorSweep: 300   241 s
+number of uncolored: 10025156 64
+ColorSweep: 400   280.51 s
+number of uncolored: 8375681 64
+ColorSweep: 500   320.48 s
+number of uncolored: 6760264 64
+ColorSweep: 600   360.05 s
+number of uncolored: 5179681 64
+ColorSweep: 700   399.23 s
+number of uncolored: 3642268 64
+ColorSweep: 800   437.91 s
+number of uncolored: 2200489 64
+ColorSweep: 900   476.14 s
+number of uncolored: 1030565 64
+ColorSweep: 1000   514.04 s
+number of uncolored: 393364 64
+ColorSweep: 1100   553.86 s
+number of uncolored: 136190 49
+ColorSweep: 1200   591.6900000000001 s
+number of uncolored: 25450 18
+ColorSweep: 1300   629.95 s
+number of uncolored: 2146 4
+ColorSweep: 1367   655.7 s
+number of uncolored: 0 0
+Global ColorSweep: 0   666.42 s
+Number of Uncolored: 3705871 64
+Global ColorSweep: 100   735.1900000000001 s
+Number of Uncolored: 3482572 64
+Global ColorSweep: 200   797.5599999999999 s
+Number of Uncolored: 3292613 64
+Global ColorSweep: 300   860 s
+Number of Uncolored: 3115560 64
+Global ColorSweep: 400   922.67 s
+Number of Uncolored: 2937759 64
+Global ColorSweep: 500   985.38 s
+Number of Uncolored: 2750475 64
+Global ColorSweep: 600   1048.58 s
+Number of Uncolored: 2552824 64
+Global ColorSweep: 700   1111.52 s
+Number of Uncolored: 2344354 64
+Global ColorSweep: 800   1174.3 s
+Number of Uncolored: 2119082 64
+Global ColorSweep: 900   1237.17 s
+Number of Uncolored: 1864284 64
+Global ColorSweep: 1000   1300.33 s
+Number of Uncolored: 1569407 64
+Global ColorSweep: 1100   1363.06 s
+Number of Uncolored: 1252778 64
+Global ColorSweep: 1200   1425.54 s
+Number of Uncolored: 952188 64
+Global ColorSweep: 1300   1487.4 s
+Number of Uncolored: 706745 64
+Global ColorSweep: 1400   1549.09 s
+Number of Uncolored: 539056 64
+Global ColorSweep: 1500   1610.38 s
+Number of Uncolored: 420863 64
+Global ColorSweep: 1600   1671.67 s
+Number of Uncolored: 315913 64
+Global ColorSweep: 1700   1732.3 s
+Number of Uncolored: 222921 64
+Global ColorSweep: 1800   1792.65 s
+Number of Uncolored: 153303 64
+Global ColorSweep: 1900   1853 s
+Number of Uncolored: 104806 63
+Global ColorSweep: 2000   1913.45 s
+Number of Uncolored: 68720 62
+Global ColorSweep: 2100   1973.9 s
+Number of Uncolored: 40367 61
+Global ColorSweep: 2200   2034.31 s
+Number of Uncolored: 21630 52
+Global ColorSweep: 2300   2094.73 s
+Number of Uncolored: 11987 34
+Global ColorSweep: 2400   2155.54 s
+Number of Uncolored: 6076 34
+Global ColorSweep: 2500   2216.38 s
+Number of Uncolored: 1345 31
+Global ColorSweep: 2555   2250.28 s
+Number of Uncolored: 0 0
+Ncolors: 2556
+Validating Coloring...
+No Conflicting Colors Found!
+ nJacConColors: 2556
+Writing Colors to dRdWColoring_64
+Calculating dRdW Coloring... Completed! 2253.04 s
+Moving time 1 to 0.0001
+Driver total derivatives for iteration: 1
+---------------------------------------------
+Computing dRdWTPC 2253.82 s
+Initializing dRdWCon. 2253.82 s
+dRdWCon Created. 2264.93 s
+Reading Coloring dRdWColoring_64
+Validating Coloring...
+No Conflicting Colors Found!
+Partial derivative matrix created. 2265.69 s
+dRdWTPC: 0 of 2556, ExecutionTime: 2265.92 s
+dRdWTPC: 100 of 2556, ExecutionTime: 2286.31 s
+dRdWTPC: 200 of 2556, ExecutionTime: 2305.96 s
+dRdWTPC: 300 of 2556, ExecutionTime: 2325.6 s
+dRdWTPC: 400 of 2556, ExecutionTime: 2345.8 s
+dRdWTPC: 500 of 2556, ExecutionTime: 2365.41 s
+dRdWTPC: 600 of 2556, ExecutionTime: 2385.05 s
+dRdWTPC: 700 of 2556, ExecutionTime: 2405.4 s
+dRdWTPC: 800 of 2556, ExecutionTime: 2425.07 s
+dRdWTPC: 900 of 2556, ExecutionTime: 2444.73 s
+dRdWTPC: 1000 of 2556, ExecutionTime: 2464.38 s
+dRdWTPC: 1100 of 2556, ExecutionTime: 2484.79 s
+dRdWTPC: 1200 of 2556, ExecutionTime: 2504.45 s
+dRdWTPC: 1300 of 2556, ExecutionTime: 2524.08 s
+dRdWTPC: 1400 of 2556, ExecutionTime: 2544.62 s
+dRdWTPC: 1500 of 2556, ExecutionTime: 2564.47 s
+dRdWTPC: 1600 of 2556, ExecutionTime: 2584.26 s
+dRdWTPC: 1700 of 2556, ExecutionTime: 2604.76 s
+dRdWTPC: 1800 of 2556, ExecutionTime: 2624.52 s
+dRdWTPC: 1900 of 2556, ExecutionTime: 2644.27 s
+dRdWTPC: 2000 of 2556, ExecutionTime: 2664.5 s
+dRdWTPC: 2100 of 2556, ExecutionTime: 2684.34 s
+dRdWTPC: 2200 of 2556, ExecutionTime: 2704.09 s
+dRdWTPC: 2300 of 2556, ExecutionTime: 2724.63 s
+dRdWTPC: 2400 of 2556, ExecutionTime: 2744.4 s
+dRdWTPC: 2500 of 2556, ExecutionTime: 2764.09 s
+dRdWTPC: 2555 of 2556, ExecutionTime: 2774.99 s
+Solver Type: gmres
+GMRES Restart: 200
+ASM Overlap: 1
+Global PC Iters: 0
+Local PC Iters: 1
+Mat ReOrdering: rcm
+ILU PC Fill Level: 2
+GMRES Max Iterations: 6000
+GMRES Relative Tolerance: 1e-06
+GMRES Absolute Tolerance: 1e-16
+Solving Linear Equation... 2775.82 s
+Main iteration 0 KSP Residual norm 7.623093819368e-03 2782.63 s. 
+Main iteration 100 KSP Residual norm 7.622502408692e-03 2865.56 s. 
+Main iteration 200 KSP Residual norm 6.578186953524e-313 2956.03 s 
+**Completed**! Total iterations: 200. PetscConvergedReason: -5. 2956.03 s
+Residual tolerance satisfied, solution finished!
+Computing d[aero_residuals]/d[aero_vol_coords]^T * psi 2957.04 s
+DAFOAM adjoint D: {"seconds": 2929.5, "error": null, "iterations": 200, "reason": -5, "residual_norm": 0.00762188271542021, "converged": false, "gradient_kept_unconverged": false} (2942 s)
+Computing d[L]/d[aero_states]^T * psi 2964.59 s
+Computing d[L]/d[aero_vol_coords]^T * psi 2965.24 s
+Latest solution time 0.0001 less than 1, not renamed.
+Solving Linear Equation... 2967.69 s
+Main iteration 0 KSP Residual norm 1.826797931990e-02 2967.70 s. 
+Main iteration 100 KSP Residual norm 1.826435136064e-02 3049.74 s. 
+Main iteration 200 KSP Residual norm 6.578186953524e-313 3139.76 s 
+**Completed**! Total iterations: 200. PetscConvergedReason: -5. 3139.76 s
+Residual tolerance satisfied, solution finished!
+Computing d[aero_residuals]/d[aero_vol_coords]^T * psi 3140.77 s
+DAFOAM adjoint L: {"seconds": 173.1, "error": null, "iterations": 200, "reason": -5, "residual_norm": 0.018260985404615907, "converged": false, "gradient_kept_unconverged": false} (182 s)
+DAFOAM adjoint done: 36288 surface points, gradients ['D', 'L'], 3124 s
+Finalising parallel run
+Finalising parallel run

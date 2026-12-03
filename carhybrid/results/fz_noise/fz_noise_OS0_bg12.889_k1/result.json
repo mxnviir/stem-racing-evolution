@@ -1,0 +1,73 @@
+{
+ "case": {
+  "name": "fz_noise_OS0_bg12.889_k1",
+  "design": "folder:/tmp/car/cfd",
+  "k": 1,
+  "bg_div": 12.889
+ },
+ "converged": true,
+ "adjoint_repo_sha": "9ab9092debd0e0297b290d886bf45a765045448c",
+ "protocol": "fresh wall-resolved mesh, production linearUpwind, cold, 1000 its, score its 200-1000",
+ "wall_s": 7454.5,
+ "prodcheck": {
+  "D20_half_N": 0.28470412568915227,
+  "wall_s": 7452.6,
+  "converged": true,
+  "residual_p": 0.004398858291409441,
+  "force_osc": 0.1483235459403486,
+  "force_drift": 0.0007571454987907359,
+  "run_dir": "",
+  "force_mean_stderr": 0.005904704286471588,
+  "morph_fallback": false,
+  "folder": "/tmp/car/cfd",
+  "scheme": "production linearUpwind",
+  "mesh": "fresh",
+  "resolution": "resolved",
+  "iterations": 1000,
+  "n_proc": 4,
+  "y_plus_min": 0.01830565561166636,
+  "y_plus_max": 64.47121655716543,
+  "n_cells": 2101620,
+  "run_dir_kept": "/home/runner/work/stem-racing-evolution/stem-racing-evolution/out/fz_noise_OS0_bg12.889_k1/state"
+ },
+ "cells": 2101620,
+ "y_plus_min": 0.01830565561166636,
+ "y_plus_max": 64.47121655716543,
+ "solver_converged": true,
+ "iterations_run": 1000,
+ "drag_mN": 285.2125851783279,
+ "drag_block_se_mN": 0.4491938693624561,
+ "drag_blocks_mN": [
+  285.711784127448,
+  286.1953586039155,
+  284.2390722927957,
+  284.7041256891523
+ ],
+ "lift_mN": 173.28664671979075,
+ "steady_drag": {
+  "iterations": 500,
+  "block": 100,
+  "block_means_mN": [
+   286.6121405501567,
+   285.56666918197106,
+   282.91147540362033,
+   284.6626551161169,
+   284.74559626218775
+  ],
+  "span_mN": 3.7006651465363802
+ },
+ "steady_lift": {
+  "iterations": 500,
+  "block": 100,
+  "block_means_mN": [
+   170.48818098005697,
+   169.77662331094953,
+   170.58020784723695,
+   175.59731720780874,
+   176.99905109342365
+  ],
+  "span_mN": 7.222427782474114
+ },
+ "body_drag_mN": 134.4110981808617,
+ "wheels_drag_mN": 150.8014869974662
+}
