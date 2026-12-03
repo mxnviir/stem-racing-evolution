@@ -378,6 +378,12 @@ Legal (strict referee, O12): geo_fix3 OS0, OS8; geo_fix4 OS0, OL1 (OS8 then fail
   - *OS6:* the CFD solid has a 4 mm3 floating piece.
   - *Wheel supports on organic floors:* OS3 (flush underside 0.01-0.08 mm), OS10 (rear fit, foam over slot), OL5
     (foam over slot 0.03 mm), OS11 (no front support).
+  - *OS4's rear wing in the referee:* its tip strut sweeps out past the tip (to y 36.4, the wing's tip at 25.6) and
+    back down to the body; legality._wing_split takes that strut as the wing (the piece longest in y), so T9.6 reads
+    0.00 mm to the body, team_rear_supports_at_tips a joint "inboard" at the real tip, T9.7 7.5 % hidden. The engine
+    passes it (T9.6 +0.40 mm). The split should take the piece reaching the centre plane as the wing.
+  - *Front wing placement time:* the T8.7 search took 20-45 min on hard seeds; capped at 10 min (PLACE_BUDGET_S),
+    keeping the best placement found (2026-12-03).
   - *Rear wing export:* the test case "nothing under the tips: curving in to the spine" is not a volume after an
     ASCII STL round trip (failing before d803a53 too).
   - *Test shards that never finished:* tests.yml's car/parts shards 1 and 3 ran into the 90 min cap and were

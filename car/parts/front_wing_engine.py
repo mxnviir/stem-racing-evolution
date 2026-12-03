@@ -195,6 +195,7 @@ def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None, 
 
 
 T87_PARTS = ("T8.7_fw_nose", "T8.7_fw_body")
+PLACE_BUDGET_S = 600.0      # the placement search stops after this (s), keeping its best: hard seeds took 20-45 min
 T87_MOVES = ((-1.0, 0.0), (1.0, 0.0), (-2.0, 0.0), (2.0, 0.0), (0.0, 2.0), (0.0, 4.0), (-2.0, 2.0), (2.0, 2.0))
 
 
@@ -208,6 +209,9 @@ def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m, judg
         return -min(v) if v and min(v) < 0 else 0.0
     if short(r) <= 0:
         return r
+    import time
+    t_start = time.monotonic()
+    late = lambda: time.monotonic() - t_start > PLACE_BUDGET_S          # noqa: E731
     z0, gap0 = r["info"]["z_mm"], r["info"].get("te_gap_used_mm", d.te_gap_mm)
     moves = list(T87_MOVES)
     # a wing already at its lowest (5 mm over the track) that runs under the nose's belly can only go up: into
@@ -246,6 +250,8 @@ def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m, judg
     worst = lambda q: min(q["gates"].values())                                  # noqa: E731
     best_p = best_dir if best_dir is not None else (z0, gap0, d.chord_mm)
     for dz, dg in moves:
+        if late():
+            break
         q = _build_once(dataclasses.replace(d, z_mm=z0 + dz, te_gap_mm=gap0 + dg), nose_half_m, x_front_mm, wheel,
                         body_half_m, judged_nose_m)
         tried.append((dz, dg, round(worst(q), 3)))
@@ -258,7 +264,7 @@ def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m, judg
     # 0.5 mm when nothing gains; 18 builds at most. Single-axis moves stalled at 0.4-1.6 mm short on 9 seeds while
     # combined ones gained (geo_fix8: OS1 -0.84 at +2 mm height and +2 mm gap)
     step, n_pat = 2.0, 0
-    while worst(best) < 0 and step >= 0.5 and n_pat < 18:
+    while worst(best) < 0 and step >= 0.5 and n_pat < 18 and not late():
         gained = False
         for k, sgn in ((0, 1), (0, -1), (1, 1), (1, -1), (2, -1), (2, 1)):
             p = list(best_p)
@@ -272,11 +278,12 @@ def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m, judg
             if worst(q) > worst(best) + 1e-3:
                 best, best_p, gained = q, tuple(p), True
                 break
-            if n_pat >= 18:
+            if n_pat >= 18 or late():
                 break
         if not gained:
             step *= 0.5
-    best["info"]["placed_for_T8.7"] = {"from": [z0, gap0], "tried": tried, "short_before_mm": round(short(r), 3)}
+    best["info"]["placed_for_T8.7"] = {"from": [z0, gap0], "tried": tried, "short_before_mm": round(short(r), 3),
+                                       "seconds": round(time.monotonic() - t_start, 1), "budget_hit": late()}
     return best
 
 
