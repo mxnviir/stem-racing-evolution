@@ -347,14 +347,7 @@ def export_cfd(out: Path, d, pitch_mm: float | None = None) -> dict:
     for n in ("fwing", "rwing", "tethers"):
         if n not in parts:
             continue
-        # the part's own pieces united first (a wing and its tip struts overlap only by the strut's 0.3 mm run into the
-        # tip): taken one by one, the wing read as 'only touching' the car and was copied 4.7 mm down onto the body,
-        # still floating (OS4, geo_fix12: 1980 mm3 floating)
-        own = [q for q in parts[n].decompose() if q.volume() >= 0.5]
-        if not own:
-            continue
-        united = mf.Manifold.batch_boolean(own, mf.OpType.Add) if len(own) > 1 else own[0]
-        for piece in united.decompose():
+        for piece in parts[n].decompose():
             if piece.volume() < 0.5:
                 continue
             if (piece ^ whole).volume() < 0.5:                  # only touching, or apart: join it

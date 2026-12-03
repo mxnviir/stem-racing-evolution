@@ -404,11 +404,16 @@ Legal (strict referee, O12): geo_fix3 OS0, OS8; geo_fix4 OS0, OL1 (OS8 then fail
     13 of 18 G3 seeds (OL1-OL5, OS0, OS1, OS2, OS5, OS6, OS7, OS8, OS9).
   - *Still failing:* OL0 (T8.7 to the nose and body, not placed within the 20-build cap); OS3 (the supports' flush
     underside, 0.01 / 0.08 mm over the team gate); OS10 and OS11 (floors far above the axle: 19 and 27 mm against
-    13.8; the support engine cannot reach them; Phase 5's routing from high floors); OS4 (slow: over an hour).
+    13.8; the support engine cannot reach them; Phase 5's routing from high floors); OS4 (passes every rule, but its
+    CFD solid has the rear wing floating, 1980 mm3: the export joins a wing and its tip struts piece by piece, and their
+    0.3 mm overlap reads as 'only touching'. Uniting the pieces first fixed that but killed the runner twice on OS4
+    (memory, about 69 min, geo_final_a / _b), so it was reverted; to be fixed with a memory trace).
+  - *geo_final_a / _b:* every car that finished in both gave the same verdict; OS6 (legal in run b and in every
+    batch before) lost its runner in run a too, the only other job to; OS6's peak was 7.6 GB of the runner's 16.
   - *Cargo height:* 14-24 mm stays the default (O12); how the searches would choose a height is for later.
   - *T6.1 along the whole car (O12):* checked; the team car passes (the audit's 3.9 mm nose was wrong).
   - *Fixed since first listed here:* OS9 (the referee misread its chamber, P14), OS6 (a cavity counted as floating,
-    P13), OS4's rear wing split (the piece reaching the centre is the wing), the axle height (Q1), the finalist joints'
+    P13), OS4's rear wing split in the referee (the piece reaching the centre is the wing), the axle height (Q1), the finalist joints'
     hang (Q2), the placement time (capped at 20 builds, not a clock: deterministic).
   - *Rear wing export:* the test case "nothing under the tips: curving in to the spine" is not a volume after an
     ASCII STL round trip (failing before d803a53 too).
