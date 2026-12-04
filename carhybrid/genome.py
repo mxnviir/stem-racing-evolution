@@ -437,15 +437,19 @@ def crossover(a, b, rng, evo=None):
     sm = lambda t: np.clip((t - t0) / width + 0.5, 0, 1) ** 2 * (3 - 2 * np.clip((t - t0) / width + 0.5, 0, 1))
     if a["kind"] == "surfaces":
         nu, nv, nw = a["body"]["nu"], a["body"]["nv"], a["body"]["nw"]
+        # a plane across z: the body's z range from both parents' bottoms to their tops (heights, mm)
+        hs = [np.asarray(p["body"][k], float) for p in (a, b) for k in ("top", "bottom")]
+        z_lo, z_hi = min(float(h.min()) for h in hs), max(float(h.max()) for h in hs)
         for k, shp in (("top", (nu, nv)), ("bottom", (nu, nv)), ("side", (nu, nw))):
             A_ = np.asarray(a["body"][k], float).reshape(shp); B_ = np.asarray(b["body"][k], float).reshape(shp)
             if axis == "x":
                 t = np.linspace(0, 1, shp[0])[:, None]
             elif k == "side":
-                t = np.linspace(0, 1, shp[1])[None, :]       # side axis-1 is Z
+                t = np.linspace(0, 1, shp[1])[None, :]       # the side grid's axis 1 runs up z
             else:
-                # top/bottom axis-1 is Y, not Z: blend bottom from lower parent, top from upper parent
-                t = np.full(shp, 0.75 if k == "top" else 0.25)
+                # top / bottom are heights over (x, y) (their axis 1 is y, not z): each control point is above or
+                # below the plane by its own height, so it comes from the parent on that side (B above, A below)
+                t = (0.5 * (A_ + B_) - z_lo) / max(z_hi - z_lo, 1e-9)
             w = sm(t)
             c["body"][k] = ((1 - w) * A_ + w * B_).ravel().tolist()
     else:

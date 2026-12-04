@@ -45,5 +45,8 @@ jobs:
       - run: pip install -r requirements.txt
       - name: pytest
         run: |
-          files=$(ls ${{ matrix.dir }}/test_*.py | awk -v s=${{ matrix.shard }} -v n=${{ matrix.of }} 'NR % n == s')
+          files=$(ls ${{ matrix.dir }}/test_*.py 2>/dev/null | awk -v s=${{ matrix.shard }} -v n=${{ matrix.of }} 'NR % n == s')
+          # no test file in this shard (search/sidepod is gone; search/shape and cfd have none): pytest with no
+          # file would collect the whole repository, vendor/ included, and fail on that
+          if [ -z "$files" ]; then echo "no tests in ${{ matrix.dir }} (shard ${{ matrix.shard }})"; exit 0; fi
           python -m pytest $files -q --tb=short --durations=15

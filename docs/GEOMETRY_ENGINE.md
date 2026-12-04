@@ -94,7 +94,7 @@ body is where φ < 0. Its parts:
 |---|---|---|
 | Legal envelope | `bounding_volumes.py`, `geometry_contract.py` | the region the body may occupy (block, Ref A / B, heights) |
 | **Forced air** (always cut) | `unified_phi`, `wheel_visibility_zones`, `halo_pocket`, `halo_seat`, `fixed_hardware` | T7.9 zones, wheel keep-clear, the halo's ball-cut seat and the air over it (T4.4.3), the halo's front and side view air (T4.4.2), the cartridge bore, axle holes, the block's underside slot |
-| **Forced solid** (always kept) | `virtual_cargo`, `unified_phi`, `fixed_hardware`, `halo_seat`, `param_body` | T4.2 virtual cargo (unpinned in `z` via `--cargo-z-mm` / `z_base_mm`; pass `--pin-cargo-below-halo` or `pin_below_halo=True` to pin it directly below the halo pocket floor at `z = 14..24 mm`); T4.6 / T4.7 marking room (a 33 × 17 mm side wall, a 17 × 11 mm number deck); axle supports; T5.5's 3 mm wall round the chamber; the halo → canister loft joint (one ball wide, V5); the **halo seat's 3 mm walls to the rim (V12)**; the nose stub and the bars that join stray pieces |
+| **Forced solid** (always kept) | `virtual_cargo`, `unified_phi`, `fixed_hardware`, `halo_seat`, `param_body` | T4.2 virtual cargo (at `z = 14..24 mm` directly below the halo pocket floor by default; another height with `--cargo-z-mm` / `z_base_mm`; `--pin-cargo-below-halo` / `pin_below_halo=True` pins it below the halo explicitly; no search moves its height yet, owner O12); T4.6 / T4.7 marking room (a 33 × 17 mm side wall, a 17 × 11 mm number deck); axle supports; T5.5's 3 mm wall round the chamber; the halo → canister loft joint (one ball wide, V5); the **halo seat's 3 mm walls to the rim (V12)**; the nose stub and the bars that join stray pieces |
 | The drawn body | `freeform.field`, `levelset_body.phi`, `param_body.phi_mm` | the genome's own shape, with the halo region's 27.175 mm soft cap |
 | Machining | `machining.make_machinable` | the team's process: 3-axis, 4 setups (top, bottom, left, right), 6.35 mm ball; every concave corner ≥ R3.175; every air cell reachable along a tool axis |
 | Clean-up | `param_body._close_pinches`, `_drop_islands`, bars | no pinches; one body; pieces holding required solid are joined, not dropped |
@@ -130,7 +130,7 @@ was a 50 × 25 mm box).
   - `team_halo_walled`, `team_halo_face_joined`, `team_rear_supports_at_tips`;
   - T9.5.1 and T8.6.1 as the owner reads them (R13).
 - A failed check is named with where it failed. Nothing is waived silently: the searches waive only
-  T3.6_mass (met by lead) and T5.1_diameter (the 1 mm grid draws the bore 0.6 mm small), both listed in
+  T3.6_mass (met by lead) only (T5.1_diameter was waived until 2026-12-03: the exact bore cut now makes it 18.17-18.18 mm), listed in
   `layout_car.WAIVED_PREFIXES`.
 
 ### 3.5 Out to the CFD

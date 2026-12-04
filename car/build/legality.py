@@ -332,6 +332,15 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
             others["nose"] = half("nose")
         if "halo" in stl:
             others["halo"] = half("halo")
+        # T8.7 is measured "normal from any part of the wing's surface": wing buried in the part that holds it (its root
+        # run into the nose or the body) is not surface the air meets, it is the joint. Measured, it read 4.4-4.75 mm
+        # from a wing root inside the nose to the pylon below (OS7, geo_fix9 / 10). The track check keeps every point.
+        for k in ("nose", "machined_body"):
+            if k in others and len(pts):
+                try:
+                    pts = pts[trimesh.proximity.signed_distance(others[k], pts) <= 0.05]
+                except Exception:  # noqa: BLE001
+                    pass
         # T8.7 joint fillet exemption (5.5 mm 3-D from where the wing's own support/nose touches it),
         # applied ONLY to that touching support/nose (not to unrelated parts like machined_body or wheels!).
         # Fixes test_legality_visibility (_foam_nose_half_width masked machined_body 2 mm behind fwing)
@@ -355,6 +364,19 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
             d_k = _nearest_gap_m(m, q_pts)
             if d_k < worst_gap:
                 worst_gap, worst_part = d_k, k
+        # The wing's own supports in its file (not its end plates: they reach the tip, T1.6.3) are "other parts"
+        # too: 5 mm from the wing except within 5.5 mm of where each joins it (the fillet T8.7 allows; DECISIONS
+        # R13 "Unchanged"). Neither this nor the version before d803a53 measured them.
+        tip_f = max(float(e.bounds[1, 1]) for e in el_f) if el_f else float(fw_half.bounds[1, 1])
+        own = [p for p in rest_f if not (p.bounds[0, 1] > 0.5 and p.bounds[1, 1] >= tip_f - 0.5)] if el_f else []
+        for i, p in enumerate(own):
+            Cp = support_contact_points(fw_wing, p)
+            q_pts = pts[cKDTree(Cp).query(pts)[0] > 5.5] if len(Cp) else pts
+            if not len(q_pts):
+                continue
+            d_k = _nearest_gap_m(p, q_pts)
+            if d_k < worst_gap:
+                worst_gap, worst_part = d_k, f"front_wing_support_{i}"
         r["T8.7_front_wing_clear_air_all_parts"] = _entry(
             worst_gap - 5.0, f"{worst_gap:.2f} mm to {worst_part}")
     if "rwing" in stl:
@@ -589,8 +611,13 @@ def _wing_split(mesh_mm, across_centre=False):
         w, V = np.linalg.eigh(P.T @ P)
         return abs(V[1, -1]) >= np.cos(np.radians(35.0))
     el = [p for p in pieces if p.extents[1] >= WING_ELEMENT_MIN_Y_MM and along_span(p)]
-    if across_centre and any(p.bounds[0, 1] < 0.5 for p in el):
-        el = [p for p in el if p.bounds[0, 1] < 0.5]
+    if across_centre:
+        # the wing is one piece across the car and no support reaches the centre plane (team rule): the piece that does
+        # IS the wing, whatever its shape. A strongly dihedral wing failed along_span, and its tip strut (sweeping out
+        # past the tip, along y) was taken for the wing instead: OS4, geo_fix10 / 11
+        centre = [p for p in pieces if p.bounds[0, 1] < 0.5 and p.extents[1] >= WING_ELEMENT_MIN_Y_MM]
+        if centre:
+            el = centre
     rest = [p for p in pieces if not any(p is e for e in el)]
     return el, rest
 
@@ -907,10 +934,20 @@ def chamber_measures(body_mm) -> dict | None:
     open at the back, its diameter along the minimum depth, centre height, depth from
     the rim to the end, and its angle to the track. None when there is no chamber."""
     x_back = float(body_mm.bounds[1, 0])
-    holes = _x_section_holes(body_mm, x_back - 3.0)
-    if not holes:
-        return None
-    h = max(holes, key=lambda q: q.area)
+    # the bore as a scrutineer finds it: the first section in from the back whose hole is bore-sized (T5.1's
+    # 18.0-18.5 mm, read loosely); a tail whose last millimetres leave the bore's wall open there has no such hole
+    # 3 mm in, and the largest hole that was there (OS9: at y 3.5, z 38.8) put the block 7.8 mm high (geo_fix8)
+    h = None
+    for back in (3.0, 5.0, 8.0, 12.0, 16.0, 20.0):
+        bore = [q for q in _x_section_holes(body_mm, x_back - back) if 15.0 <= 2.0 * math.sqrt(q.area / math.pi) <= 21.0]
+        if bore:
+            h = max(bore, key=lambda q: q.area)
+            break
+    if h is None:
+        holes = _x_section_holes(body_mm, x_back - 3.0)
+        if not holes:
+            return None
+        h = max(holes, key=lambda q: q.area)
     yc, zc = h.centroid.x, h.centroid.y
     r0 = math.sqrt(h.area / math.pi)
     # The end of the bore: rays from behind the car, all round at 60 % of the radius (as a
@@ -1410,23 +1447,36 @@ def manufactured_checks(assembly: dict, solids: dict | None = None) -> dict:
         r.update(halo_walled(hm, body, pk["z_min_m"] * 1e3))
     r.update(ballast_checks(body, halo_pocket_mm(assembly), float(assembly.get("ballast_g") or 0.0)))
     r.update(_visibility_checks(assembly, solids))
-    # T6.1: run on BOTH search (as_drawn) and finalist builds so curved organic floors obstructing
-    # the tether line are caught immediately during search instead of only at finalist stage.
+    # T6.1: "the track tether line must only pass through the two tether line guides". The line runs the whole track,
+    # so it is checked along the WHOLE car (owner 2026-11-30), from ahead of its nose to past its tail, not only between
+    # the guides: a nose under the line's height ahead of the front guide would ride on it. A bundle 2 mm across through
+    # the guides' centres; the guides themselves (and 1.5 mm either side of each, their own bodies) are the only
+    # parts it may meet. Run on search (as_drawn) and finalist builds alike.
     guides = assembly.get("info", {}).get("tethers", [])
     if len(guides) == 2:
         x0, x1 = guides[0]["x_mm"], guides[1]["x_mm"]
         z = guides[0]["bottom_mm"] + guides[0]["od_mm"] / 2.0
-        o = np.array([(x0, y, z + dz) for y, dz in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))], float)
+        xs_lo = min(float(m.bounds[0, 0]) for m in solids.values()) - 5.0
+        o = np.array([(xs_lo, y, z + dz) for y, dz in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))], float)
         dirs = np.tile([1.0, 0.0, 0.0], (len(o), 1))
-        blocked = []
+        blocked, where = [], []
         for k, m in solids.items():
             if k == "printed_tethers":
                 continue
             loc, _, _ = m.ray.intersects_location(o, dirs)
-            if len(loc) and ((loc[:, 0] > x0 + 1.5) & (loc[:, 0] < x1 - 1.5)).any():
+            if not len(loc):
+                continue
+            xh = loc[:, 0]
+            hit = (np.abs(xh - x0) > 1.5) & (np.abs(xh - x1) > 1.5)
+            if hit.any():
                 blocked.append(k)
+                xb = xh[hit]
+                side = ("ahead of the front guide" if xb.min() < x0 else
+                        "behind the rear guide" if xb.min() > x1 else "between the guides")
+                where.append(f"{k} at x {xb.min():.1f} mm ({side})")
         r["T6.1_tether_line_clear"] = _entry(0.0 if not blocked else -1.0,
-                                             "blocked by " + ", ".join(blocked) if blocked else "clear")
+                                             ("line at z %.2f mm blocked by " % z + "; ".join(where)) if blocked
+                                             else f"line at z {z:.2f} mm clear from nose to tail")
     if as_drawn:
         return r
     nose_row = assembly["joints"]["parts"].get("nose")

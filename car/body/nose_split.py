@@ -73,13 +73,16 @@ def _grid(x0, x1, h=H_MM):
 
 def drawn_phi(ff, ref_a, X, Y, Z, skin_mm=0.0):
     """The drawn nose and body (mm, negative inside) as the body's field sees it ahead of Ref A: the free-form
-    field less the skin, inside T8.5.1's cap (|y| 14.5, z 24.5), T3.7 and T8.2."""
+    field less the skin, inside T8.5.1's cap (|y| 14.5, z 24.5), T3.7 and T8.2, and out of T6.1's tether corridor
+    (the printed nose was drawn into the line's path: 8 of 18 seeds, geo_fix4)."""
     import freeform as fr
     phi = fr.field(ff, X, Y, Z, ff.x_tip_mm, ff.x_rear_mm) - skin_mm
     # Extend T8.5.1 cap past ref_a + OVERLAP_MM + H_MM so marching cubes never interpolates
     # across an uncapped X > ref_a slice into x < ref_a (fixes OS5/OS8/OS10/streamline1).
     cap = np.where(X <= ref_a + OVERLAP_MM + H_MM, np.maximum(np.abs(Y) - Y_CAP_MM, Z - Z_CAP_MM), -1e3)
-    box = np.maximum.reduce([cap, Z_TRACK_MM - Z, (ref_a - NOSE_OVERHANG_MM + 0.2) - X])
+    from geometry_contract import TETHER_CORRIDOR_HALF_Y_MM, TETHER_CORRIDOR_TOP_Z_MM
+    tether = np.minimum(TETHER_CORRIDOR_HALF_Y_MM - np.abs(Y), TETHER_CORRIDOR_TOP_Z_MM - Z)   # T6.1: > 0 inside
+    box = np.maximum.reduce([cap, Z_TRACK_MM - Z, (ref_a - NOSE_OVERHANG_MM + 0.2) - X, tether])
     return np.maximum(phi, box)
 
 

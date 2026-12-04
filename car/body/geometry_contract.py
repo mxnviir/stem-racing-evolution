@@ -156,6 +156,15 @@ MODEL_BLOCK_BOTTOM_Z_MM: float = CHAMBER_AXIS_Z_MM - MODEL_BLOCK_BORE_ABOVE_BOTT
 MODEL_BLOCK_TOP_Z_MM: float = MODEL_BLOCK_BOTTOM_Z_MM + MODEL_BLOCK_HEIGHT_MM
 MODEL_BLOCK_SLOT_TOP_Z_MM: float = MODEL_BLOCK_BOTTOM_Z_MM + MODEL_BLOCK_SLOT_DEPTH_MM
 
+# T6.1 (owner O12, 2026-11-30): "the track tether line must only pass through the two tether line guides", along the
+# WHOLE car. The guides (car/parts/component_contract.py: bottom 2.0 mm, OD 8.0 mm) put the line's centre at z 6.0;
+# the referee checks a bundle 2 mm across (y +-1, z +-1 mm). Nothing but the guides may be in this corridor anywhere
+# from the nose to the tail: the block's underside slot holds it behind Ref A, the printed nose and the front
+# supports must keep out of it ahead (car/parts/tests/test_tether_corridor.py checks the two contracts agree).
+TETHER_LINE_Z_MM: float = 6.0
+TETHER_CORRIDOR_HALF_Y_MM: float = 1.5     # the bundle's 1.0 mm + 0.5 mm
+TETHER_CORRIDOR_TOP_Z_MM: float = 7.5      # the bundle's top 7.0 mm + 0.5 mm
+
 # The team's real milling limits (2026-11-14), overriding earlier assumptions: the foam body's
 # thinnest machined wall, and the ball-end cutter (6.35 mm, radius 3.175). Part 4's MIN_WALL_MM
 # (component_contract) is the PRINTED wall (1.0 mm ABS), a different limit.

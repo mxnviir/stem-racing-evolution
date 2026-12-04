@@ -166,10 +166,10 @@ def test_the_constraint_binds_during_the_descent_not_after():
 
 
 def test_the_halo_lofts_to_the_canister():
-    """The body joins ALL of the halo's rear face to the cartridge (user 2026-11-23: "make sure that the
-    loft connects 100% of the halo face to the canister"): the required solid covers the face's outline in
-    the first cells behind the halo, arrives at the T5.5 safety zone's circle at the chamber's front, and is
-    in the carved body."""
+    """The body joins ALL of the halo's rear face (user 2026-11-23: "make sure that the loft connects 100% of
+    the halo face to the canister"; since V5, 2026-11-29, the forced part is a joint one cutter ball wide and
+    the deck on to the canister is the body field's): the required solid covers the face's outline in the
+    first cells behind the halo, runs LOFT_JOIN_MM back, and is in the carved body."""
     import geometry_contract as gc
     import halo_seat as hs
     from fixed_hardware import halo_canister_loft_solid_mask, CANISTER_CLEARANCE_RADIUS_MM
@@ -192,11 +192,15 @@ def test_the_halo_lofts_to_the_canister():
     on = shapely.contains_xy(face, Y.ravel(), Z.ravel()).reshape(Y.shape)
     miss = int((on & ~loft[i0]).sum())
     assert on.any() and miss == 0, f"{miss} of {int(on.sum())} cells of the halo's face have no loft behind them"
-    # it arrives at the cartridge's safety zone: its circle at the chamber's front
-    xc = (cyl.x_center_m - cyl.x_half_width_m) * 1e3
-    i1 = int(np.argmin(np.abs(xs - xc))) - 1
-    circ = np.hypot(Y, Z - cyl.z_center_m * 1e3) <= CANISTER_CLEARANCE_RADIUS_MM - 1.5 * d * 1e3
-    assert (circ & ~loft[i1]).sum() == 0, "the loft does not arrive at the cartridge's safety zone"
+    # V5 (owner, 2026-11-29): what is forced is a joint one cutter ball wide (halo_seat.LOFT_JOIN_MM) behind the
+    # face; the deck from there to the canister is the body field's (the T5.5 zone round the chamber is forced
+    # separately). So the forced loft reaches LOFT_JOIN_MM back, whole across the face all the way.
+    i_last = int(np.flatnonzero(loft.any(axis=(1, 2)))[-1])
+    assert (xs[i_last] - xs[i0]) >= hs.LOFT_JOIN_MM - 1.5 * d * 1e3, \
+        f"the forced joint runs {xs[i_last] - xs[i0]:.2f} mm behind the face, under {hs.LOFT_JOIN_MM} mm"
+    i_mid = i0 + int(round(0.5 * hs.LOFT_JOIN_MM / (d * 1e3)))
+    if hs.LOFT_JOIN_MM is not None and i_mid <= i_last:
+        assert int((on & ~loft[i_mid]).sum()) <= 0.05 * on.sum(), "the joint narrows behind the face"
     # required, so in the body
     lost = int((loft & ~(geom.phi.grid < 0)).sum())
     assert lost <= 0.01 * loft.sum(), f"{lost} of {int(loft.sum())} loft cells are not body"

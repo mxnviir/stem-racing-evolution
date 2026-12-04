@@ -1,0 +1,209 @@
+# Car report — W 138.0 mm, x_front 55.4 mm, d_halo 23.1 mm
+
+## Mass
+
+| item | value |
+|---|---|
+| mass as manufactured (T3.6) | 61.61 g |
+| mass by the model's rollup | 61.61 g |
+| COM x / z | 143.7 / 23.0 mm |
+| wheel design | team_stl (mean I 140.8 g·mm²) |
+
+## Legality — 190 checks, 2 failed
+
+| rule | margin | pass | note |
+|---|---|---|---|
+| P4.T8.7_fw_nose | -0.55 | **NO** | margin -0.550 |
+| T8.7_front_wing_clear_air_all_parts | -0.24 | **NO** | 4.76 mm to nose |
+| P4.T3.4_rw_width | +8.49 | yes | margin +8.489 |
+| P4.T3.7_front_hubcap_clearance | +0.62 | yes | margin +0.623 |
+| P4.T3.7_front_support_clearance | +0.62 | yes | margin +0.623 |
+| P4.T3.7_nose_clearance | +2.23 | yes | margin +2.226 |
+| P4.T3.7_rear_hubcap_clearance | +0.62 | yes | margin +0.623 |
+| P4.T3.7_rear_support_clearance | +0.62 | yes | margin +0.623 |
+| P4.T3.7_tether_clearance | +0.50 | yes | margin +0.500 |
+| P4.T6.1_front_guide | +5.00 | yes | margin +5.000 |
+| P4.T6.1_fw_tether_corridor | +1.00 | yes | margin +1.000 |
+| P4.T6.1_rear_guide | +5.00 | yes | margin +5.000 |
+| P4.T6.2_id_max | +1.50 | yes | margin +1.500 |
+| P4.T6.2_id_min | +1.00 | yes | margin +1.000 |
+| P4.T7.12.1_front_support_in_cylinder | +0.14 | yes | margin +0.144 |
+| P4.T7.12.1_rear_support_in_cylinder | +2.12 | yes | margin +2.123 |
+| P4.T7.13_front_support_clear_of_claw | +0.15 | yes | margin +0.150 |
+| P4.T7.13_rear_support_clear_of_claw | +0.62 | yes | margin +0.623 |
+| P4.T7.2_front_gap | +8.50 | yes | margin +8.500 |
+| P4.T7.2_rear_gap | +2.50 | yes | margin +2.500 |
+| P4.T7.4_front_contact | +0.25 | yes | margin +0.250 |
+| P4.T7.4_rear_contact | +0.25 | yes | margin +0.250 |
+| P4.T7.5_diameter_max | +3.75 | yes | margin +3.753 |
+| P4.T7.5_diameter_min | +0.25 | yes | margin +0.247 |
+| P4.T8.2_fw_inside_overhang | +10.32 | yes | margin +10.320 |
+| P4.T8.2_nose_cone_overhang | +2.95 | yes | margin +2.951 |
+| P4.T8.5.1_fw_support_ahead_of_ref_A | +10.90 | yes | margin +10.900 |
+| P4.T8.5.1_fw_support_half_width | +2.42 | yes | margin +2.424 |
+| P4.T8.5.1_fw_support_height | +8.85 | yes | margin +8.846 |
+| P4.T8.5.1_nose_half_width | +0.60 | yes | margin +0.596 |
+| P4.T8.5.1_nose_height | +0.20 | yes | margin +0.200 |
+| P4.T8.5.2_fw_ahead_of_ref_A | +11.00 | yes | margin +11.000 |
+| P4.T8.5.2_fw_height_outboard | +10.60 | yes | margin +10.599 |
+| P4.T8.6.1_fw_segment | +0.60 | yes | margin +0.600 |
+| P4.T8.6.2_fw_chord_max | +6.32 | yes | margin +6.320 |
+| P4.T8.6.2_fw_chord_min | +3.68 | yes | margin +3.680 |
+| P4.T8.6.3_fw_thickness_max | +3.20 | yes | margin +3.198 |
+| P4.T8.6.3_fw_thickness_min | +0.80 | yes | margin +0.802 |
+| P4.T8.7_fw_body | +6.00 | yes | margin +6.000 |
+| P4.T8.7_fw_track | +1.60 | yes | margin +1.599 |
+| P4.T8.7_fw_wheel | +7.88 | yes | margin +7.877 |
+| P4.T9.4.1_rw_behind_ref_B | +4.00 | yes | margin +3.995 |
+| P4.T9.4.2_rw_overhang | +14.77 | yes | margin +14.772 |
+| P4.T9.4.3_rw_height | +1.58 | yes | margin +1.584 |
+| P4.T9.5.1_rw_span | +0.20 | yes | margin +0.200 |
+| P4.T9.5.2_rw_chord_max | +5.28 | yes | margin +5.278 |
+| P4.T9.5.2_rw_chord_min | +0.39 | yes | margin +0.386 |
+| P4.T9.5.3_rw_thick_max | +3.04 | yes | margin +3.037 |
+| P4.T9.5.3_rw_thick_min | +0.32 | yes | margin +0.317 |
+| P4.T9.5.4_rw_height_deviation | +5.49 | yes | margin +5.490 |
+| P4.T9.6_rw_clear_air | +0.42 | yes | margin +0.419 |
+| P4.T9.7_rw_seen_from_front | +5.33 | yes | margin +5.331 |
+| P4.fit_front_arm_reaches_disc | +3.22 | yes | margin +3.219 |
+| P4.fit_front_clear_of_chamber_wall | +0.00 | yes | margin +0.000 |
+| P4.fit_front_closed_solid | +0.00 | yes | margin +0.000 |
+| P4.fit_front_disc_in_rim | +1.22 | yes | margin +1.220 |
+| P4.fit_front_flush_with_the_underside | +0.15 | yes | margin +0.147 |
+| P4.fit_front_hubcap_in_rim | +1.22 | yes | margin +1.220 |
+| P4.fit_front_one_piece | +0.00 | yes | margin +0.000 |
+| P4.fit_rear_arm_reaches_disc | +3.50 | yes | margin +3.501 |
+| P4.fit_rear_clear_of_chamber_wall | +0.00 | yes | margin +0.000 |
+| P4.fit_rear_closed_solid | +0.00 | yes | margin +0.000 |
+| P4.fit_rear_disc_in_rim | +1.22 | yes | margin +1.220 |
+| P4.fit_rear_flush_with_the_underside | +0.15 | yes | margin +0.149 |
+| P4.fit_rear_hubcap_in_rim | +1.22 | yes | margin +1.220 |
+| P4.fit_rear_one_piece | +0.00 | yes | margin +0.000 |
+| P4.fw_supported | +0.00 | yes | margin +0.000 |
+| P4.load_front_arm_stress | +18.72 | yes | margin +18.717 |
+| P4.load_front_bearing_sag | +0.08 | yes | margin +0.085 |
+| P4.load_front_disc_stress | +14.41 | yes | margin +14.412 |
+| P4.load_front_foam_bearing | +0.46 | yes | margin +0.463 |
+| P4.load_front_saddle_stress | +14.55 | yes | margin +14.553 |
+| P4.load_front_stub_stress | +12.20 | yes | margin +12.200 |
+| P4.load_rear_arm_stress | +18.92 | yes | margin +18.919 |
+| P4.load_rear_bearing_sag | +0.10 | yes | margin +0.099 |
+| P4.load_rear_disc_stress | +10.65 | yes | margin +10.649 |
+| P4.load_rear_foam_bearing | +0.42 | yes | margin +0.419 |
+| P4.load_rear_saddle_stress | +16.13 | yes | margin +16.132 |
+| P4.load_rear_stub_stress | +12.22 | yes | margin +12.222 |
+| P4.machining_front_foam_over_slot | +11.50 | yes | margin +11.502 |
+| P4.machining_front_slot_cut_from_below | +0.19 | yes | margin +0.188 |
+| P4.machining_rear_foam_over_slot | +7.02 | yes | margin +7.021 |
+| P4.machining_rear_slot_cut_from_below | +0.19 | yes | margin +0.186 |
+| P4.nose_joint_abs_stress | +19.92 | yes | margin +19.922 |
+| P4.nose_joint_foam_stress | +0.42 | yes | margin +0.422 |
+| P4.nose_tenon_pocket_walls | +7.00 | yes | margin +7.000 |
+| P4.rw_T7.9_zones | +1.00 | yes | margin +1.000 |
+| P4.rw_support_T7.9_zones | +1.00 | yes | margin +1.000 |
+| P4.rw_support_abs_stress | +18.86 | yes | margin +18.860 |
+| P4.rw_support_wheel_clear | +23.84 | yes | margin +23.840 |
+| P4.rw_supported | +1.00 | yes | margin +1.000 |
+| P4.team_rw_no_centre_strut | +3.93 | yes | margin +3.931 |
+| T3.3_only_listed_parts | +0.00 | yes | listed parts only |
+| T3.4_width_max | +6.35 | yes | 78.7 mm |
+| T3.4_width_min | +13.65 | yes | 78.7 mm |
+| T3.5_height | +1.58 | yes | 63.4 mm |
+| T3.6_mass | +13.61 | yes | 61.61 g incl. 0.00 g ballast (as manufactured) |
+| T3.7_clearance | +0.50 | yes | lowest non-wheel part: tethers at 2.00 mm |
+| T4.1_single_body | +0.00 | yes | 1 bodies |
+| T4.2_cargo_between_axles | +39.00 | yes | 39.0 mm behind the front axle, 39.0 mm ahead of the rear |
+| T4.2_cargo_inside_body | +0.00 | yes | 0.3 mm3 missing |
+| T4.4.1_halo_unchanged | +0.10 | yes | length, width, height [50.0, 25.0, 15.19] mm (y 0.00 to 12.50); official [50.0, 25.0, 15.19] mm (file y -12.50 to 0.00) |
+| T4.4.2_halo_seen_from_front | +0.00 | yes | clear |
+| T4.4.2_halo_seen_from_side | +0.00 | yes | clear |
+| T4.4.3_halo_seen_from_top | +0.00 | yes | clear |
+| T4.4.4_halo_fits_pocket | +0.00 | yes | 0.0 mm3 of one half of the halo in the foam |
+| T4.4.4_pocket_floor | +0.16 | yes | within 0.338 mm of 24.0 mm; tops [24.34, 24.0, 24.0, 24.34, 24.12, 24.12, 24.12, 24.12] at x 70.5/110.5, pocket x 62.5-112.5 |
+| T4.6_logo_decal_room | +0.00 | yes | 30 x 15 mm decal fits on the side |
+| T4.7_team_number_room | +0.00 | yes | 8 mm number fits ahead of the halo |
+| T5.1_diameter_max | +0.32 | yes | 18.5 plug: widest 18.180 mm fits; widest across 18.19 mm |
+| T5.1_diameter_min | +0.18 | yes | 18.0 plug: the bore takes 18.180 mm all through |
+| T5.2_height_max | +9.00 | yes | centre 31.00 mm above the track |
+| T5.2_height_min | +1.00 | yes | centre 31.00 mm above the track |
+| T5.3_depth_max | +7.35 | yes | 50.65 mm deep |
+| T5.3_depth_min | +5.65 | yes | 50.65 mm deep |
+| T5.4_angle | +2.95 | yes | +0.05 deg to the track |
+| T5.5_chamber_clear | +0.00 | yes | nothing in the chamber |
+| T5.5_wall | +0.00 | yes | 100.0% of the 3 mm annulus is solid |
+| T5.6_cartridge_seen_all_round | +0.00 | yes | nothing round the cartridge |
+| T5.6_protrusion | +8.85 | yes | shortest cartridge sticks out 13.85 mm |
+| T6.1_front_guide_position | +5.00 | yes | +5.00 mm ahead of the front axle |
+| T6.1_rear_guide_position | +5.00 | yes | +5.00 mm behind the rear axle |
+| T6.1_tether_line_clear | +0.00 | yes | line at z 6.00 mm clear from nose to tail |
+| T6.1_two_guides | +0.00 | yes | 2 guide(s) |
+| T6.2_front_hole_max | +1.51 | yes | 4.49 mm tool fits |
+| T6.2_front_hole_min | +0.99 | yes | 4.49 mm tool fits |
+| T6.2_rear_hole_max | +1.51 | yes | 4.49 mm tool fits |
+| T6.2_rear_hole_min | +0.99 | yes | 4.49 mm tool fits |
+| T7.10_wheelF_seen_from_side | +0.00 | yes | clear |
+| T7.10_wheelR_seen_from_side | +0.00 | yes | clear |
+| T7.11_front_wheel_seen_from_front | +0.00 | yes | clear |
+| T7.12.1_front_support_in_cylinder | +0.14 | yes | reaches 13.98 mm from the axle, wheel radius 14.12 mm |
+| T7.12.1_rear_support_in_cylinder | +2.12 | yes | reaches 12.00 mm from the axle, wheel radius 14.12 mm |
+| T7.13_front_claw_clearance | +0.00 | yes | 0 of 564 claw points blocked |
+| T7.13_rear_claw_clearance | +0.00 | yes | 0 of 564 claw points blocked |
+| T7.1_four_wheels | +0.00 | yes | a front and a rear wheel each side |
+| T7.2_front_gap | +8.50 | yes | 46.50 mm between the wheels |
+| T7.2_rear_gap | +2.50 | yes | 32.50 mm between the wheels |
+| T7.3_W_max | +2.00 | yes | 138.00 mm |
+| T7.3_W_min | +18.00 | yes | 138.00 mm |
+| T7.4_front_contact_width | +0.25 | yes | 13.25 mm at full diameter |
+| T7.4_rear_contact_width | +0.25 | yes | 17.25 mm at full diameter |
+| T7.5_front_diameter_max | +3.74 | yes | 28.26 mm |
+| T7.5_front_diameter_min | +0.26 | yes | 28.26 mm |
+| T7.5_rear_diameter_max | +3.74 | yes | 28.26 mm |
+| T7.5_rear_diameter_min | +0.26 | yes | 28.26 mm |
+| T7.6_front_on_track | +0.05 | yes | lowest point +0.00 mm |
+| T7.6_rear_on_track | +0.05 | yes | lowest point +0.00 mm |
+| T7.9.1_zone_clear | +0.00 | yes | nothing in the zone |
+| T7.9.2_zone_clear | +0.00 | yes | nothing in the zone |
+| T7.9.3_zone_clear | +0.00 | yes | nothing in the zone |
+| T7.9.4_zone_clear | +0.00 | yes | nothing in the zone |
+| T8.2_nose_overhang | +2.95 | yes | 37.0 mm ahead of Ref A (nose) |
+| T8.5.1_nose_half_width | +0.60 | yes | 14.40 mm out |
+| T8.5.1_nose_z | +0.50 | yes | 24.50 mm high |
+| T8.5.2_front_wing_ahead_of_ref_A | +11.00 | yes | reaches -11.00 mm past Ref A |
+| T8.5.2_front_wing_height_outboard | +10.60 | yes | 9.40 mm high beyond 15 mm out |
+| T8.6.1_front_span | +2.64 | yes | two segments of 27.64 mm (centre break to y 11.66) |
+| T8.6.2_front_chord_max | +6.32 | yes | longest 18.68 mm |
+| T8.6.2_front_chord_min | +3.68 | yes | shortest 18.68 mm |
+| T8.6.2_front_vanes_overlap | +0.00 | yes | 1 element(s); one element |
+| T8.6.3_front_thickness_max | +3.20 | yes | thickest 2.80 mm |
+| T8.6.3_front_thickness_min | +0.80 | yes | thinnest 2.80 mm |
+| T8.8_front_wing_seen_from_front | +0.00 | yes | 0.0 % of the wing outside the nose is hidden |
+| T9.4.1_rear_wing_behind_ref_B | +4.00 | yes | starts +4.00 mm behind Ref B |
+| T9.4.2_rear_overhang | +14.77 | yes | rear wing and support end 25.23 mm behind Ref B |
+| T9.5.1_rear_span | +1.12 | yes | 51.12 mm unbroken (its own supports do not break it; other parts break it at y []) |
+| T9.5.2_rear_chord_max | +5.28 | yes | longest 19.72 mm |
+| T9.5.2_rear_chord_min | +0.40 | yes | shortest 15.40 mm |
+| T9.5.2_rear_vanes_overlap | +0.00 | yes | 1 element(s); one element |
+| T9.5.3_rear_thickness_max | +3.04 | yes | thickest 2.96 mm |
+| T9.5.3_rear_thickness_min | +0.32 | yes | thinnest 2.32 mm |
+| T9.5.4_rear_height_deviation | +5.50 | yes | top surface varies 9.50 mm |
+| T9.6_rear_wing_clear_air_all_parts | +0.42 | yes | 5.42 mm to machined_body |
+| T9.7_rear_wing_seen_from_front | +0.00 | yes | 0.0 % of the rear wing is hidden |
+| attached_fwing | +0.30 | yes | closest 0.00 mm to the body |
+| attached_halo | +0.29 | yes | closest 0.01 mm to the body |
+| attached_nose | +0.30 | yes | closest 0.00 mm to the body |
+| attached_rwing | +0.30 | yes | closest 0.00 mm to the body |
+| attached_supports | +0.30 | yes | closest 0.00 mm to the body |
+| attached_tethers | +0.30 | yes | closest 0.00 mm to the body |
+| block_body_inside_official_block | +0.00 | yes | 0.0 mm3 outside the block |
+| block_height | +6.16 | yes | 43.8 mm |
+| block_length | +5.87 | yes | 217.1 mm |
+| block_width | +6.09 | yes | 58.9 mm |
+| nose_has_tenon | +4.00 | yes | tenon 8.00 mm into the foam, in a pocket from the bottom |
+| nose_joint_bond_stress | +0.42 | yes | glued face at x 39.40 mm, 541 mm2: 0.074 MPa normal + 0.010 shear under 2 x (1.0, 0.5, 2.0) N at the wing (foam 0.5 MPa) |
+| team_halo_face_joined | +0.01 | yes | 100.0 % of the halo's rear face has body behind it |
+| team_halo_walled | +0.02 | yes | 0.0 % of the 3 mm wall round the halo's seat is air |
+| team_rear_supports_at_tips | +0.00 | yes | every support joins the wing at its tips |
+
+## Recommendations
+
+- FIX LEGALITY FIRST: T8.7_front_wing_clear_air_all_parts, P4.T8.7_fw_nose.

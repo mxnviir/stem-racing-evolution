@@ -136,3 +136,20 @@ def test_a_chamber_keep_out_far_from_an_axle_builds_both_axles():
     for tag in ("front", "rear"):
         assert r["gates"].get(f"fit_{tag}_clear_of_chamber_wall", 0.0) >= 0.0, r["gates"]
     assert not [k for k, v in r["gates"].items() if v < -1e-9], {k: v for k, v in r["gates"].items() if v < 0}
+
+
+def test_the_finalist_joint_mills_the_engine_saddle_not_a_prism(built):
+    """joints.make_all on an engine support: the pocket is the saddle the engine designed (the part inside the body),
+    cut with the 0.15 mm glue gap round it; the printed part keeps its shape. A flat-topped prism up to the saddle's
+    highest point (cut()) took the foam the engine kept over its slot and filled it with uncounted plastic."""
+    import trimesh
+    import joints
+    body, part = _body_m(), built["support"]
+    j = joints.engine_support_joint(part, body)
+    assert j is not None and not j.fill and j.printed is not None
+    sad = trimesh.boolean.intersection([part, body], engine="manifold")
+    assert abs(j.pocket_cm3 - abs(sad.volume) * 1e6) < 1e-6
+    half_cut = abs(j.cut_full.volume) / 2.0
+    assert abs(sad.volume) <= half_cut <= abs(sad.volume) + sad.area * (joints.GLUE_GAP_MM + 0.05) * 1e-3
+    inside = trimesh.boolean.intersection([sad, j.cut_full], engine="manifold")
+    assert abs(inside.volume) >= 0.999 * abs(sad.volume)               # the whole saddle is milled

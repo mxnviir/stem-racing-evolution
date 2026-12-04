@@ -26,7 +26,7 @@ Legend:
 | O4 | No SimScale compute: remove it | removed; history kept in result records |
 | O5 | Try both body representations, millable surfaces and a 3-D level set, and see which is better | `genome.py`, ARCHITECTURES §4 |
 | O6 | Wings: NACA 0015 and 0° AoA are the only limits beyond the regulations | `rear_wing_engine.T_C` |
-| O7 | Track and chamber height stay fixed | unchanged |
+| O7 | Track and chamber height stay fixed (track revised 2026-11-30, O12: the front track may move inboard) | unchanged so far |
 | O8 | The halo–canister loft may be optimised; no internal voids; it must fit the rest of the car | `halo_seat.LOFT_JOIN_MM`, `genome._project_levelset` |
 | O9 | Compute on GitHub Actions now; everything ready for AWS | `carhybrid_cloud.yml`, aws/README §5 |
 | O10 | The owner's audit of bo.py and loop.py: implement what is legitimate | BO.md table, LOOP.md |
@@ -64,6 +64,16 @@ Legend:
   - *Old scores:* frame 0 is comparable; frames 1–3 of earlier results are not the same meshes as the new frames 1–3.
     Evolution's noise prior keeps 0.69 ms with 10 dof instead of 20. The next noise batch re-measures it.
 
+- **O12 (owner, 2026-11-30), four readings and choices for the geometry engine (§6f):**
+  - *T8.7 over the whole wing surface:* every point of the front wing keeps 5 mm from every other part, except
+    within 5.5 mm of where a support or the nose joins it (not only the segments counted toward the minimum span).
+  - *T6.1 along the whole car:* the tether line may meet nothing but the two guides from the nose to the tail, not
+    only between the guides (`legality`: `T6.1_tether_line_clear`).
+  - *Virtual cargo height:* 14-24 mm under the halo stays the default for now; `--pin-cargo-below-halo` /
+    `pin_below_halo` pins it there explicitly, `--cargo-z-mm` / `z_base_mm` sets another height. How the searches
+    would choose a height is left for later.
+  - *O7 revised: the front wheel track may move inboard,* down to T7.2's 38.0 mm between the front wheels' inner
+    faces (46.5 mm today). The chamber height stays fixed. To be built (Phase 5).
 - **R13 (owner, 2026-11-29): the wing span rules as the owner reads them** ("the wing's own supports do not break
   the span for the rear wing; for the front wing, supports can only break the span in the middle, nowhere else").
   - *Rear, T9.5.1* ("a single, unbroken minimum span of 50.0 mm"): the wing's own supports (T1.6.2: the structure
@@ -347,8 +357,73 @@ Each claim was checked against the code (BO, loop and evolution claims by a sepa
 | Z25 | RESULT (2026-12-03; test Z19): **more iterations do not make F2 pass; the flow is unsteady, but the protocol score barely moves.** `fz_long` (GitHub run 46604806106; `python carhybrid/long_run.py carhybrid/results/fz_long`), frame 0, F2's drag span (100-iteration block means over the last 500) in windows ending every 250 iterations: team 2.12 M 1.57 mN at 1000 → 1.8–2.9 to 2000; team 1.24 M 0.93 at 1000 → 0.90–1.98 to 4000; OL1 4.9 → 3.7–4.5; OL4 12.3 → 7.9–12.0; OS0 4.9 → 1.6–5.9. No window of any case reaches 0.10 mN, and the spans do not shrink: an oscillation, not slow convergence (as the AWS 3000-iteration run found, Z14–Z15). The drag trend per window flips sign (±0.4 to ±21 mN per 1000 iterations) with no drift. Score shift, mean of the last 800 iterations against the protocol's mean 200–1000: team 1.24 M −0.08, team 2.12 M +0.78, OL1 −0.08, OL4 +0.16, OS0 −0.94 mN, each within about one frame-to-frame SD (team 0.742, OL4 4.403). | The 1000-iteration protocol score is unbiased within frame noise: scores and comparisons stand. F2 as a steady-state gate cannot pass on these cars at any iteration count; it is a reading, not a fixable setting (no gate changed). This is the same unsteadiness behind the adjoint's failure to converge (Z21–Z22). |
 | Z26 | OWNER (2026-12-03): **one folder per optimisation method, documentation only; the branch pushed to main.** Asked for "different folders of the different methods and all of the necessary documentation", the owner chose documentation folders over moving the code: `methods/` holds a README per method (00_shared, 01_evolution, 02_bo_layout, 03_adjoint_loop, A_explore_then_polish, B_memetic, C_bilevel, D_adjoint_screened, E_gradient_surrogate) and an index with the comparison table: how it works, code, commands, cost, what is tested, what has run on real cars, what blocks it. The code stays in `carhybrid/`. Test suite at this point: 45 of 45 pass. Main was fast-forwarded to this branch on the owner's request (main had no commits of its own since the branch point). | The methods share most of their code (bilevel imports evolve and loop; all use genome and make_car), and the workflows, the AWS launcher and the running AWS agent call it by its carhybrid/ paths: moving it would have broken them mid-campaign. |
 
+## 6f. 2026-11-30: the geometry engine's Phase 1 (d803a53) repaired and checked (branch `claude/geo-engine-fix`)
+
+d803a53 (an outside audit's "Phase 1", 851 lines in 27 files, pushed untested) built **0 of 18 seeds and not the
+team car** (5 of 18 and the team car before), and broke 11 unit tests. Every claim in it was checked against the
+regulations' text and measured on GitHub (batches geo_fix1, geo_fix2; diagnostic runs on `claude/geo-bisect`).
+
+| # | finding | what was done |
+|---|---|---|
+| P1 | Two crashes in every build: the chamber keep-out ray-cast at the FRONT axle (no hit: a 1-D array indexed as 2-D), and `np` not imported in assembly | fixed, with regression tests (test_support_engine) |
+| P2 | `cut_boxes` rewritten to mirror the body to full width with 0.1 um overlaps and clip at y = 0: valid in manifold3d, but below float32 at the centre plane; the STL came back in pieces on the test body, team, OS0, OL1, OS3 (0 of 5; the old cut 5 of 5, with or without the new zones). The mass test's 1.49 cm3 was the uncut ballast slot | the half-body cut restored, with d803a53's exact T5.1 bore, T7.9.2 / T7.9.3 wedges and T8.5.1 boxes added; if no offset cuts with them, the cut is retried without them and `build_report.cut_exact_new_zones` says so. Edge collapse kept <= 0.5 um (d803a53: 10 um) |
+| P3 | The exact bore was a 96-gon INSIDE the circle: 0.005 mm of body in the bore | circumscribed (faces outside the round, as the halo seat's ball) |
+| P4 | Support field T9.6 / T8.7 zone: kept the plastic 5.8 mm from every wing voxel unless the plastic lay near the tip. The referee exempts the WING near a joint and measures the rest of the wing to the plastic: a leg straight down from the tip end was cut in two (0 cells) though the referee passes it | the zone is the referee's dual: 5 mm + margin from the wing outside 5.5 - margin of the joint (rear and front) |
+| P5 | Referee T8.7 (d803a53): exempt only near a part's own joint with the wing, against that part. Right by the text ("5.0 mm ... to any other part", the fillet only "where a wing joins a support structure"); the old y-band passed wings 0.9-4 mm under their nose. 15 of 18 seeds fail it; **the team car passes it**. The owner's reading (O12): over the whole wing surface | kept. Added: the front wing's own supports are measured too (neither version did). The front wing engine now measures T8.7 the same way and searches a few heights / gaps for a placement that passes (`_place_for_clear_air`); the nose is the body's and is not reshaped |
+| P6 | Rear wing engine's own final T9.6 gate: a 5 mm y band, stricter than the referee's 5.5 mm (3-D); the team car failed it by 0.06 mm while the referee passed | 3-D, 5.4 mm from the tip face (0.1 mm inside the referee) |
+| P7 | z-plane crossover (surfaces): d803a53 blended top / bottom 0.75 / 0.25 everywhere whatever the plane | each control point from the parent on its side of the plane, by its own height |
+| P8 | "Unpinned" virtual cargo: unpinned only when a height is passed, and nothing in the searches passes one, so every car still has the cargo at 14-24 mm under the halo | owner (2026-11-30): unpin, with an option to pin it back below the halo (`--pin-cargo-below-halo`, `pin_below_halo`); HOW the height is chosen is open (see §7) |
+| P9 | Checked and kept: T4.6 decal horizontal 30 x vertical 15 (T1.12's text); T4.2 cargo not in the halo pocket ("can coincide with the legal ballast container but not the halo pocket"); T9.6 / T8.7 not excusing the body or wheels near a joint; the bore 52 mm from the rear face (T5.3 45-58; App. ii) and the cartridge's centre 19.5 mm ahead of the rear face (65 mm cartridge seated at the bore's end, 13 mm out: T5.6 >= 5); rule_csg cutting air after the solid blend; fitback reading the nose without its pylons; tests.yml shards with no test file now pass (they collected vendor/ and failed) | – |
+| P10 | Stale tests (failing before d803a53 too): the loft "arrives at the canister" (V5 made the forced part a joint one ball wide) and "no attachment strips" (V12's seat walls are specified solid) | brought to V5 / V12 |
+
+| P11 | T6.1 along the whole car (O12) failed 8 of 18 seeds (geo_fix4), every one on the printed nose ahead of the front guide: it is drawn from the genome's field and clipped to T8.5.1 / T8.2 / T3.7 only, while the body behind Ref A has the block's slot. The team car passes | a T6.1 corridor in `geometry_contract` (|y| <= 1.5, z <= 7.5 mm round the line at 6.0) kept out of the printed nose (`nose_split.drawn_phi`, `freeform.build_nose`), the front support field's zone, and the front wing and its pylons (`T6.1_fw_tether_corridor`); test_tether_corridor checks it against the guides' line and the block slot |
+| P12 | The rear wing engine's T9.6 (P6) still read 4.94 mm on the team car's own strut against the referee's 5.10: the referee's joint is the strut's surface within 0.5 mm of the wing, longer than the tip face | the engine computes the referee's measure itself: body and other parts against the whole wing, the struts outside 5.45 mm of their own contact points |
+| P13 | The CFD export counted an enclosed cavity (negative volume) as a floating piece: OS6 refused for a 4.22 mm3 void | only loose pieces count |
+
+| P14 | Referee chamber_measures took the largest hole 3 mm in from the body's back; OS9's has no bore-sized hole there and it read depth -0.001 mm, axis z 38.8, angle -175 deg: the official block 7.8 mm high, 15.8 cm3 "outside" it | the first section 3-20 mm in with a bore-sized hole (15-21 mm equivalent diameter); the old rule if none |
+| P15 | Engine and referee disagreed on T8.7 by up to 0.8 mm both ways (OS7: engine 5.20 mm, referee 4.75). The engine measured the nose and its pylons as two overlapping meshes, whose buried faces counted as joint contacts; the file is their union. And both measured wing surface buried inside the nose (a root run into it) as if air met it | the engine measures the union, as the file; both drop wing points buried in the nose or the body (T8.7 is "normal from any part of the wing's surface": buried wing is the joint). The track check keeps every point |
+
+**Phase 2 (2026-12-01), on the same branch:**
+| # | finding | what was done |
+|---|---|---|
+| Q1 | Wheel supports, beam supports, finalist axles and the wheels' mass at R - 0.3 mm (the CFD's sink): the real car rode 0.3 mm high (T5.2, T4.4.4, R12's COM) and the supports sat off Part 1's axle zones (at R). First fix reverted: the referee judged them against the sunk CFD wheel files (T7.12.1 failed, geo_fix7) | wheelF/R.stl as the car stands (axle at R) for the referee, the engines and the mass; wheelF/R_cfd.stl sunk for the CFD (layout_car, Part 2's list); adapt.py re-sinks either way, so the CFD case is unchanged |
+| Q2 | joints.sliver_wedges hung (Minkowski difference) and was wrong | voxel opening (§7) |
+| Q3 | Finalist joints made support_engine's contoured saddle a flat-topped prism up to its highest point, filled with plastic | `engine_support_joint`: the saddle is the pocket (+ glue gap), the part keeps its shape; test |
+| Q4 | A sliver wedge that could not join stopped the whole finalist build | it stays foam, named in the joints report; machined_min_wall judges it. join_wedge's bridge kept within part and wedge (it left 0.2 mm lips) |
+| Q5 | Front wing T8.7 placement: single-axis moves stalled 0.4-1.6 mm short | a pattern search over height, gap and chord; both wing engines sample 8000 points (the referee 3000) |
+| Q6 | The foam over a support's slot came out up to ~0.2 mm under its designed ceiling | built with 0.3 mm margin (was 0.05); where the drift comes from is open |
+
+Campaign dispatch is paused (`carhybrid/DISPATCH_PAUSED`, owner 2026-11-30) until the engine builds legal again.
+
+Legal (strict referee, O12): geo_fix3 OS0, OS8; geo_fix4 OS0, OL1 (OS8 then failed T6.1 at full length; the team car failed only the engine's own T9.6, P12); geo_fix5 team, OS0, OS6, OS8; **geo_fix8 team, OS0, OS6, OS8, OL1, OL5** (5 of 18 seeds, as before d803a53, now under the strict T8.7 and the whole-length T6.1); geo_fix9 team, OS0, OS6, OS8, OL1 (OL5 0.06 mm short over its slot with the axle at R: Q6); geo_fix10 team + 5 (OL5 back); **geo_fix11 team + 11 of 17 read: OL1-OL5, OS0, OS1, OS5, OS6, OS7, OS8** (P15 cleared every T8.7 failure). Then: the rear tip-strut search refuses by the referee's T9.6 (OS2, OS9) and the referee takes the piece reaching the centre as the rear wing (OS4), in geo_fix12: **team + 13 of 18 (OL1-OL5, OS0, OS1, OS2, OS5, OS6, OS7, OS8, OS9)**. Checked: the jump at geo_fix11 is mostly the placement search (OL2, OL3, OL4, OS1 moved); OS5 flipped on the buried-point filter alone, and its unfiltered worst points lie 4.1-4.7 mm inside the nose (the root, embedded), its exposed wing 5.32 mm clear (GitHub diagnostic): not a false pass. Every bore 18.17-18.18 mm with 0 cut fallbacks on 38 cars, so the searches stop waiving T5.1_diameter. OS4 then passed every rule but its CFD solid had the rear wing floating (the export joined the wing and its struts one by one): fixed. Earlier list, still failing at geo_fix8: T8.7 to the nose on 9 seeds (0.04-1.4 mm short), wheel supports on OS3 / OS10 / OS11, OS9's block, OS4's rear wing.
+
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
 
+- **Geometry engine, after the Phase 1 repair and Phase 2 so far (2026-11-30 to 2026-12-03, §6f):**
+  - *Legal at the hand-over (geo_final_a / _b, the same commit built twice, identical verdicts):* the team car and
+    13 of 18 G3 seeds (OL1-OL5, OS0, OS1, OS2, OS5, OS6, OS7, OS8, OS9).
+  - *Still failing:* OL0 (T8.7 to the nose and body, not placed within the 20-build cap); OS3 (the supports' flush
+    underside, 0.01 / 0.08 mm over the team gate); OS10 and OS11 (floors far above the axle: 19 and 27 mm against
+    13.8; the support engine cannot reach them; Phase 5's routing from high floors); OS4 (passes every rule, but its
+    CFD solid has the rear wing floating, 1980 mm3: the export joins a wing and its tip struts piece by piece, and their
+    0.3 mm overlap reads as 'only touching'. Uniting the pieces first fixed that but killed the runner twice on OS4
+    (memory, about 69 min, geo_final_a / _b), so it was reverted; to be fixed with a memory trace).
+  - *geo_final_a / _b:* every car that finished in both gave the same verdict; OS6 (legal in run b and in every
+    batch before) lost its runner in run a too, the only other job to; OS6's peak was 7.6 GB of the runner's 16.
+  - *Cargo height:* 14-24 mm stays the default (O12); how the searches would choose a height is for later.
+  - *T6.1 along the whole car (O12):* checked; the team car passes (the audit's 3.9 mm nose was wrong).
+  - *Fixed since first listed here:* OS9 (the referee misread its chamber, P14), OS6 (a cavity counted as floating,
+    P13), OS4's rear wing split in the referee (the piece reaching the centre is the wing), the axle height (Q1), the finalist joints'
+    hang (Q2), the placement time (capped at 20 builds, not a clock: deterministic).
+  - *Rear wing export:* the test case "nothing under the tips: curving in to the spine" is not a volume after an
+    ASCII STL round trip (failing before d803a53 too).
+  - *Finalist sliver wedges:* the voxel opening (Q2) leaves 2.76 mm on the knife-edge test where the machined wall is
+    3.0 (0.0009 mm before), and the plastic part's 1.0 mm test reads a sub-micron float32 seam where the wedge lies on
+    the cut's face. Search builds do not use them.
+  - *Nose mass:* a nose without pylons is weighed as a 0.8 mm shell, one with pylons solid; which matches the print
+    settings is the owner's call.
+  - *Q4 (above) was measured on the engine before the repair:* rule-CSG now builds 13 of 18 seeds legal (5 then), so
+    the LP-against-CSG comparison is out of date.
 - **Surfaces fitback is lossy (2026-11-30, from Q4):** the genome written back from a built surfaces car is a median
   0.5–0.7 mm from the built surface, 4–4.5 mm at the 90th percentile (level set: 0.09 / 0.4 mm). Lamarckian
   inheritance passes this on, so each generation of a surfaces car drifts from what was built and scored. Locate where

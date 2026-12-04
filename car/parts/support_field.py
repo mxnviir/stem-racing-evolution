@@ -142,6 +142,18 @@ def _anchors(wing_mm, base_mm, box_lo, box_hi, n=48, up_only=True):
             "land": pick(base_mm, np.array(box_lo), np.array(box_hi), up_only)}
 
 
+def _clear_of_wing(z, wocc, joint_occ, g):
+    """T8.7 / T9.6 in the field's zone (z, edited in place), as the referee measures it: the wing's surface within
+    5.5 mm (3-D) of a support's joint is exempt, every other point of the wing keeps CLEAR_AIR_MM from the support.
+    joint_occ: the wing where supports may join it. The exempt wing is taken MARGIN_MM smaller and the clear air
+    MARGIN_MM larger (the voxel surface), so a support the field keeps passes the referee."""
+    exempt = AP.dilate(joint_occ, 5.5 - MARGIN_MM, g.h) if joint_occ.any() else np.zeros(g.shape, bool)
+    rest = wocc & ~exempt
+    if rest.any():
+        z &= ~AP.dilate(rest, CLEAR_AIR_MM + MARGIN_MM, g.h)
+    return z
+
+
 def build_rear(res, body_m, x_front_mm, W_mm, wheel_rear_m, u, seed="engine"):
     """The rear wing's supports from the field numbers u (N_REAR). res: rear_wing_engine.build's result (metres).
     Returns (support meshes in metres, gates, info). u all zero: the engine's own supports, unchanged."""
@@ -177,12 +189,13 @@ def build_rear(res, body_m, x_front_mm, W_mm, wheel_rear_m, u, seed="engine"):
             z &= ~AP.dilate(_occ(wheel_mm, g), 1.0 + MARGIN_MM, g.h)
         wocc = _occ(wing_mm, g)
         # Owner V11: touch the wing ONLY at the tip end (Y >= y_tip - TIP_BAND_MM).
-        # T9.6: keep CLEAR_AIR_MM + MARGIN_MM (5.8 mm) everywhere except within a 3-D sphere of
-        # radius (5.5 - MARGIN_MM) around the tip contact voxels (matching referee legality.py:346!).
-        tip_occ = wocc & (Y >= y_tip - TIP_BAND_MM)
-        joint_exempt = AP.dilate(tip_occ, 5.5 - MARGIN_MM, g.h) if tip_occ.any() else np.zeros(g.shape, bool)
+        # T9.6 as the referee measures it (legality._visibility_checks): points ON THE WING within 5.5 mm (3-D)
+        # of where a support joins it are exempt; the rest of the wing keeps 5 mm from the support. So the
+        # field keeps CLEAR_AIR_MM + MARGIN_MM from the wing's NON-exempt part (the wing farther than
+        # 5.5 - MARGIN_MM from its tip end, where the joints are). Keeping the plastic itself near the tip
+        # (d803a53) refused a leg straight down from the tip to a body under it, which the referee passes.
+        _clear_of_wing(z, wocc, wocc & (Y >= y_tip - TIP_BAND_MM), g)
         z &= ~(AP.dilate(wocc, 2.0 * g.h, g.h) & (Y < y_tip - TIP_BAND_MM))
-        z &= ~(AP.dilate(wocc, CLEAR_AIR_MM + MARGIN_MM, g.h) & ~joint_exempt)
         return z
 
     keep = lambda g: AP.chamber_keep(g, rim, depth, r_b, axis_z)                # noqa: E731  T5.5: 3 mm foam, always
@@ -239,12 +252,14 @@ def build_front(res, nose_m, body_m, x_front_mm, u, seed="engine"):
     def zone(g, X, Y, Z):
         z = ((X >= x_overhang_min) & (X <= ref_a - MARGIN_MM)
              & (Y <= hi[1]) & (Z >= cc.TRACK_CLEARANCE_MIN + MARGIN_MM) & (Z <= hi[2]))
+        # T6.1 (owner O12): off the tether line's bundle (y +-1, z line +-1 mm, as the referee) by the margin
+        from geometry_contract import TETHER_LINE_Z_MM
+        z &= ~((Y <= 1.0 + MARGIN_MM) & (np.abs(Z - TETHER_LINE_Z_MM) <= 1.0 + MARGIN_MM))
         wocc = _occ(wing_mm, g)
-        # Touch wing only in the central break (Y <= y_touch); keep T8.7 clear air elsewhere.
-        centre_occ = wocc & (Y <= max(y_touch, 0.0))
-        joint_exempt = AP.dilate(centre_occ, 5.5 - MARGIN_MM, g.h) if centre_occ.any() else np.zeros(g.shape, bool)
+        # Touch wing only in the central break (Y <= y_touch); T8.7 clear air from the rest of the wing, measured
+        # as the referee does (see build_rear's zone): from the wing outside 5.5 mm of the central joint.
+        _clear_of_wing(z, wocc, wocc & (Y <= max(y_touch, 0.0)), g)
         z &= ~(AP.dilate(wocc, 2.0 * g.h, g.h) & (Y > y_touch))
-        z &= ~(AP.dilate(wocc, CLEAR_AIR_MM + MARGIN_MM, g.h) & ~joint_exempt)
         return z
 
     g, wing, base, keepm, zonem, plastic0, fillet, diag = _field_support(u, FRONT_LATTICE, ref_a, lo, hi, wing_mm, base_mm,

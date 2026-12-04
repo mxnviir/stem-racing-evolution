@@ -42,7 +42,9 @@ CHAMBER_Z_MM = 31.0             # Part 1's chamber axis (geometry_contract.CHAMB
 # drilled bore (18.10-18.15 mm), which this 1 mm build grid draws 0.6 mm small -- the finalists are rebuilt
 # on the fine grid, where it is measured properly. The wheel supports are on every car (support_engine.py)
 # and every one of their rules, loads and machining checks counts.
-WAIVED_PREFIXES = ("T3.6_mass", "T5.1_diameter")
+# T5.1_diameter is no longer waived (2026-12-03): the exact bore cut (exact_zones.cut_boxes) makes every bore 18.17-18.18 mm,
+# measured on all 38 cars of geo_fix10/11 (0 cut fallbacks); the 1 mm grid alone drew it 0.6 mm small
+WAIVED_PREFIXES = ("T3.6_mass",)
 LEAD_CAP_G = None               # read from Part 1's ballast.capacity_kg("lead") at run time
 
 
@@ -363,8 +365,10 @@ def export_cfd(out: Path, d, pitch_mm: float | None = None) -> dict:
                     rep.setdefault("sunk_mm", {})[n] = round(float(gap), 2)
             whole += piece
     pcs = sorted(whole.decompose(), key=lambda q: -q.volume())
-    rep["floating_mm3"] = round(sum(abs(q.volume()) for q in pcs[1:]), 2)
-    # enclosed cavities are separate pieces with negative volume: dropped with the specks above
+    # loose pieces (positive volume) only: an enclosed cavity is a separate piece of NEGATIVE volume, dropped with the
+    # specks (pcs[0] is the solid the CFD gets, void-free); abs() counted it as floating and refused OS6 for a
+    # 4.22 mm3 sealed void (geo_fix3)
+    rep["floating_mm3"] = round(sum(q.volume() for q in pcs[1:] if q.volume() > 0), 2)
     rep["cavity_mm3"] = round(float(sum(-q.volume() for q in pcs[1:] if q.volume() < 0)), 2)
     M = pcs[0].simplify(0.02)                                   # no edge under 20 um (Boolean slivers)
 
@@ -390,7 +394,8 @@ def export_cfd(out: Path, d, pitch_mm: float | None = None) -> dict:
     for s in asm["extra_surfaces"]:
         if s["name"] in ("wheelF", "wheelR"):
             wheels[s["name"]] = tuple(s["rotating"]["origin"])
-            src = Path(s["stl"]) if Path(s["stl"]).exists() else out / "parts" / Path(s["stl"]).name
+            f = s.get("cfd_stl") or s["stl"]                    # the CFD's wheel, sunk (assembly), on its own axis
+            src = Path(f) if Path(f).exists() else out / "parts" / Path(f).name
             (out / f"{s['name']}.stl").write_bytes(src.read_bytes())
     (out / "wheels.json").write_text(json.dumps(wheels))
     rep["wheels"] = wheels

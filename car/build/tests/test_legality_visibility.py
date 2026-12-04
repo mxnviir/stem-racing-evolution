@@ -95,3 +95,35 @@ def test_the_chamber_wall_is_measured_by_its_volume():
     gouge = tm.creation.box(bounds=[[0.02, 0.0, 0.0425], [0.025, 0.03, 0.052]])
     cut = tm.boolean.difference([body, gouge], engine="manifold")
     assert legality.t55_wall_fraction(cut, rear_face_mm=60.0) < 0.999
+
+
+def _assembly_with(tmp, fwing, nose):
+    a = _assembly(tmp)
+    a["extra_surfaces"] = [s for s in a["extra_surfaces"] if s["name"] not in ("fwing", "nose")]
+    a["extra_surfaces"] += [_stl(tmp, "fwing", *fwing), _stl(tmp, "nose", *nose)]
+    return a
+
+
+def test_a_wing_root_run_into_the_nose_is_its_joint_not_clear_air(tmp_path):
+    """T8.7 is measured from the wing's surface: the root buried in the nose meets no air. Measured, its points 4 mm
+    over the nose's floor (inside it) failed a wing the nose holds (OS7 / OS5, geo_fix9-10)."""
+    a = _assembly_with(tmp_path, ((20, 1, 12), (28, 38, 15)), ((0, 0, 8), (40, 10, 20)))
+    c = legality._visibility_checks(a, {"machined_body": _box((40, -18, 5), (200, 18, 23))})["T8.7_front_wing_clear_air_all_parts"]
+    assert c["pass"], c
+
+
+def test_an_exposed_wing_3_mm_under_the_nose_still_fails(tmp_path):
+    a = _assembly_with(tmp_path, ((20, 2, 5), (28, 38, 7)), ((0, 0, 10), (40, 10, 20)))
+    c = legality._visibility_checks(a, {"machined_body": _box((40, -18, 5), (200, 18, 23))})["T8.7_front_wing_clear_air_all_parts"]
+    assert not c["pass"] and "nose" in c["note"], c
+
+
+def test_a_dihedral_rear_wing_is_the_wing_not_the_strut_past_its_tip():
+    """Across the centre the piece reaching the centre plane is the wing, whatever its shape: a strongly dihedral wing
+    failed the along-span test and its strut, sweeping out past the tip, was taken for the wing (OS4)."""
+    import numpy as np
+    wing = _box((0, 0, 40), (15, 26, 42.5))
+    wing.apply_transform(trimesh.transformations.rotation_matrix(np.radians(40), [1, 0, 0], point=[0, 0, 40]))
+    strut = _box((5, 22, 30), (8, 36, 32))
+    el, rest = legality._wing_split(trimesh.util.concatenate([wing, strut]), across_centre=True)
+    assert len(el) == 1 and el[0].bounds[0, 1] < 0.5, [p.bounds.tolist() for p in el]

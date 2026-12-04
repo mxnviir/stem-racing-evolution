@@ -228,6 +228,36 @@ def cut(name: str, part, body_half, open_side: str = "bottom", keep_out=None,
                  fill=fill, plug_full=plug_full, cut_full=cut_full, part=part)
 
 
+def engine_support_joint(part, body_half, keep_out=None) -> Joint | None:
+    """The wheel supports support_engine.py designs (assembly.info.support_engine): each one's saddle, the part inside
+    the body, IS the slot -- shaped for the ball mill from below, 3 mm of foam left over it, flush with the underside
+    (support_engine.slot_ceiling / gates). So the pocket is the saddle itself, milled with GLUE_GAP_MM round it, and the
+    printed part keeps its designed shape. cut() made a flat-topped prism of the saddle's footprint up to its highest
+    point instead (the audit's 'full-height prism'): it cut foam the engine had kept (its 3 mm wall over the slot),
+    and filled it with plastic the mass never counted."""
+    import trimesh
+    pieces = part.split(only_watertight=False)
+    if len(pieces) > 1:
+        part = _bool("union", _closed(pieces))
+    if keep_out is not None:
+        part = _bool("difference", [part, keep_out])
+    saddle = _bool("intersection", [part, body_half])
+    if saddle is None or saddle.is_empty or abs(saddle.volume) < 1e-12:
+        return None
+    # the glue gap: the saddle's surface moved out along its normals (0.15 mm, small against the 3.175 mm ball's
+    # rounding of every corner the saddle has)
+    grown = saddle.copy()
+    grown.vertices = grown.vertices + grown.vertex_normals * (GLUE_GAP_MM * 1e-3)
+    if grown.volume < 0:
+        grown.invert()
+    cut_full = _full(grown)
+    if keep_out is not None:
+        cut_full = _bool("difference", [cut_full, keep_out])
+    return Joint("supports", "bottom", saddle, saddle, part,
+                 pocket_cm3=abs(saddle.volume) * 1e6, embedded_cm3=abs(saddle.volume) * 1e6,
+                 fill=False, plug_full=_full(saddle), cut_full=cut_full, part=part)
+
+
 def pod_joint(part, body_half, channels: dict, keep_out=None) -> Joint | None:
     """The supports as pods (beam_support.py): at each axle the channel is
     milled from below across the whole width, and the printed support is the
@@ -412,10 +442,13 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
     for name, mesh in parts.items():
         fill = not (name == "supports" and cad_supports)
         pods = assembly.get("info", {}).get("pod") if name == "supports" else None
-        j = pod_joint(mesh, milled, pods, ko) if pods else cut(
-            name, mesh, milled, OPEN_SIDE.get(name, "bottom"), ko,
-            embed_mm=None if name == "supports" else 4.0, fill=fill,
-            embed_probe=mesh.metadata.get("tenon") if name == "nose" else None)
+        if name == "supports" and assembly.get("info", {}).get("support_engine"):
+            j = engine_support_joint(mesh, milled, ko)        # its saddle is already the milled slot
+        else:
+            j = pod_joint(mesh, milled, pods, ko) if pods else cut(
+                name, mesh, milled, OPEN_SIDE.get(name, "bottom"), ko,
+                embed_mm=None if name == "supports" else 4.0, fill=fill,
+                embed_probe=mesh.metadata.get("tenon") if name == "nose" else None)
         dm = 0.0
         if j is None:
             report["parts"][name] = {"joint": "surface bond (no pocket possible)"}
@@ -463,7 +496,7 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
         if not wd:
             raise ValueError("sliver wedge of supports: no wheel_design in the assembly to check T7.12.1 / T7.13 against")
         import assembly as p4asm
-        axles = tuple((x, wd[tag]["R_mm"] - p4asm.SINK_MM, wd[tag]["R_mm"]) for tag, x in
+        axles = tuple((x, wd[tag]["R_mm"], wd[tag]["R_mm"]) for tag, x in
                       (("front", assembly["x_front_mm"]), ("rear", assembly["x_front_mm"] + assembly["W_mm"])))
     report["sliver_wedges"] = {}
     for name, w in wedges.items():
@@ -518,8 +551,15 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
         pocket left in the foam joins it (sliver_wedges)."""
         m = _printed_full(j)
         w = wedges.get(j.name)
-        return m if w is None else join_wedge(j.name, m, w, j.cut_full, clean_body,
-                                              axles if j.name == "supports" else ())
+        if w is None:
+            return m
+        try:
+            return join_wedge(j.name, m, w, j.cut_full, clean_body, axles if j.name == "supports" else ())
+        except ValueError as e:
+            # the thin foam cannot become this part (it would stand alone, or thin the part, or leave a rule's room):
+            # it stays foam, named, and the referee's machined_min_wall judges it; a finalist build is not stopped
+            refused[j.name] = str(e)
+            return m
 
     def _printed_full(j):
         if j.printed_whole is not None:          # a pod is already the whole printed solid
@@ -531,7 +571,7 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
         return _drop_dust(_bool("difference", [both, body_full]), 1e-9)
 
     # every printed part's own solid ...
-    P = {}
+    P, refused = {}, {}
     for name, mesh in parts.items():
         if name in by:
             P[name] = printed_full(by[name])
@@ -539,6 +579,13 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
             pieces = mesh.split(only_watertight=False)
             whole = _full(_bool("union", _closed(pieces)) if len(pieces) > 1 else mesh)
             P[name] = _drop_dust(_bool("difference", [whole, clean_body]), 1e-9)
+    if refused:                   # refused wedges go back into the foam
+        body_full = _bool("union", [body_full] + [wedges[k] for k in refused])
+        made["machined_body"] = (body_full, FOAM_G_CM3, 1)
+        for k, why in refused.items():
+            row = report["sliver_wedges"][k]
+            report["mass_delta_kg"][k] -= row["g_foam_to_plastic"] * 1e-3
+            row.update(refused=why, kept_as_foam=True)
     if cone is not None:                             # the hollow cone joins the nose piece
         shell, drain = nose_shell(cone, assembly["nose"]["wall_mm"], x_ref_a_mm)
         P["nose"] = _bool("union", [P["nose"], shell]) if "nose" in P else shell
@@ -863,6 +910,11 @@ def _ball(r_mm):
     return m3.Manifold.sphere(r_mm * 1e-3 / math.cos(math.pi / 24) ** 2, 24)
 
 
+SLIVER_GRID_MM = 0.1        # the opening's voxel size (grown when the region would pass SLIVER_MAX_CELLS)
+SLIVER_MAX_CELLS = 4.0e7
+SLIVER_GROW_MM = 0.5         # the wedge grown r + this past the opened foam (see sliver_wedges)
+
+
 def sliver_wedges(foam, cuts: dict):
     """The foam a pocket leaves thinner than the machined wall: where a straight cut face meets
     the curved skin at a shallow angle the foam between them runs to a knife edge (start car:
@@ -873,13 +925,21 @@ def sliver_wedges(foam, cuts: dict):
     full-width cut}. The foam within SLIVER_BAND_MM of the cuts is opened by a ball of radius
     MACHINED_WALL_MM / 2 (+ margin); of what that removes, only the pieces that touch a cut face
     and hold a corner sharper than 60 deg are taken (a thin skin edge no pocket made is the
-    body's, for the referee to judge; a square pocket rim is not thin), grown by r + 0.2 so
+    body's, for the referee to judge; a square pocket rim is not thin), grown by r + SLIVER_GROW_MM so
     neither the plastic nor the foam is left with an edge under 60 deg. Returns {part: wedge}
-    and the foam without them. The opening runs on the foam within the band plus 4r, so
-    the clip faces of that working piece cannot reach the result; the wedge reaches at most
-    SLIVER_BAND_MM + 3r + 0.2 from the cut."""
+    and the foam without them. The wedge reaches at most SLIVER_BAND_MM + 3r + SLIVER_GROW_MM (+ a cell)
+    from the cut.
+
+    The opening is a distance transform on a voxel grid round each cut (SLIVER_GRID_MM), the
+    wedge's surface drawn from a distance field and then cut exactly by the foam's own mesh, so
+    the skin it leaves is the body's. It was manifold3d's minkowski_difference: on the pocketed
+    foam of a whole car it did not finish in an hour (both finalist joint tests, 2026-11-30), and
+    on small parts it returned a wrong opening (the sliver tests failed, before d803a53 too)."""
     import manifold3d as m3
     import trimesh
+    from scipy import ndimage
+    from skimage import measure
+    import appendage as AP
 
     def man(t):
         return m3.Manifold(m3.Mesh(vert_properties=np.array(t.vertices, np.float32, order="C"),
@@ -889,32 +949,69 @@ def sliver_wedges(foam, cuts: dict):
         o = M.to_mesh()
         return trimesh.Trimesh(np.asarray(o.vert_properties)[:, :3], np.asarray(o.tri_verts), process=False)
 
+    edt = ndimage.distance_transform_edt
     r = MACHINED_WALL_MM / 2.0 + SLIVER_MARGIN_MM
     F = man(foam)
     out = {}
     for name, cut in cuts.items():
-        C = man(cut)
-        band = C.minkowski_sum(_ball(SLIVER_BAND_MM))
-        work = F ^ C.minkowski_sum(_ball(SLIVER_BAND_MM + 4.0 * r))   # past the wedge's reach (3r + 0.2)
-        E = work.minkowski_difference(_ball(r))           # centres of every wall-thick ball
-        removed = (work - E.minkowski_sum(_ball(r))) ^ band
+        cut_mm = cut.copy(); cut_mm.apply_scale(1e3)
+        foam_mm = tm(F); foam_mm.apply_scale(1e3)
+        reach = SLIVER_BAND_MM + 4.0 * r + 1.0
+        # round the cut, and no further than the foam goes (a finer grid where the foam ends sooner)
+        lo = np.maximum(cut_mm.bounds[0] - reach, foam_mm.bounds[0] - 0.5)
+        hi = np.minimum(cut_mm.bounds[1] + reach, foam_mm.bounds[1] + 0.5)
+        if np.any(hi <= lo):
+            continue
+        h = SLIVER_GRID_MM
+        while float(np.prod(np.ceil((hi - lo) / h) + 1)) > SLIVER_MAX_CELLS:
+            h *= 1.25
+        g = AP.Grid(lo, hi, h)
+        work = AP.occupancy(foam_mm, g)
+        cocc = AP.occupancy(cut_mm, g)
+        if not work.any() or not cocc.any():
+            continue
+        d_cut = edt(~cocc) * h
+        band = d_cut <= SLIVER_BAND_MM
+        # the region's own faces are not the foam's: the foam runs on past them (edge padding), so they open nothing
+        pad = int(np.ceil(2.0 * r / h)) + 2
+        inner = tuple(slice(pad, -pad) for _ in range(3))
+        # a cell centre's EDT is to the nearest empty cell's CENTRE: the surface lies half a cell nearer
+        E = (edt(np.pad(work, pad, mode="edge")) * h - 0.5 * h >= r)       # centres of every wall-thick ball
+        dE = (edt(~E) * h)[inner]
+        removed = work & (dE > r + 0.5 * h) & band                         # what the ball cannot reach
+        if not removed.any():
+            continue
         # Only the referee's thin foam: a corner sharper than 60 deg (its faces >= 120 deg apart,
         # legality._min_wall_mm) reaches past 2r from every ball centre; a 90 deg pocket rim only
         # r*sqrt(2), and stays foam.
-        core = removed - E.minkowski_sum(_ball(2.0 * r))
-        touch = C.minkowski_sum(_ball(0.05))
-        core = [p for p in core.decompose() if p.volume() > 1e-12]
-        thin = [p for p in removed.decompose()
-                if p.volume() > 1e-12 and not (p ^ touch).is_empty() and any(not (p ^ q).is_empty() for q in core)]
-        if thin:
-            near = removed ^ m3.Manifold.batch_boolean(core, m3.OpType.Add).minkowski_sum(_ball(2.0 * r))
-            # grown by r + 0.2: the opened surface meets the skin tangentially, and a plastic edge
-            # there would be the printed part's own knife edge (1.0 mm gate). Grown, the plastic
-            # meets the skin at acos(r / (2r + 0.2)) = 62 deg: past 60, so no printed sliver,
-            # and the foam left meets it at 118 deg.
-            w = (near.minkowski_sum(_ball(r + 0.2)) ^ work)
-            out[name] = w
-            F = F - w
+        core = removed & (dE > 2.0 * r)
+        touch = removed & (d_cut <= 0.05 + h)
+        lab, n = ndimage.label(removed)
+        ok = np.intersect1d(np.unique(lab[core]), np.unique(lab[touch]))
+        ok = ok[ok > 0]
+        if not len(ok):
+            continue
+        thin = np.isin(lab, ok)
+        near = thin & (edt(~(core & thin)) * h <= 2.0 * r)
+        # grown by r + SLIVER_GROW_MM: the opened surface meets the skin tangentially, and a plastic edge
+        # there would be the printed part's own knife edge (1.0 mm gate). Grown, the plastic
+        # meets the skin at acos(r / (2r + grow)), the foam left at 180 deg less that: 62 deg at the exact
+        # opening's 0.2 mm, 2 deg past the referee's 60, which a half-cell error in the ball centres takes
+        # back (0.17 mm foam, 0.001 mm plastic walls in the test at 0.2). 0.5 mm: 64.5 deg.
+        # padded past the growth, so the surface closes inside the array (2 cells left it open where the wedge
+        # reached the region's edge, and manifold3d took the open mesh as empty)
+        gp = int(np.ceil((r + SLIVER_GROW_MM) / h)) + 3
+        phi = edt(~np.pad(near, gp)) * h - (r + SLIVER_GROW_MM)              # < 0 inside the grown wedge
+        v, f, _, _ = measure.marching_cubes(phi, 0.0, spacing=(h, h, h))
+        grown = trimesh.Trimesh((v - gp * h + g.lo) * 1e-3, f, process=True)
+        if grown.volume < 0:
+            grown.invert()
+        w = man(grown) ^ F                                                              # exactly inside the foam
+        w = sum((p for p in w.decompose() if p.volume() > 1e-12), m3.Manifold())
+        if w.is_empty() or w.volume() <= 1e-12:
+            continue
+        out[name] = w
+        F = F - w
     wedges = {k: tm(v) for k, v in out.items()}
     # the same boolean as every other cut of the body (not F: float32 would move every vertex)
     new = _drop_dust(_bool("difference", [foam] + list(wedges.values())), 1e-9) if wedges else foam
@@ -943,7 +1040,12 @@ def join_wedge(name, part, wedge, cut, clean_body, axles=()):
     import component_contract as cc
     import beam_support as bsm
     where = f"{abs(wedge.volume) * 1e9:.1f} mm3 at {np.round(wedge.centroid * 1e3, 2).tolist()} mm"
-    bridge = _bool("intersection", [cut, clean_body, _grow(wedge, GLUE_GAP_MM + 0.05)])   # inside the body: the outer surface stays
+    # inside the body (the outer surface stays) and within the part's and the wedge's own extent: the grown wedge
+    # otherwise left 0.2 mm lips past them wherever the cut runs on (0.29 mm walls, test_a_wedge_inside_the_support_zone)
+    import trimesh as _t
+    lo = np.minimum(part.bounds[0], wedge.bounds[0]); hi = np.maximum(part.bounds[1], wedge.bounds[1])
+    extent = _t.creation.box(bounds=[lo, hi])
+    bridge = _bool("intersection", [cut, clean_body, extent, _grow(wedge, GLUE_GAP_MM + 0.05)])
     joined = _bool("union", [part, wedge] + ([bridge] if bridge is not None and not bridge.is_empty else []))
     shells = _solid_shells(joined)
     if len(shells) != len(_solid_shells(part)):

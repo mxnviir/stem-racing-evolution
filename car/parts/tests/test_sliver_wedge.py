@@ -54,7 +54,7 @@ def test_nothing_moves_outside_the_band():
     assert abs(foam.volume - after.volume - w.volume) < 1e-11            # 0.01 mm3
     lo, hi = cut.bounds
     r = joints.MACHINED_WALL_MM / 2 + joints.SLIVER_MARGIN_MM
-    band = (joints.SLIVER_BAND_MM + 3 * r + 0.2) * MM + 1e-6                # the wedge's stated reach
+    band = (joints.SLIVER_BAND_MM + 3 * r + joints.SLIVER_GROW_MM) * MM + 1e-6   # the wedge's stated reach
     assert np.all(w.bounds[0] >= lo - band) and np.all(w.bounds[1] <= hi + band)
     # the foam's far end and its sharp outer corners (x 60, no pocket near) are untouched
     far = trimesh.creation.box(bounds=[[55 * MM, -21 * MM, -1 * MM], [61 * MM, 21 * MM, 21 * MM]])

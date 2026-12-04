@@ -361,6 +361,7 @@ def _build_at(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clea
     # T9.6 against its own support: the wing away from the joint (5.5 mm 3-D from tip contact) keeps 5 mm from it.
     import trimesh as _tm
     Pw_all, _ = _tm.sample.sample_surface_even(wing_tm, 2500, seed=3)
+    Pw_dense, _ = _tm.sample.sample_surface_even(wing_tm, 8000, seed=3)   # as the final gate (measure)
     # Intersect against the actual wing solid inside y <= hs - 0.5 (not its giant AABB, which formed a
     # 15 mm solid wall under dihedral/upturned tips and falsely rejected tip struts on OL3/OL5/OS4/OL1).
     span_solid = se._to_manifold(wing_tm) ^ se._box(-1e3, 1e3, -1.0, hs - 0.5, -1e3, 1e3)
@@ -440,7 +441,17 @@ def _build_at(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clea
                 return no("nothing_outside_body")
             t = wl.to_trimesh(T)
             b = t.bounds
-            if len(Pw) and _tm.proximity.closest_point(t, Pw)[1].min() < cc.CLEAR_AIR + 0.05:
+            if check_span:
+                # a tip strut: T9.6 as the final gate and the referee measure it (the wing outside 5.45 mm of where this
+                # strut touches it keeps 5 mm, on 8000 points); the fixed ball round the tip let OS2 / OS9 through here
+                # and fail the gate after (4.84 / 4.96 mm, geo_fix10)
+                S = np.vstack([t.vertices, t.sample(int(min(20000, max(3000, t.area * 4))), seed=17)])
+                sdw = _tm.proximity.signed_distance(wing_tm, S)
+                C = S[sdw > -0.5]
+                q = Pw_dense[cKDTree(C).query(Pw_dense)[0] > cc.CLEAR_AIR + 0.45] if len(C) else Pw_dense
+                if len(q) and _tm.proximity.closest_point(t, q)[1].min() < cc.CLEAR_AIR + 0.05:
+                    return no("T9.6_clear_of_own_wing")
+            elif len(Pw) and _tm.proximity.closest_point(t, Pw)[1].min() < cc.CLEAR_AIR + 0.05:
                 return no("T9.6_clear_of_own_wing")
             for k, ok in (("T9.4.1_ahead_of_ref_B", b[0, 0] >= ref_b + MARGIN_MM),
                           ("T9.4.2_overhang_or_body_back", b[1, 0] <= min(ref_b + cc.REAR_OVERHANG_MAX - MARGIN_MM, x_aft_max)),
@@ -525,29 +536,26 @@ def measure(d, wing, sup, body, others, fwd, ref_b, wheel_rear, x_front_mm, W_mm
     g["T9.5.3_rw_thick_min"] = min(thick) - cc.WING_THICK_MIN
     g["T9.5.3_rw_thick_max"] = cc.WING_THICK_MAX - max(thick)
     g["T9.5.4_rw_height_deviation"] = 15.0 - (max(tops) - min(tops))
-    pts, _ = trimesh.sample.sample_surface_even(wing, 2500, seed=3)
-    def off_joints(P, extra=0.0):
-        """Points of the wing away from every support's joint (the fillet the rule allows)."""
-        k = np.ones(len(P), bool)
-        for p in placed:
-            if p.get("root", 1.0) >= 1.0 - 1e-6:          # a tip strut: 5 mm in from the tip
-                k &= P[:, 1] < b[1, 1] - cc.CLEAR_AIR - extra
-            else:                                        # a pylon under the wing: 5 mm either side of its footprint
-                w = 0.5 * max(float(p.get("thick_mm", cc.BUILD_WALL_MM)), cc.BUILD_WALL_MM)
-                k &= np.abs(P[:, 1] - float(p["y_mm"])) > w + cc.CLEAR_AIR + extra
-        return k
-    q = pts[off_joints(pts)]
-    if len(q):
-        gaps = [float(np.concatenate([trimesh.proximity.closest_point(m, q[i:i + 256])[1]
-                                      for i in range(0, len(q), 256)]).min()) for m in [body] + others]
-        # its own struts too, away from the joint (the fillet the rule allows: the strut runs 0.3 mm into the
-        # tip, so 5.5 mm in): a strut that arcs back over or under the wing must not take its clear air
-        if sup is not None:
-            qs = pts[off_joints(pts, 0.5)]
-            if len(qs):
-                gaps.append(float(np.concatenate([trimesh.proximity.closest_point(sup, qs[i:i + 256])[1]
-                                                  for i in range(0, len(qs), 256)]).min()))
-        g["T9.6_rw_clear_air"] = min(gaps + [float(q[:, 2].min())]) - cc.CLEAR_AIR
+    # denser than the referee's 3000 random points (OS2 passed at 2500 and read 4.84 mm at the referee, geo_fix8)
+    pts, _ = trimesh.sample.sample_surface_even(wing, 8000, seed=3)
+    from scipy.spatial import cKDTree as _KD
+    # T9.6 exactly as the referee measures it (legality._visibility_checks): the body and every other part against
+    # the WHOLE wing; the wing's own supports against the wing outside 5.5 mm (3-D) of where they touch it (their
+    # surface within 0.5 mm of the wing: legality.support_contact_points), here 5.45 mm. Before: a 5 mm band in y
+    # (then a 5.4 mm ball round the tip face) also measured wing the referee exempts, failing the team car against
+    # its own strut (engine 4.94 mm, referee 5.10, geo_fix2 / geo_fix4), and exempted the tip against the body,
+    # which the referee does not.
+    gaps = [float(np.concatenate([trimesh.proximity.closest_point(m, pts[i:i + 256])[1]
+                                  for i in range(0, len(pts), 256)]).min()) for m in [body] + others]
+    if sup is not None:
+        S = np.vstack([sup.vertices, sup.sample(int(min(40000, max(4000, sup.area * 4))), seed=17)])
+        sdw = np.concatenate([trimesh.proximity.signed_distance(wing, S[i:i + 2048]) for i in range(0, len(S), 2048)])
+        C = S[sdw > -0.5]
+        qs = pts[_KD(C).query(pts)[0] > cc.CLEAR_AIR + 0.45] if len(C) else pts
+        if len(qs):
+            gaps.append(float(np.concatenate([trimesh.proximity.closest_point(sup, qs[i:i + 256])[1]
+                                              for i in range(0, len(qs), 256)]).min()))
+    g["T9.6_rw_clear_air"] = min(gaps + [float(pts[:, 2].min())]) - cc.CLEAR_AIR
     g["T9.7_rw_seen_from_front"] = float(b[0, 2]) - _front_view_top(wing, fwd)
     Pw = wing.sample(3000)
     zw = ez.t79_zones(Pw[:, 0], np.abs(Pw[:, 1]), Pw[:, 2], W_mm, x_front_mm)

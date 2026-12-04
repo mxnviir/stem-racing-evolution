@@ -39,6 +39,7 @@ HIGH_OUTBOARD_MM = 20.0        # T8.5.2
 SEGMENT_MIN_MM = 25.0          # T8.6.1
 OVERHANG_MM = 40.0             # T8.2: the car's front no more than this ahead of Ref A
 MARGIN_MM = 0.3                # kept off every limit
+JOINT_EXEMPT_MM = 5.5          # T8.7's fillet: the wing within this (3-D) of a part's joint with it (as the referee)
 TRACK_CLEAR_MM = 5.0            # T8.7: 5 mm over the track
 EMBED_MM = 1.0                 # a pylon runs this far into the nose and into the wing
 N_SPAN = 24                    # sections along an element
@@ -152,12 +153,13 @@ def _ray_hit(m, o, d):
     return loc[np.argmin(np.linalg.norm(loc - o, axis=1))]
 
 
-def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None):
+def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None, judged_nose_m=None):
     """The wing and its pylons, right halves (trimesh, metres), for this nose. wheel = (x_axle, y_inner,
     R) of the front wheel. Returns {"wing": trimesh, "pylons": trimesh or None, "gates": {...}, "info": {...}}.
     A wing the nose does not hold, closer than 5 mm to it, is lowered by what it lacks and built again
-    (down to the track's own 5 mm)."""
-    r = _build_once(d, nose_half_m, x_front_mm, wheel, body_half_m)
+    (down to the track's own 5 mm). judged_nose_m: the nose as printed and judged (nose_split's piece), if it is not
+    nose_half_m (the drawn nose the wing is placed on): T8.7 is measured to it."""
+    r = _build_once(d, nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
     if d.pieces == 1 and not r["info"].get("held_by_nose") and not r["info"].get("struts"):
         # one wing across the centre line is held only by the nose it runs through (T1.7): moved to the
         # nose's own height at its chord, then built again
@@ -166,7 +168,7 @@ def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None):
         sx = nose.section(plane_origin=[xm, 0, 0], plane_normal=[1.0, 0, 0])
         if sx is not None:
             zc = 0.5 * float(sx.vertices[:, 2].min() + sx.vertices[:, 2].max())
-            r2 = _build_once(dataclasses.replace(d, z_mm=zc), nose_half_m, x_front_mm, wheel, body_half_m)
+            r2 = _build_once(dataclasses.replace(d, z_mm=zc), nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
             r2["info"]["moved_to_the_nose_mm"] = round(zc - r["info"]["z_mm"], 2)
             r = r2
     for _ in range(3):
@@ -174,7 +176,7 @@ def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None):
         if short <= 0 or r["info"].get("held_by_nose"):
             break
         d = dataclasses.replace(d, z_mm=r["info"]["z_mm"] - short - MARGIN_MM)
-        r2 = _build_once(d, nose_half_m, x_front_mm, wheel, body_half_m)
+        r2 = _build_once(d, nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
         r2["info"]["lowered_for_clear_air_mm"] = r["info"].get("lowered_for_clear_air_mm", 0.0) + short + MARGIN_MM
         r = r2
     # evo_patches L4: T8.6.1 is measured from the side strut where it leaves the wing's root (its flare), not
@@ -184,15 +186,109 @@ def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None):
         if short <= 0:
             break
         d = dataclasses.replace(d, z_mm=r["info"]["z_mm"], tip_y_mm=r["info"]["tip_y_mm"] + short + MARGIN_MM + 0.2)
-        r2 = _build_once(d, nose_half_m, x_front_mm, wheel, body_half_m)
+        r2 = _build_once(d, nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
         r2["info"]["tip_moved_for_T8.6.1_mm"] = r["info"].get("tip_moved_for_T8.6.1_mm", 0.0) + short + MARGIN_MM + 0.2
         if min(r2["gates"].values()) < min(r["gates"].values()) and -r2["gates"].get("T8.6.1_fw_segment", 0.0) >= short:
             break                                          # no better: keep the first
         r = r2
-    return r
+    return _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
 
 
-def _build_once(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None):
+T87_PARTS = ("T8.7_fw_nose", "T8.7_fw_body")
+PLACE_MAX_BUILDS = 20       # the placement search builds at most this many wings, keeping its best (hard seeds took 20-45 min
+                            # at ~32); a count, not a clock, so the same genome always gets the same wing
+T87_MOVES = ((-1.0, 0.0), (1.0, 0.0), (-2.0, 0.0), (2.0, 0.0), (0.0, 2.0), (0.0, 4.0), (-2.0, 2.0), (2.0, 2.0))
+
+
+def _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m=None):
+    """A wing short of T8.7 against the nose, the body or its own pylons (a nose that runs close over it beyond
+    the joint, which lowering alone does not fix when the nose holds the wing) is tried at a few other heights
+    (mm) and trailing-edge gaps ahead of Ref A: the first placement passing every gate is kept, else the one
+    whose worst gate is least short, if better than where it was. The nose is the body's: it is not reshaped."""
+    def short(q):
+        v = [q["gates"][k] for k in T87_PARTS if k in q["gates"]]
+        return -min(v) if v and min(v) < 0 else 0.0
+    if short(r) <= 0:
+        return r
+    import time
+    t_start = time.monotonic()
+    late = lambda: len(tried) >= PLACE_MAX_BUILDS                         # noqa: E731
+    z0, gap0 = r["info"]["z_mm"], r["info"].get("te_gap_used_mm", d.te_gap_mm)
+    moves = list(T87_MOVES)
+    # a wing already at its lowest (5 mm over the track) that runs under the nose's belly can only go up: into
+    # the nose's own height at its chord, where the nose surrounds the roots instead of hanging over them
+    nose = nose_half_m.copy(); nose.apply_scale(1e3)
+    xm = r["info"]["x_le_root_mm"] + 0.5 * d.chord_mm
+    sx = nose.section(plane_origin=[xm, 0, 0], plane_normal=[1.0, 0, 0])
+    if sx is not None:
+        zc = 0.5 * float(sx.vertices[:, 2].min() + sx.vertices[:, 2].max())
+        moves += [(zc - z0 + dz, 0.0) for dz in (0.0, -1.5, 1.5)]
+    best, tried, best_dir = r, [], None
+    # first, directed: away from the part where the gap is shortest (up / down if it is over / under the wing, forward
+    # if it is behind), by the shortfall and the margin, up to 3 steps; then the fixed moves below
+    cur, z_c, g_c = r, z0, gap0
+    for _ in range(3):
+        sh = short(cur)
+        wk = [cur["info"].get(k) for k in ("fw_nose_worst", "fw_body_worst")]
+        wk = [w for w in wk if w is not None]
+        if sh <= 0 or not wk:
+            break
+        _, pw, pp = min(wk, key=lambda w: w[0])
+        v = np.asarray(pw, float) - np.asarray(pp, float)    # from the part to the wing
+        step = sh + MARGIN_MM
+        if abs(v[2]) >= abs(v[0]):
+            z_c += step * (1.0 if v[2] > 0 else -1.0)
+        else:
+            g_c += step if v[0] < 0 else -step               # te_gap up = the wing forward (-x)
+        q = _build_once(dataclasses.replace(d, z_mm=z_c, te_gap_mm=g_c), nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
+        tried.append(("directed", round(z_c - z0, 2), round(g_c - gap0, 2), round(min(q["gates"].values()), 3)))
+        if min(q["gates"].values()) >= 0:
+            q["info"]["placed_for_T8.7"] = {"from": [z0, gap0], "tried": tried, "short_before_mm": round(short(r), 3)}
+            return q
+        if min(q["gates"].values()) > min(best["gates"].values()):
+            best, best_dir = q, (z_c, g_c, d.chord_mm)
+        cur = q
+    worst = lambda q: min(q["gates"].values())                                  # noqa: E731
+    best_p = best_dir if best_dir is not None else (z0, gap0, d.chord_mm)
+    for dz, dg in moves:
+        if late():
+            break
+        q = _build_once(dataclasses.replace(d, z_mm=z0 + dz, te_gap_mm=gap0 + dg), nose_half_m, x_front_mm, wheel,
+                        body_half_m, judged_nose_m)
+        tried.append((dz, dg, round(worst(q), 3)))
+        if worst(q) > worst(best):
+            best, best_p = q, (z0 + dz, gap0 + dg, d.chord_mm)
+        if worst(q) >= 0:
+            break
+    # then a pattern search from the best so far over height, trailing-edge gap and chord (a shorter chord sits under
+    # less of the nose; T8.6.2's 15 mm stays the floor): +-step on each, to the best gain, the step halved from 2 to
+    # 0.5 mm when nothing gains; 18 builds at most. Single-axis moves stalled at 0.4-1.6 mm short on 9 seeds while
+    # combined ones gained (geo_fix8: OS1 -0.84 at +2 mm height and +2 mm gap)
+    step, n_pat = 2.0, 0
+    while worst(best) < 0 and step >= 0.5 and n_pat < 18 and not late():
+        gained = False
+        for k, sgn in ((0, 1), (0, -1), (1, 1), (1, -1), (2, -1), (2, 1)):
+            p = list(best_p)
+            p[k] += sgn * step
+            if k == 2 and not (15.3 <= p[2] <= 25.0):
+                continue
+            q = _build_once(dataclasses.replace(d, z_mm=p[0], te_gap_mm=p[1], chord_mm=p[2]), nose_half_m, x_front_mm,
+                            wheel, body_half_m, judged_nose_m)
+            n_pat += 1
+            tried.append(("pattern", round(p[0] - z0, 2), round(p[1] - gap0, 2), round(p[2], 2), round(worst(q), 3)))
+            if worst(q) > worst(best) + 1e-3:
+                best, best_p, gained = q, tuple(p), True
+                break
+            if n_pat >= 18 or late():
+                break
+        if not gained:
+            step *= 0.5
+    best["info"]["placed_for_T8.7"] = {"from": [z0, gap0], "tried": tried, "short_before_mm": round(short(r), 3),
+                                       "seconds": round(time.monotonic() - t_start, 1), "budget_hit": late()}
+    return best
+
+
+def _build_once(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None, judged_nose_m=None):
     import support_engine as se
     import trimesh
     ref_a = x_front_mm - 16.0
@@ -264,7 +360,7 @@ def _build_once(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=
             b = t.bounds
             return (b[1, 1] <= SUPPORT_BAND_MM - MARGIN_MM and b[1, 2] <= 25.0 - MARGIN_MM
                     and b[1, 0] <= ref_a - MARGIN_MM and b[0, 0] >= ref_a - OVERHANG_MM + MARGIN_MM
-                    and b[0, 2] >= TRACK_CLEAR_MM)
+                    and b[0, 2] >= TRACK_CLEAR_MM and _off_tether_line(M))
         # "out" for the front: leaning from straight in (-y) towards down (-z)
         M, sinfo = ws.design(face_xz, face_pt, np.array([0.0, -1.0, 0.0]), ws.whole(nose), np.array([0.0, -1.0, 0.0]),
                              dict(dataclasses.asdict(sp)), reach_mm=30.0, accept=accept, wall_mm=cc.BUILD_WALL_MM)
@@ -296,7 +392,7 @@ def _build_once(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=
             b = wl.to_trimesh(M ^ half_).bounds
             return (b[1, 1] <= SUPPORT_BAND_MM - MARGIN_MM and b[1, 2] <= 25.0 - MARGIN_MM
                     and b[1, 0] <= ref_a - MARGIN_MM and b[0, 0] >= ref_a - OVERHANG_MM + MARGIN_MM
-                    and b[0, 2] >= TRACK_CLEAR_MM)
+                    and b[0, 2] >= TRACK_CLEAR_MM and _off_tether_line(M))
         tried = []
         for y_s in (np.linspace(lo_y, hi_y, 3) if hi_y > lo_y else []):
             fxz = np.array([[x_le + 0.2 * d.chord_mm, y_s - 0.5 * w], [x_le + 0.8 * d.chord_mm, y_s - 0.5 * w],
@@ -319,11 +415,23 @@ def _build_once(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=
         Pm = mf.Manifold.batch_boolean(pylons, mf.OpType.Add) ^ se._box(-1e3, 1e3, 0.0, 1e3, -1e3, 1e3)
         pyl = wl.to_trimesh(Pm)
     info["supported"] = bool(held or placed)
-    gates = measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info)
+    judged = nose
+    if judged_nose_m is not None:
+        judged = judged_nose_m.copy(); judged.apply_scale(1e3)
+    gates = measure(d, wing, pyl, judged, ref_a, wheel, body_half_m, info)
     wing.apply_scale(1e-3)
     if pyl is not None:
         pyl.apply_scale(1e-3)
     return {"wing": wing, "pylons": pyl, "gates": gates, "info": info}
+
+
+def _off_tether_line(M) -> bool:
+    """A strut or pylon (manifold3d, mm, whole) clear of T6.1's tether line: off the referee's bundle (y +-1, z line +-1
+    mm) by 0.3 mm, all along the car (owner O12). A strut cast in toward the nose's centre could cross it."""
+    import manifold3d as mf
+    from geometry_contract import TETHER_LINE_Z_MM as zl
+    band = mf.Manifold.cube([1000.0, 2.6, 2.6]).translate([-500.0, -1.3, zl - 1.3])
+    return (M ^ band).volume() <= 1e-3
 
 
 def _chunked(f, pts, n=256):
@@ -357,33 +465,98 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
         g["T8.5.1_fw_support_half_width"] = SUPPORT_BAND_MM - float(pb[1, 1])
         g["T8.5.1_fw_support_height"] = 25.0 - float(pb[1, 2])
         g["T8.5.1_fw_support_ahead_of_ref_A"] = ref_a - float(pb[1, 0])
-    # T8.7: clear air from the wing's surface to everything else, the joints excepted
-    pts, _ = trimesh.sample.sample_surface(wing, 4000, seed=5)
-    # the joints: where the wing meets the nose (it runs into it) and its pylons. Beside each, the corner
-    # the 5 mm ball on its rod cannot enter is the fillet the rule allows: a spanwise band 5 mm wide
-    # outboard of the nose where it cuts the wing, and 5 mm either side of each pylon (as the referee).
-    near_joint = np.zeros(len(pts), bool)
-    # as the referee (legality: points within 5 mm sideways of the nose's widest are its joint's fillet)
-    near_joint |= pts[:, 1] < float(nose.bounds[1, 1]) + CLEAR_MM
-    if info.get("held_by_nose"):
-        near_joint |= pts[:, 1] < max(info["nose_cut_y_mm"], info.get("nose_half_width_mm", 0.0)) + CLEAR_MM
-    for p in info.get("struts", []):
-        near_joint |= np.abs(pts[:, 1] - p["y_mm"]) < p["t_mm"] / 2 + CLEAR_MM
-    free = pts[~near_joint]
+    # T8.7: clear air from the wing's surface to every other part, measured as the referee does
+    # (legality._visibility_checks): the wing's surface within 5.5 mm (3-D) of where a part JOINS it (touches or
+    # enters it: the fillet the 5 mm ball on its rod cannot reach) is exempt against THAT part only; the rest of
+    # the wing keeps 5 mm from it. Before, every point within 5 mm sideways of the nose's widest y was exempt
+    # against everything, which passed wings tucked 1.5-3.8 mm under their nose (OL2, OL4, OL5, OS2: geo_fix1).
+    # denser than the referee's 3000 random points, so the engine's minimum is not the easier one (OS5 passed it at
+    # 4000 and read 4.91 mm at the referee, geo_fix8)
+    pts, _ = trimesh.sample.sample_surface(wing, 8000, seed=5)
     g["T8.7_fw_track"] = float(wing.bounds[0, 2]) - CLEAR_MM
     xa, y_in, R = wheel
     g["T8.7_fw_wheel"] = (xa - R) - float(b[1, 0]) - CLEAR_MM
-    if len(free):
-        if nose.is_volume:
-            sd = _chunked(lambda q: trimesh.proximity.signed_distance(nose, q), free)
-            dn = np.where(sd > 0, 0.0, np.abs(sd))
-        else:
-            dn = np.full(len(free), 99.0)
-        g["T8.7_fw_nose"] = float(dn.min()) - CLEAR_MM
-        info["fw_nose_clear_mm"] = float(dn.min())
+    exempt_r = JOINT_EXEMPT_MM - MARGIN_MM
+    worst = []
+
+    def clear_of(part, joining=None):
+        """The smallest gap (mm) from the wing's points outside part's own joint to part's surface. joining: the
+        piece of part that can join the wing (default all of it)."""
+        if part is None or len(part.faces) == 0:
+            return None
+        j = part if joining is None else joining
+        C = np.zeros((0, 3))
+        if j is not None and len(j.faces):
+            P = np.vstack([j.vertices, j.sample(int(min(40000, max(4000, j.area * 4))), seed=17)])
+            sdw = _chunked(lambda q: trimesh.proximity.signed_distance(wing, q), P)
+            C = P[sdw > -0.5]                                # the part's surface on or in the wing: its joint
+        q = pts
+        if len(C):
+            from scipy.spatial import cKDTree
+            q = pts[cKDTree(C).query(pts)[0] > exempt_r]
+        if not len(q):
+            return None
+        # the distance to the part's SURFACE, as the referee (_nearest_gap_m): wing surface buried in the part (a wing
+        # run through the nose) is joint, not a 0 mm gap (scoring it 0 failed wings the referee passes, geo_fix3)
+        cp = [trimesh.proximity.closest_point(part, q[i:i + 256]) for i in range(0, len(q), 256)]
+        P2 = np.vstack([c[0] for c in cp]); d = np.concatenate([c[1] for c in cp])
+        k = int(np.argmin(d))
+        worst.append((float(d[k]), q[k].tolist(), P2[k].tolist()))   # where it is shortest: wing point, part point
+        return float(d[k])
+
+    # the nose and its pylons are printed as one piece (assembly unions them into nose.stl, which the referee judges):
+    # one part, whose joint with the wing is the pylons' feet and wherever the wing runs into the nose. Measured apart,
+    # the bare nose near a pylon's foot had no joint of its own and failed (OL1 in geo_fix3, which the referee passed)
+    # the nose and its pylons as ONE solid, as the file the referee reads (assembly unions them): overlapping meshes kept
+    # the pylon's faces buried in the nose, which counted as joint contacts and exempted a wing root the referee measures
+    front = nose
+    if pyl is not None:
+        try:
+            front = trimesh.boolean.union([nose, pyl], engine="manifold")
+        except Exception:  # noqa: BLE001
+            front = trimesh.util.concatenate([nose, pyl])
+    # wing buried in the nose or the body that holds it is the joint, not surface the air meets (the referee drops it)
+    for holder in [front] + ([body_half_m] if body_half_m is not None else []):
+        h = holder
+        if holder is body_half_m:
+            h = body_half_m.copy(); h.apply_scale(1e3)
+        try:
+            pts = pts[_chunked(lambda q: trimesh.proximity.signed_distance(h, q), pts) <= 0.05]
+        except Exception:  # noqa: BLE001
+            pass
+    # T6.1 (owner O12): the tether line runs the car's length at its centre; neither the wing nor its pylons may cross
+    # the referee's bundle (y +-1, z line +-1 mm), here with 0.3 mm round it. Solid against solid: a part wholly under
+    # the line does not touch it (a vertex test failed such pylons, geo_fix5).
+    from geometry_contract import TETHER_LINE_Z_MM as _TL
+    band = trimesh.creation.box(bounds=[[float(b[0, 0]) - 50.0, -1.3, _TL - 1.3], [ref_a + 1.0, 1.3, _TL + 1.3]])
+    vol = 0.0
+    for m in [wing] + ([pyl] if pyl is not None else []):
+        try:
+            x = trimesh.boolean.intersection([m, band], engine="manifold")
+            vol += abs(float(x.volume)) if x is not None and not x.is_empty else 0.0
+        except Exception:  # noqa: BLE001
+            pass
+    g["T6.1_fw_tether_corridor"] = -vol if vol > 1e-3 else 1.0
+    # what T8.7 was measured on (mm), to set beside the files the referee reads
+    info["fw_t87_inputs"] = {"nose_bounds": np.round(front.bounds, 2).tolist(), "nose_mm3": round(float(abs(front.volume)), 1),
+                             "wing_bounds": np.round(wing.bounds, 2).tolist(), "wing_mm3": round(float(abs(wing.volume)), 1),
+                             "nose_faces": int(len(front.faces))}
+    dn = clear_of(front)
+    if dn is not None:
+        g["T8.7_fw_nose"] = dn - CLEAR_MM
+        info["fw_nose_clear_mm"] = dn
+        info["fw_nose_worst"] = worst[-1]
     if body_half_m is not None:
         body = body_half_m.copy(); body.apply_scale(1e3)
-        if len(free):
-            db = _chunked(lambda q: trimesh.proximity.closest_point(body, q)[1], free)
-            g["T8.7_fw_body"] = float(db.min()) - CLEAR_MM
+        # only the foam ahead of Ref A can hold the wing (the referee takes its joint from there too); the gap is
+        # to the whole body
+        try:
+            ahead = body.slice_plane([ref_a, 0.0, 0.0], [-1.0, 0.0, 0.0], cap=True)
+        except Exception:  # noqa: BLE001
+            ahead = None
+        db = clear_of(body, joining=ahead if ahead is not None and len(ahead.faces) else None)
+        if db is not None:
+            info["fw_body_worst"] = worst[-1]
+        if db is not None:
+            g["T8.7_fw_body"] = db - CLEAR_MM
     return g
