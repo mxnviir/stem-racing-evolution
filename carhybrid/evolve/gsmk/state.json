@@ -156,7 +156,15 @@
    "gen": 2,
    "genome": "carhybrid/evolve/gsmk/genomes/S0005.json",
    "frames": {},
-   "status": "pending"
+   "status": "illegal",
+   "legal": false,
+   "car_g": 43.7584449954014,
+   "race_mass_g": 69.35,
+   "why": [
+    "P4.T6.1_fw_tether_corridor",
+    "T6.1_tether_line_clear",
+    "T8.6.1_front_span"
+   ]
   },
   "S0006": {
    "id": "S0006",
@@ -167,8 +175,22 @@
    ],
    "gen": 2,
    "genome": "carhybrid/evolve/gsmk/genomes/S0006.json",
-   "frames": {},
-   "status": "pending"
+   "frames": {
+    "0": {
+     "T": 0.8275172179703384,
+     "se": 0.0002531117092127183,
+     "D20": 0.5733307720724506,
+     "L20": 0.22463501326656832,
+     "batch": "evo_gsmk_g2"
+    }
+   },
+   "status": "scored",
+   "legal": true,
+   "car_g": 52.23434732474478,
+   "race_mass_g": 73.38434732474478,
+   "why": null,
+   "frontal_mm2": 2487.625,
+   "channel_mm": 0.08
   },
   "L0007": {
    "id": "L0007",
@@ -180,7 +202,11 @@
    "gen": 2,
    "genome": "carhybrid/evolve/gsmk/genomes/L0007.json",
    "frames": {},
-   "status": "pending"
+   "status": "illegal",
+   "legal": false,
+   "car_g": null,
+   "race_mass_g": null,
+   "why": "build failed (1): [run_car 13:54:34] 1-2 BODY + PARTS: parametric body sized against the manufactured parts [peak 0.1 GB]\n[run_car 13:55:00]   nose: printed ahead of x 39.40 mm (thin), foam 0.00 mm to Ref A, tenon yes [peak 0.6 GB]\n[run_car 13:59:29]   pass 1: body 24.198 g, car 51.132 g (+2.932); joints ; supports each [np.float64(2.35), np.float64(1.71)] [peak 10.4 GB]\n[run_car 13:59:29]   fixed skin, not sized: car 51.132 g as built [peak 10.4 GB]\ncar refused: exact_zones.cut_boxes failed; body left uncut\n"
   },
   "L0008": {
    "id": "L0008",
@@ -191,8 +217,22 @@
    ],
    "gen": 2,
    "genome": "carhybrid/evolve/gsmk/genomes/L0008.json",
-   "frames": {},
-   "status": "pending"
+   "frames": {
+    "2": {
+     "T": 0.8538934215219668,
+     "se": 0.0001917407282888515,
+     "D20": 0.4750209858643774,
+     "L20": 0.28571882680832167,
+     "batch": "evo_gsmk_g2"
+    }
+   },
+   "status": "scored",
+   "legal": true,
+   "car_g": 60.46536497724452,
+   "race_mass_g": 81.61536497724452,
+   "why": null,
+   "frontal_mm2": 2884.875,
+   "channel_mm": 0.265
   }
  },
  "share": {
@@ -213,41 +253,14 @@
   {
    "batch": "evo_gsmk_g1",
    "run": "47321686544"
+  },
+  {
+   "batch": "evo_gsmk_g2",
+   "run": "47347578447"
   }
  ],
  "n_designs": 8,
- "pending": {
-  "batch": "evo_gsmk_g2",
-  "parts": {
-   "evo_gsmk_g2": null
-  },
-  "cases": [
-   {
-    "name": "evo_gsmk_g2_S0005_k1",
-    "id": "S0005",
-    "mode": "score",
-    "k": 1
-   },
-   {
-    "name": "evo_gsmk_g2_S0006_k0",
-    "id": "S0006",
-    "mode": "score",
-    "k": 0
-   },
-   {
-    "name": "evo_gsmk_g2_L0007_k1",
-    "id": "L0007",
-    "mode": "score",
-    "k": 1
-   },
-   {
-    "name": "evo_gsmk_g2_L0008_k2",
-    "id": "L0008",
-    "mode": "score",
-    "k": 2
-   }
-  ]
- },
+ "pending": null,
  "best_history": [
   {
    "surfaces": null,
@@ -256,7 +269,12 @@
   {
    "surfaces": 0.829271484880192,
    "levelset": 0.7858458054512337
+  },
+  {
+   "surfaces": 0.829271484880192,
+   "levelset": 0.7858458054512337
   }
  ],
- "retuned": []
+ "retuned": [],
+ "status": "done"
 }
