@@ -210,6 +210,22 @@ def build(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clear_of
         if r["info"].get("supported"):
             r["info"]["moved_forward_for_supports_mm"] = float(d.x_le_mm - x_le)
             return r
+    # then narrower, where the tip struts were refused for the car's width: the supports may only stand at the tips
+    # (TIP_ONLY, owner 2026-11-29), and a tip over the rear wheel had no way down inside T3.4's 42.5 mm (BO smoke
+    # B001 / B004, half spans 35.0 / 36.3: every strut T3.4; the same on the owner's branch, 2026-12-04). 1.5 mm at
+    # a time, never under T9.5.1's span (the clip in _build_at).
+    why = (first["info"].get("supports_not_placed") or {}).get("refused_by") or {}
+    if why.get("T3.4_width", 0) * 2 >= sum(why.values()) > 0:
+        hs0 = float(first["info"].get("half_span_mm") or d.half_span_mm)
+        for k in (1, 2, 3, 4):
+            hs = hs0 - 1.5 * k
+            if hs < cc.REAR_SPAN_MIN / 2 + 0.6:
+                break
+            r = _build_at(dataclasses.replace(d, half_span_mm=hs), body_half_m, x_front_mm, W_mm, wheel_rear, clear_of,
+                          forward_parts)
+            if r["info"].get("supported"):
+                r["info"]["narrowed_for_supports_mm"] = round(hs0 - hs, 2)
+                return r
     return first
 
 
