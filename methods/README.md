@@ -1,6 +1,6 @@
 # The optimisation methods: one folder each
 
-Status as of **2026-12-03**. Every folder holds a README: how the method works, its code, the exact commands, what it
+Status as of **2026-12-04** (branch `claude/geo-engine-merged`: this pipeline merged with the repaired geometry engine). Every folder holds a README: how the method works, its code, the exact commands, what it
 costs, what has been tested, and what blocks it now. **The code itself stays in `carhybrid/`** (owner, DECISIONS Z26):
 the methods share most of it, and the workflows, the AWS launcher and the tests call it by those paths. The folders here
 are the map to it.
@@ -19,37 +19,47 @@ are the map to it.
 
 ## Comparison
 
-| Method | Cost per campaign | $ / days | Built | Uses the geometry engine | Tested without AWS | Run on real cars |
-|---|---|---|---|---|---|---|
-| 01 Evolution | ~240 GitHub scores | free / ~1.5 d | yes | yes, both bodies | unit tests + synthetic runs of the real code | partly: gA0 g0 (4 scored, 12 illegal), gAL (16 illegal), gAf; the rest held |
-| 02 BO | inside 01, or a first stage | free | BO-0 … BO-4 yes, BO-5 no | yes (layout numbers) | unit tests + synthetic runs | bo_1 (24 cars) on an older builder; paused by the owner |
-| 03 Loop | 1 AWS gradient + 2–6 scores per step | ~3–5 $ a step | yes | yes, surfaces bodies only | 15 unit tests | team car: P0 gradient, P1 check passed; never with a production gradient |
-| A | ~240 scores; then 40 gradients + ~160 scores | ~100–200 $ / ~4 d | yes | yes; polish surfaces only | evolution half tested; polish has no test | evolution half only |
-| B | ~220 scores + ~24 gradients | ~50–120 $ / 1.5–2 d | yes | yes | unit tests (two-part generation) | never |
-| C | ~400 scores + ~96 gradients | ~250–500 $ / ~3 d | yes (`bilevel.py`) | yes, surfaces only | 1 unit test | never |
-| D | ~220 scores + ~30–40 gradients | ~75–150 $ / ~2 d | yes (`--arch D`) | yes | unit test (screening) | never |
-| E | 80 AWS cases | ~200–400 $ / 4–6 d | **no** | – | – | – |
+| Method | Cost per campaign | $ / days | Built | Uses the geometry engine | Tested without AWS | Run on real cars | On the merged engine (2026-12-04) |
+|---|---|---|---|---|---|---|---|
+| 01 Evolution | ~240 GitHub scores | free / ~1.5 d | yes | yes, both bodies | unit tests + synthetic runs of the real code | partly: gA0 g0 (4 scored, 12 illegal), gAL (16 illegal), gAf; the rest held | **ran by itself on GitHub** (smoke `gsmk`, arch A: 4 of 4 random seeds legal and scored on 2 frames, advanced to generation 2 with no hand-off) |
+| 02 BO | inside 01, or a first stage | free | BO-0 … BO-4 yes, BO-5 no | yes (layout numbers) | unit tests + synthetic runs | bo_1 (24 cars) on an older builder; paused by the owner | **ran by itself** (smoke: search → model → confirm → done; best layout 22.2 ± 0.6 ms ahead of the reference); layout route legal after R2 / R3 |
+| 03 Loop | 1 AWS gradient + 2–6 scores per step | ~3–5 $ a step | yes | yes, surfaces bodies only | 15 unit tests | team car: P0 gradient, P1 check passed; never with a production gradient | line stage built and scored from the stored fz_smoke gradient (F3 missed: plumbing only), see below |
+| A | ~240 scores; then 40 gradients + ~160 scores | ~100–200 $ / ~4 d | yes | yes; polish surfaces only | evolution half tested; polish has no test | evolution half only | explore half as 01; polish = 03's line stage |
+| B | ~220 scores + ~24 gradients | ~50–120 $ / 1.5–2 d | yes | yes | unit tests (two-part generation) | never | its gradient maps pass their exact tests on the merged engine (level set, layout link; wing below); a gradient child never built (no gradient without AWS: O11) |
+| C | ~400 scores + ~96 gradients | ~250–500 $ / ~3 d | yes (`bilevel.py`) | yes, surfaces only | 1 unit test | never | never; its inner arms are 03's loop |
+| D | ~220 scores + ~30–40 gradients | ~75–150 $ / ~2 d | yes (`--arch D`) | yes | unit test (screening) | never | as B: maps tested, never run |
+| E | 80 AWS cases | ~200–400 $ / 4–6 d | **no** | – | – | – | – |
 
 Test suite on 2026-12-03 (`python -m pytest carhybrid/tests`): **45 of 45 pass** (the two synthetic files take ~30 min).
 
 ## What blocks them now
 
-1. **The geometry engine builds no legal car** (`geo_fix1`, after commit `b81d921`: 0 of 19, the team car included).
-   Campaign dispatch is paused (`carhybrid/DISPATCH_PAUSED`). This blocks every method on real cars. The engine
-   (`car/`, `search/`, `cfd/`) belongs to another person and is not changed from here.
+1. ~~The geometry engine builds no legal car~~ **(fixed on `claude/geo-engine-merged`).** On the merged engine: the
+   team car and 13 of 18 G3 seeds legal (integ4, the same 13 as geo_final); fitted (Lamarckian) surfaces seeds 9 of 9
+   rebuilt as given; the layout route (BO) legal for the team layout and for BO's own layouts after DECISIONS §6g
+   R2 / R3. Still failing: OL0, OS4 (T8.7 to the nose, within the 20-build placement budget: OS4 by 0.012 mm), OS3
+   (supports' flush underside), OS10 / OS11 (floors too high for the supports: Phase 5). Dispatch stays paused on
+   the merged branch (`carhybrid/DISPATCH_PAUSED`) until the owner resumes it; the smoke runs below ran on throwaway
+   branches without the file.
 2. **The production adjoint does not converge on the 2.12 M team car** (DECISIONS Z21, Z22: GMRES breaks down at
    ILU fill 2 and 1, stagnates at fill 0, on the time-averaged flow). The flow is unsteady at every iteration count
    tried (Z25). This blocks 03, A's polish, B, C, D and E. The diagnostic `fz_diag_snap` (Z23) tests the un-averaged
    flow; if that fails too, the steady adjoint does not work for this car and only 01, 02 and A's first half remain.
-3. **Never exercised for real:** the gradient → level-set body map (`genome_grad.py`), GitHub launching AWS by itself,
-   a production gradient turned into a scored step.
+   Nothing in the geometry engine can fix this.
+3. **Never exercised for real:** GitHub launching AWS by itself, a production gradient turned into a scored step, a
+   B / C / D generation.
 
-## Free checks not yet done (no AWS, no money, no geometry-engine change)
+## Checked on the merged engine (2026-12-04, all on GitHub, no AWS)
 
-1. A multi-generation rehearsal of A's polish, B, C and D with a fake CFD and a fake gradient (polish has no test).
-2. The smoke run's real gradient (`carhybrid/results/fz_smoke/.../grad.json`) through `loop.py`'s step.
-3. The level-set gradient's exact test redone (`carhybrid/tests/levelset_grad_exact.py`).
-4. The GitHub → AWS hand-off (`carhybrid.yml`, `carhybrid/dispatch.sh`, `carhybrid_cloud.yml`) checked as files.
+| Path | Result |
+|---|---|
+| Build: rule CSG / LP / none (Q4 redone, `q4m_rules`) | 13 / 12 / 10 of 18 legal (CSG stays the default; DECISIONS §6g R5) |
+| Score (frame 0, 2.1 M cells) | OL1 242.1 mN, OS5 253.2 mN; wheels as built, the CFD copies sunk by adapt as before |
+| 01 Evolution, arch A (`gsmk` on `claude/geo-evo-smoke`) | generation 0: 4 of 4 random seeds legal and scored; advanced, dispatched and committed by itself to generation 2 |
+| 02 BO standalone (`claude/geo-bo-smoke`) | bo_1 → bo_2 → confirm → done by itself. Found and fixed on the way: unsupported rear wings over the rear wheel (R3, the same on the owner's branch) and a stale result read from an earlier run of the same batch name (R7) |
+| 03 Loop line stage (`claude/geo-loop-smoke`) | the stored fz_smoke gradient (F3 missed: plumbing only) → direction → 3 step cars + base built and scored → judged |
+| Gradient maps' exact tests | level set ratios 0.98–1.01; layout link 18 of 18 (0.92–1.09); wing: see below |
+| Unit tests | `carhybrid/tests` all pass; engine suite: see below |
 
 ## Where the rest is
 

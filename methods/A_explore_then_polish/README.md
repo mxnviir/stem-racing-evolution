@@ -35,7 +35,7 @@ python carhybrid/evolve.py polish <campaign> --top 2 --grad-backend aws --max-it
 Explore: about 240 scores, about 1.5 days, free. Polish: 2–4 arms × 10 = 20–40 gradients (about 50–200 $) plus about
 80–160 scores, about 2.5 days with the arms in parallel.
 
-## Status (2026-12-03)
+## Status (2026-12-04)
 
 | | |
 |---|---|
@@ -43,6 +43,6 @@ Explore: about 240 scores, about 1.5 days, free. Polish: 2–4 arms × 10 = 20�
 | Uses the geometry engine | yes |
 | Tested without AWS | the explore half (as 01). **Polish has no test.** |
 | Run on real cars | the explore half: all 7 gA campaigns are `--arch A` (see 01); polish never |
-| Blocked by | explore: the geometry engine. Polish: the production adjoint (Z21, Z22). |
+| Blocked by | explore: nothing in the code (dispatch paused; see 01). Polish: the production adjoint (Z21, Z22). |
 | If the adjoint never works | the explore half alone is method 01 |
 | Differs from the design | the code polishes only **surfaces** cars, the top 2 overall; the design said 2 per body type. Level-set cars cannot be loop arms yet. |

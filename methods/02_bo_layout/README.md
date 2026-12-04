@@ -55,7 +55,7 @@ Each `advance` writes the next batch into `carhybrid/request.json`, and the work
 The standalone search costs its budget in GitHub scores (48 + 12 to confirm), free, about 1 day. BO-3 and BO-4 cost
 nothing extra: they choose the layout of 2 of a generation's children.
 
-## Status (2026-12-03)
+## Status (2026-12-04)
 
 | | |
 |---|---|
@@ -63,4 +63,4 @@ nothing extra: they choose the layout of 2 of a generation's children.
 | Uses the geometry engine | yes |
 | Tested without AWS | `tests/test_bo_model.py` (2), `tests/test_evolve.py` placement tests (2). Synthetic runs of the real code, combined optimum found from the team layout: BO-0 30 %, BO-1 0 %, BO-2 0 %, BO-3 5 %, BO-4 0 %, BO-5 5 %. Only BO-1's 0 % is structural; the rest is a hint at 20 seeds (DECISIONS B8). |
 | Run on real cars | bo_1: 24 cars on an older builder; paused by the owner until the newer car |
-| Blocked by | the geometry engine; the real-car test L (which placement) is held |
+| Blocked by | the real-car test L (which placement) is held; dispatch paused. The engine no longer blocks it: the BO smoke ran search → confirm by itself on the merged engine (DECISIONS §6g R3, R7) |

@@ -40,7 +40,7 @@ placements in [02_bo_layout](../02_bo_layout/README.md).
 
 About 16–20 GitHub jobs a generation, about 2.5 h each, free. 6–12 generations ≈ 100–240 scores, about 1–1.5 days.
 
-## Status (2026-12-03)
+## Status (2026-12-04)
 
 | | |
 |---|---|
@@ -48,7 +48,7 @@ About 16–20 GitHub jobs a generation, about 2.5 h each, free. 6–12 generatio
 | Uses the geometry engine | yes, both body types |
 | Tested without AWS | 8 unit tests (`tests/test_evolve.py`); synthetic runs of the real code (`tests/test_interaction.py`): finds the combined optimum in 30 % of seeds from the team layout, 0 % from random layouts; single-scale bumps 0 % |
 | Run on real cars | gA0 generation 0: 4 scored, 12 illegal. gAL: 16 illegal. gAf: one batch. |
-| Blocked by | the geometry engine (0 of 19 legal in `geo_fix1`); dispatch paused |
+| Blocked by | nothing in the code: on `claude/geo-engine-merged` the team car and 13 of 18 seeds build legal, and the smoke `gsmk` ran three generations by itself (methods/README.md). Dispatch stays paused there until the owner resumes campaigns |
 
 ## Campaigns already set up (all held)
 

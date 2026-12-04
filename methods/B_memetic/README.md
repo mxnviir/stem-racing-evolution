@@ -32,7 +32,7 @@ The default `--grad-backend github` is not usable: coarse gradients do not fit a
 About 18 GitHub jobs plus 2 AWS gradients a generation. 12 generations ≈ 220 scores + 24 gradients, about 50–120 $,
 1.5–2 days.
 
-## Status (2026-12-03)
+## Status (2026-12-04)
 
 | | |
 |---|---|
@@ -40,6 +40,6 @@ About 18 GitHub jobs plus 2 AWS gradients a generation. 12 generations ≈ 220 s
 | Uses the geometry engine | yes, both body types |
 | Tested without AWS | unit tests: a campaign, waiting for both halves (`tests/test_evolve.py`), Baldwinian inheritance and two frames |
 | Run on real cars | **never** |
-| Blocked by | the production adjoint (Z21, Z22); the geometry engine |
+| Blocked by | the production adjoint (Z21, Z22) |
 | Never exercised for real | `genome_grad.py` on DAFoam output; GitHub launching the AWS half by itself |
 | If the adjoint never works | B is off |

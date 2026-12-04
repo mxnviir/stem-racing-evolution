@@ -34,7 +34,7 @@ Per outer generation: P = 4 individuals × K = 3 inner iterations = 12 gradients
 the arms in parallel. The design's 8 × 3 is 24 gradients. Over 4 generations: about 48–96 gradients (about 125–500 $)
 and 200–400 scores, about 3 days. This is the most expensive method that is built.
 
-## Status (2026-12-03)
+## Status (2026-12-04)
 
 | | |
 |---|---|
@@ -42,5 +42,5 @@ and 200–400 scores, about 3 days. This is the most expensive method that is bu
 | Uses the geometry engine | yes, **surfaces bodies only** (an arm's numbers are the body's control grid) |
 | Tested without AWS | 1 unit test (`tests/test_bilevel.py`, one generation) |
 | Run on real cars | **never** |
-| Blocked by | the production adjoint (Z21, Z22); the geometry engine |
+| Blocked by | the production adjoint (Z21, Z22) |
 | If the adjoint never works | not viable |

@@ -27,7 +27,7 @@ python carhybrid/evolve.py init <campaign> --arch D --kinds surfaces,levelset --
 About B's: about 18 GitHub jobs and 2–4 gradients a generation. 12 generations ≈ 220 scores + 30–40 gradients, about
 75–150 $, about 2 days.
 
-## Status (2026-12-03)
+## Status (2026-12-04)
 
 | | |
 |---|---|
@@ -35,6 +35,6 @@ About B's: about 18 GitHub jobs and 2–4 gradients a generation. 12 generations
 | Uses the geometry engine | yes, both body types |
 | Tested without AWS | 1 unit test (`test_architecture_D_screens_children`) |
 | Run on real cars | **never** |
-| Blocked by | the production adjoint (Z21, Z22); the geometry engine |
+| Blocked by | the production adjoint (Z21, Z22) |
 | If the adjoint never works | no fallback any more: ARCHITECTURES.md's "screen by mass alone" was removed (it assumed a heavier car's drag and lift were the best car's, a judgement the CFD should make; DECISIONS X12) |
 | Open choice | pool size and step strength (Q12: 200 / 0.6 default; 50 / 800, 0.3 / 1.2) |
