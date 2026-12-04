@@ -580,6 +580,10 @@ def cut_boxes(g, mesh):
 
     body0 = body
     tries = [(t, e) for t in (2e-7, 5e-7, 1e-7) for e in (2e-4, 3e-4, 1e-4, 1.5e-4, 2.5e-4)]
+    # then wider hairs, 0.5-5 um: a body FITTED back from a built one (genome.fitback, every Lamarckian child) lies on
+    # the zones' planes almost exactly, and the hairs above left its STL in 2-3 pieces on all 7 surfaces seeds tried
+    # (integ1); 5 um cut the fitted OS0 and it built legal, T4.2's cargo included (GitHub diagnostic, 2026-12-04)
+    tries += [(t, e) for t in (2e-7, 5e-7) for e in (5e-4, 1e-3, 2e-3, 5e-3)]
     br = getattr(g, "build_report", None)
     for new_zones in (True, False):
         for tol, e in tries:
