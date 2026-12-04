@@ -13,7 +13,7 @@
 
 | rule | margin | pass | note |
 |---|---|---|---|
-| P4.T3.4_rw_width | +1.91 | yes | margin +1.910 |
+| P4.T3.4_rw_width | +1.91 | yes | margin +1.908 |
 | P4.T3.7_front_hubcap_clearance | +0.62 | yes | margin +0.623 |
 | P4.T3.7_front_support_clearance | +0.62 | yes | margin +0.623 |
 | P4.T3.7_nose_clearance | +1.93 | yes | margin +1.931 |
@@ -51,16 +51,16 @@
 | P4.T8.7_fw_track | +6.18 | yes | margin +6.182 |
 | P4.T8.7_fw_wheel | +12.60 | yes | margin +12.605 |
 | P4.T9.4.1_rw_behind_ref_B | +3.99 | yes | margin +3.991 |
-| P4.T9.4.2_rw_overhang | +14.61 | yes | margin +14.607 |
-| P4.T9.4.3_rw_height | +1.72 | yes | margin +1.717 |
+| P4.T9.4.2_rw_overhang | +14.61 | yes | margin +14.606 |
+| P4.T9.4.3_rw_height | +1.71 | yes | margin +1.707 |
 | P4.T9.5.1_rw_span | +13.05 | yes | margin +13.051 |
 | P4.T9.5.2_rw_chord_max | +7.40 | yes | margin +7.400 |
 | P4.T9.5.2_rw_chord_min | +2.60 | yes | margin +2.600 |
 | P4.T9.5.3_rw_thick_max | +3.35 | yes | margin +3.354 |
 | P4.T9.5.3_rw_thick_min | +0.65 | yes | margin +0.646 |
 | P4.T9.5.4_rw_height_deviation | +15.00 | yes | margin +15.000 |
-| P4.T9.6_rw_clear_air | +0.45 | yes | margin +0.448 |
-| P4.T9.7_rw_seen_from_front | +17.24 | yes | margin +17.236 |
+| P4.T9.6_rw_clear_air | +0.45 | yes | margin +0.452 |
+| P4.T9.7_rw_seen_from_front | +17.25 | yes | margin +17.245 |
 | P4.fit_front_arm_reaches_disc | +11.18 | yes | margin +11.180 |
 | P4.fit_front_clear_of_chamber_wall | +0.00 | yes | margin +0.000 |
 | P4.fit_front_closed_solid | +0.00 | yes | margin +0.000 |
@@ -101,13 +101,13 @@
 | P4.rw_T7.9_zones | +1.00 | yes | margin +1.000 |
 | P4.rw_support_T7.9_zones | +1.00 | yes | margin +1.000 |
 | P4.rw_support_abs_stress | +19.06 | yes | margin +19.060 |
-| P4.rw_support_wheel_clear | +16.77 | yes | margin +16.775 |
+| P4.rw_support_wheel_clear | +16.78 | yes | margin +16.780 |
 | P4.rw_supported | +1.00 | yes | margin +1.000 |
-| P4.team_rw_no_centre_strut | +7.23 | yes | margin +7.226 |
+| P4.team_rw_no_centre_strut | +7.22 | yes | margin +7.222 |
 | T3.3_only_listed_parts | +0.00 | yes | listed parts only |
 | T3.4_width_max | +3.83 | yes | 81.2 mm |
 | T3.4_width_min | +16.17 | yes | 81.2 mm |
-| T3.5_height | +1.72 | yes | 63.3 mm |
+| T3.5_height | +1.71 | yes | 63.3 mm |
 | T3.6_mass | +0.04 | yes | 48.04 g incl. 0.00 g ballast (as manufactured) |
 | T3.7_clearance | +0.50 | yes | lowest non-wheel part: tethers at 2.00 mm |
 | T4.1_single_body | +0.00 | yes | 1 bodies |
@@ -201,7 +201,7 @@
 | nose_has_tenon | +4.00 | yes | tenon 8.00 mm into the foam, in a pocket from the bottom |
 | nose_joint_bond_stress | +0.34 | yes | glued face at x 38.75 mm, 357 mm2: 0.148 MPa normal + 0.013 shear under 2 x (1.0, 0.5, 2.0) N at the wing (foam 0.5 MPa) |
 | team_halo_face_joined | +0.01 | yes | 100.0 % of the halo's rear face has body behind it |
-| team_halo_walled | +0.02 | yes | 0.2 % of the 3 mm wall round the halo's seat is air; air at x 101.2-102.6, y 1.8-3.9; % air by height {24.5: 0.0, 25.59: 0.1, 26.68: 0.6} |
+| team_halo_walled | +0.02 | yes | 0.3 % of the 3 mm wall round the halo's seat is air; air at x 101.0-102.7, y 0.4-3.4; % air by height {24.5: 0.1, 25.59: 0.4, 26.68: 0.4} |
 | team_rear_supports_at_tips | +0.00 | yes | every support joins the wing at its tips |
 
 ## Recommendations

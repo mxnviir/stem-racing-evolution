@@ -55,7 +55,7 @@
 | P4.T8.7_fw_wheel | +9.82 | yes | margin +9.820 |
 | P4.T9.4.1_rw_behind_ref_B | +8.86 | yes | margin +8.864 |
 | P4.T9.4.2_rw_overhang | +10.92 | yes | margin +10.916 |
-| P4.T9.4.3_rw_height | +12.88 | yes | margin +12.878 |
+| P4.T9.4.3_rw_height | +12.88 | yes | margin +12.875 |
 | P4.T9.5.1_rw_span | +15.57 | yes | margin +15.566 |
 | P4.T9.5.2_rw_chord_max | +6.56 | yes | margin +6.557 |
 | P4.T9.5.2_rw_chord_min | +3.44 | yes | margin +3.443 |
@@ -63,7 +63,7 @@
 | P4.T9.5.3_rw_thick_min | +0.77 | yes | margin +0.772 |
 | P4.T9.5.4_rw_height_deviation | +15.00 | yes | margin +15.000 |
 | P4.T9.6_rw_clear_air | +0.45 | yes | margin +0.449 |
-| P4.T9.7_rw_seen_from_front | +5.97 | yes | margin +5.971 |
+| P4.T9.7_rw_seen_from_front | +5.97 | yes | margin +5.974 |
 | P4.fit_front_arm_reaches_disc | +11.49 | yes | margin +11.486 |
 | P4.fit_front_clear_of_chamber_wall | +0.00 | yes | margin +0.000 |
 | P4.fit_front_closed_solid | +0.00 | yes | margin +0.000 |
@@ -104,9 +104,9 @@
 | P4.rw_T7.9_zones | +1.00 | yes | margin +1.000 |
 | P4.rw_support_T7.9_zones | +1.00 | yes | margin +1.000 |
 | P4.rw_support_abs_stress | +18.92 | yes | margin +18.920 |
-| P4.rw_support_wheel_clear | +20.47 | yes | margin +20.468 |
+| P4.rw_support_wheel_clear | +20.22 | yes | margin +20.218 |
 | P4.rw_supported | +1.00 | yes | margin +1.000 |
-| P4.team_rw_no_centre_strut | +9.19 | yes | margin +9.191 |
+| P4.team_rw_no_centre_strut | +9.19 | yes | margin +9.190 |
 | T3.3_only_listed_parts | +0.00 | yes | listed parts only |
 | T3.4_width_max | +2.36 | yes | 82.6 mm |
 | T3.4_width_min | +17.64 | yes | 82.6 mm |
@@ -189,7 +189,7 @@
 | T9.5.3_rear_thickness_max | +3.23 | yes | thickest 2.77 mm |
 | T9.5.3_rear_thickness_min | +0.77 | yes | thinnest 2.77 mm |
 | T9.5.4_rear_height_deviation | +15.00 | yes | top surface varies 0.00 mm |
-| T9.6_rear_wing_clear_air_all_parts | +0.50 | yes | 5.50 mm to rwing_support_0 |
+| T9.6_rear_wing_clear_air_all_parts | +0.52 | yes | 5.52 mm to rwing_support_0 |
 | T9.7_rear_wing_seen_from_front | +0.00 | yes | 0.0 % of the rear wing is hidden |
 | attached_fwing | +0.30 | yes | closest 0.00 mm to the body |
 | attached_halo | +0.29 | yes | closest 0.01 mm to the body |

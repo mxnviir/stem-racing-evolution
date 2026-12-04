@@ -52,7 +52,7 @@
 | P4.T8.7_fw_wheel | +6.04 | yes | margin +6.036 |
 | P4.T9.4.1_rw_behind_ref_B | +8.56 | yes | margin +8.556 |
 | P4.T9.4.2_rw_overhang | +8.54 | yes | margin +8.544 |
-| P4.T9.4.3_rw_height | +6.19 | yes | margin +6.189 |
+| P4.T9.4.3_rw_height | +6.19 | yes | margin +6.190 |
 | P4.T9.5.1_rw_span | +16.20 | yes | margin +16.202 |
 | P4.T9.5.2_rw_chord_max | +2.60 | yes | margin +2.605 |
 | P4.T9.5.2_rw_chord_min | +7.40 | yes | margin +7.395 |
@@ -60,7 +60,7 @@
 | P4.T9.5.3_rw_thick_min | +1.36 | yes | margin +1.363 |
 | P4.T9.5.4_rw_height_deviation | +15.00 | yes | margin +15.000 |
 | P4.T9.6_rw_clear_air | +0.45 | yes | margin +0.452 |
-| P4.T9.7_rw_seen_from_front | +12.05 | yes | margin +12.054 |
+| P4.T9.7_rw_seen_from_front | +12.05 | yes | margin +12.053 |
 | P4.fit_front_arm_reaches_disc | +11.21 | yes | margin +11.213 |
 | P4.fit_front_clear_of_chamber_wall | +0.00 | yes | margin +0.000 |
 | P4.fit_front_closed_solid | +0.00 | yes | margin +0.000 |
@@ -101,7 +101,7 @@
 | P4.rw_T7.9_zones | +1.00 | yes | margin +1.000 |
 | P4.rw_support_T7.9_zones | +1.00 | yes | margin +1.000 |
 | P4.rw_support_abs_stress | +19.05 | yes | margin +19.050 |
-| P4.rw_support_wheel_clear | +21.08 | yes | margin +21.082 |
+| P4.rw_support_wheel_clear | +21.34 | yes | margin +21.341 |
 | P4.rw_supported | +1.00 | yes | margin +1.000 |
 | P4.team_rw_no_centre_strut | +8.59 | yes | margin +8.586 |
 | T3.3_only_listed_parts | +0.00 | yes | listed parts only |
