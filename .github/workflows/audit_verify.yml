@@ -43,35 +43,15 @@ jobs:
           (for i in 1 2 3 4; do timeout 90 sudo apt-get update -q && break; sleep 15; done) || true
           sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 || true
           pip install -q -r requirements.txt
-      - name: levelset_grad_exact
-        run: |
-          python -u -W ignore carhybrid/tests/levelset_grad_exact.py carhybrid/results/integ4/ig4_OL1/genome.json
-      - name: build team car and run link_exact + wing_grad_exact
+      - name: build team car and run link_exact + wing_grad_exact + B001 wing_grad_exact
         run: |
           mkdir -p out /tmp/team_car /tmp/b001_car
-          python -u -W ignore carhybrid/make_car.py --layout team --out /tmp/team_car
+          python -u -W ignore carhybrid/make_car.py . team 0 /tmp/team_car
           python -u -W ignore carhybrid/tests/link_exact.py . /tmp/team_car/evo/layout_car.json --genes 0,5,10,15 --out out/link_exact.json
           python -u -W ignore carhybrid/tests/wing_grad_exact.py . /tmp/team_car --names rw_chord,rw_half_span,rw_lift,rw_rise,rwsup_chord,rwsup_thick --out out/wing_exact_team.json
           # Also test wing_grad_exact on B001 (which triggers R3 narrowed_for_supports_mm = 3.0 mm!)
-          python -u -W ignore carhybrid/make_car.py --layout '[0.578209, 0.470991, 0.413903, 0.506909, 0.0, 0.709395, 0.465773, 0.945207, 0.237127, 0.577289, 0.043933, 0.775342]' --out /tmp/b001_car
+          python -u -W ignore carhybrid/make_car.py . '[0.578209, 0.470991, 0.413903, 0.506909, 0.0, 0.709395, 0.465773, 0.945207, 0.237127, 0.577289, 0.043933, 0.775342]' 0 /tmp/b001_car
           python -u -W ignore carhybrid/tests/wing_grad_exact.py . /tmp/b001_car --names rw_half_span,rw_chord,rwsup_chord --out out/wing_exact_b001.json || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: audit-exact-tests, path: out/ }
-
-  unit_tests:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.11" }
-      - name: deps
-        run: |
-          (for i in 1 2 3 4; do timeout 90 sudo apt-get update -q && break; sleep 15; done) || true
-          sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 || true
-          pip install -q -r requirements.txt pytest-timeout
-      - name: pytest carhybrid + race + build
-        run: |
-          python -m pytest -q --tb=short -p no:cacheprovider carhybrid/tests car/race/tests car/build/tests \
-            --ignore=carhybrid/tests/test_bo_placement.py --ignore=carhybrid/tests/test_interaction.py

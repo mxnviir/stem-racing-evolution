@@ -84,7 +84,8 @@ def probe_1_fitback_bugs():
         ff = fr.Freeform.from_dict(g["body"])
         T, B, S = ff.grids()
         # What grad.py:161 and genome._body_move actually evaluate at u = 0:
-        ff_clamped = fr.from_unit(ff, np.zeros(ff.n_params), scale_mm=1.0)
+        n_u = T.size + B.size + S.size
+        ff_clamped = fr.from_unit(ff, np.zeros(n_u), gu=ff.nu, gv=ff.nv, gw=ff.nw)
         xs = np.linspace(ff.x_tip_mm + 2.0, ff.x_rear_mm - 2.0, 60)
         ys = np.linspace(0.5, 32.0, 20)
         zs = np.linspace(4.0, 48.0, 20)
@@ -114,7 +115,7 @@ def probe_2_forced_cuboids_and_t851_bug():
     from coarse import use_spacing
 
     # Measure forced non-regulation solids on team layout at 1 mm grid
-    d = LG.decode(LG.team_genes())
+    d = LG.decode(LG.x_default())
     with use_spacing(0.001):
         geom = up.build_unified_geometry(
             W_mm=d["W"], x_front_mm=d["x_front"], d_halo_mm=d["d_halo"],
@@ -185,7 +186,7 @@ def probe_3_engine_support_joint_finalist():
     import layout_genes as LG
     import legality
 
-    d = LG.decode(LG.team_genes())
+    d = LG.decode(LG.x_default())
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "finalist_team"
         bp = LG.body_params(d)
@@ -255,11 +256,10 @@ def probe_4_referee_and_engine_disagreements():
         "dz_plus_7.7_ref": cto.factor(7.7),
         "dz_plus_2.5_min": cto.factor(2.5),
         "dz_minus_5.0_COM_above_thrust": cto.factor(-5.0),
-        "df_at_minus_5.0": cto.df_ddz(-5.0),
     }
 
     # 4b. ballast.add_to_state crash in run_car.py:511
-    d = LG.decode(LG.team_genes())
+    d = LG.decode(LG.x_default())
     with tempfile.TemporaryDirectory() as td:
         o = Path(td) / "ballast_crash"
         cmd = LC.run_car_args(d, o) + ["--ballast-g", "1.0"]
@@ -273,7 +273,7 @@ def probe_4_referee_and_engine_disagreements():
     # Build one team car (--no-joints) for referee / engine / determinism tests
     with tempfile.TemporaryDirectory() as td:
         car_dir = Path(td) / "team"
-        rec = LC.build(LG.team_genes(), car_dir)
+        rec = LC.build(LG.x_default(), car_dir)
         asm = json.loads((car_dir / "parts/assembly.json").read_text())
         body_stl = str(car_dir / "body_half.stl")
 
@@ -402,7 +402,7 @@ def probe_5_os4_t87_discrepancy():
         # Run make_car via CLI with rule CSG just like integ4
         csg_g = Path(td) / "os4_csg.json"
         subprocess.run([sys.executable, str(ROOT / "carhybrid/genome.py"), "csg", str(gp), str(csg_g)], check=True)
-        subprocess.run([sys.executable, str(ROOT / "carhybrid/make_car.py"), "--genome", str(csg_g), "--out", str(out)], check=False)
+        subprocess.run([sys.executable, str(ROOT / "carhybrid/make_car.py"), str(ROOT), "--genome", str(csg_g), str(out)], check=False)
         evo = out / "evo"
         summary = json.loads((evo / "summary.json").read_text())
         asm = json.loads((evo / "parts/assembly.json").read_text())
