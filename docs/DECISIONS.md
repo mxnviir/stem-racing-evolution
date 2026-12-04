@@ -411,6 +411,8 @@ Every method's path was run on GitHub, free; nothing on AWS. Throwaway branches 
 | R4 | Three red `car/parts` tests, all from this branch's changes (the owner's branch passed them): the sliver wedge left 2.76 mm of foam (referee 3.0); the wedge joined its part with a float32 crack (0.001-0.03 mm walls); the rear tip strut came back open from an STL written in metres | the wedge grown 0.5-3 mm until the foam passes the referee's own ray rule; the foam cut by the grown solid (no film on the pocket face); `join_wedge(foam=...)` joins wedge and gap as one solid; `wing_loft.to_trimesh` takes a mesh only if it is closed as written, in mm and in metres. No real car has made a sliver wedge yet (geo_final, integ4: none) |
 | R5 | Q4 rerun on the merged engine (q4m_rules, 18 seeds x 3 modes, before R2-R4): **rule CSG 13 of 18 legal, LP 12 of 18, unprojected 10 of 17** (one job lost). On the old engine LP led 9 / 5 / 2. CSG and LP differ on 3 seeds (legal under CSG only: OS1, OS8; under LP only: OS4); OL0 and OS10 are legal only unprojected | CSG stays the default; LP has no edge left in legality. The scores of the legal ones (Q4's third part) are still to come |
 | R7 | The collect step copied a run's results over the batch's committed folder: a batch name used before kept the earlier run's `rec.json` wherever the new job left none. BO smoke (bo.py init --force writes `bo_1` again): B002's job died, and bo.py read 2026-11-28's old-builder record as this run's car (legal, T 0.774); rebuilt in confirm it is illegal (half span 38.2, no rear support) | `carhybrid.yml` collect empties the folder of every case the run re-ran before copying. The BO smoke's model saw one stale car; its plumbing result stands, its numbers do not |
+| R8 | Both `car/parts` shards that build a whole car took the 16 GB test runner down (memory grew ~2.5 GB/s; stack dumps): `appendage.occupancy` cast every grid column at once on a foam cut by a dense grown wedge, and `joints._wall_near_mm` ran trimesh's `signed_distance` against the marching-cubes wedge. Misread at first as runs cancelled by a newer push | occupancy in chunks of 4000 columns (same result); distances to the wedge by a KD tree on its vertices and a dense sample of its faces; `wing_loft.to_trimesh`'s written check only for the kept strut. The whole engine suite green at e29d82b (run 47397521093) |
+| R9 | Smoke results on the merged engine: evolution `gsmk` (arch A) ran 3 generations by itself: 4 of 4 seeds legal, 2 of 4 children (S0005: T6.1 corridor + T8.6.1, before R2; L0007: `cut_boxes failed`). BO ran search → confirm → done (B000 22.2 ± 0.6 ms ahead of REF_L0039 on 3 paired frames; its model saw one stale car, R7). The loop's line stage, from the stored fz_smoke gradient injected past its failed F3 gate: all 8 step cars legal and scored, judged "too big" (best +0.50 ± 0.33 ms), stopped after 1 iteration as set. Exact tests: wing gradient 15 pass / 6 held of 21 (14 / 21 before), layout link 18 of 18, level set 0.98–1.01. integ5 rebuilt twice: the same verdicts, masses within 1 mg | – |
 | R6 | integ4 (geo_final_a's cars on R2 + R4): team + 13 of 18, the same 13 as geo_final. OS4 now misses T8.7 by 0.012 mm when the 20-build placement budget runs out | budget not raised for one car |
 
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
@@ -436,6 +438,16 @@ Every method's path was run on GitHub, free; nothing on AWS. Throwaway branches 
     settings is the owner's call.
   - *Q4 (above) was measured on the engine before the repair:* redone on the merged engine (§6g R5): CSG 13, LP 12,
     unprojected 10 of 18.
+- **The loop's step saturates the number box (2026-12-04, §6g R9):** on the fz_smoke gradient, 359 of the 513
+  surface-moving numbers of the 24,9,12,9 grid sit at +-1 already at the shortest step (0.25 mm RMS of surface motion),
+  so the cars the loop builds are not along the direction it computed; 207 numbers move no surface (zero metric) yet
+  carry a small gradient and take huge, clipped components. Either the box is tight for this grid or the metric
+  (taken on the frozen fixture) does not match the merged engine's numbers. Affects 03, A's polish and C before any
+  adjoint question; to be checked with the box's surface motion per unit.
+- **Run-to-run mass:** the same layout on the same commit built twice weighs up to 1 mg differently (integ5): the
+  verdicts agree; where the wobble comes from is open.
+- **cut_boxes still fails on some bodies:** a level-set child (L0007, evolution smoke) was refused with the body
+  uncut, after the wider offsets (R1).
 - **Surfaces fitback is lossy (2026-11-30, from Q4):** the genome written back from a built surfaces car is a median
   0.5–0.7 mm from the built surface, 4–4.5 mm at the 90th percentile (level set: 0.09 / 0.4 mm). Lamarckian
   inheritance passes this on, so each generation of a surfaces car drifts from what was built and scored. Locate where

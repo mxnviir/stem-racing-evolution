@@ -23,7 +23,7 @@ are the map to it.
 |---|---|---|---|---|---|---|---|
 | 01 Evolution | ~240 GitHub scores | free / ~1.5 d | yes | yes, both bodies | unit tests + synthetic runs of the real code | partly: gA0 g0 (4 scored, 12 illegal), gAL (16 illegal), gAf; the rest held | **ran by itself on GitHub** (smoke `gsmk`, arch A: 4 of 4 random seeds legal and scored on 2 frames, advanced to generation 2 with no hand-off) |
 | 02 BO | inside 01, or a first stage | free | BO-0 … BO-4 yes, BO-5 no | yes (layout numbers) | unit tests + synthetic runs | bo_1 (24 cars) on an older builder; paused by the owner | **ran by itself** (smoke: search → model → confirm → done; best layout 22.2 ± 0.6 ms ahead of the reference); layout route legal after R2 / R3 |
-| 03 Loop | 1 AWS gradient + 2–6 scores per step | ~3–5 $ a step | yes | yes, surfaces bodies only | 15 unit tests | team car: P0 gradient, P1 check passed; never with a production gradient | line stage built and scored from the stored fz_smoke gradient (F3 missed: plumbing only), see below |
+| 03 Loop | 1 AWS gradient + 2–6 scores per step | ~3–5 $ a step | yes | yes, surfaces bodies only | 15 unit tests | team car: P0 gradient, P1 check passed; never with a production gradient | line stage: 8 step cars built and scored from the stored fz_smoke gradient (plumbing only); its steps saturate the number box (open) |
 | A | ~240 scores; then 40 gradients + ~160 scores | ~100–200 $ / ~4 d | yes | yes; polish surfaces only | evolution half tested; polish has no test | evolution half only | explore half as 01; polish = 03's line stage |
 | B | ~220 scores + ~24 gradients | ~50–120 $ / 1.5–2 d | yes | yes | unit tests (two-part generation) | never | its gradient maps pass their exact tests on the merged engine (level set, layout link; wing below); a gradient child never built (no gradient without AWS: O11) |
 | C | ~400 scores + ~96 gradients | ~250–500 $ / ~3 d | yes (`bilevel.py`) | yes, surfaces only | 1 unit test | never | never; its inner arms are 03's loop |
@@ -55,11 +55,11 @@ Test suite on 2026-12-03 (`python -m pytest carhybrid/tests`): **45 of 45 pass**
 |---|---|
 | Build: rule CSG / LP / none (Q4 redone, `q4m_rules`) | 13 / 12 / 10 of 18 legal (CSG stays the default; DECISIONS §6g R5) |
 | Score (frame 0, 2.1 M cells) | OL1 242.1 mN, OS5 253.2 mN; wheels as built, the CFD copies sunk by adapt as before |
-| 01 Evolution, arch A (`gsmk` on `claude/geo-evo-smoke`) | generation 0: 4 of 4 random seeds legal and scored; advanced, dispatched and committed by itself to generation 2 |
+| 01 Evolution, arch A (`gsmk` on `claude/geo-evo-smoke`) | ran its 3 generations by itself (advance, dispatch, commit): 4 of 4 random seeds legal and scored on 2 frames; 2 of 4 mutated children legal (one failed T8.6.1 before its fix, one `cut_boxes`) |
 | 02 BO standalone (`claude/geo-bo-smoke`) | bo_1 → bo_2 → confirm → done by itself. Found and fixed on the way: unsupported rear wings over the rear wheel (R3, the same on the owner's branch) and a stale result read from an earlier run of the same batch name (R7) |
-| 03 Loop line stage (`claude/geo-loop-smoke`) | the stored fz_smoke gradient (F3 missed: plumbing only) → direction → 3 step cars + base built and scored → judged |
-| Gradient maps' exact tests | level set ratios 0.98–1.01; layout link 18 of 18 (0.92–1.09); wing: see below |
-| Unit tests | `carhybrid/tests` all pass; engine suite: see below |
+| 03 Loop line stage (`claude/geo-loop-smoke`) | the stored fz_smoke gradient (F3 missed: plumbing only) → direction → 3 step cars + base, all 8 legal and scored → judged "too big" → stopped as set. **Found:** most numbers hit the ±1 box at the shortest step (DECISIONS §7), so the built steps are not the computed direction |
+| Gradient maps' exact tests | level set ratios 0.98–1.01; layout link 18 of 18 (0.92–1.09); wing 15 pass + 6 correctly held of 21 |
+| Unit tests | `carhybrid/tests` all pass; the engine suite (`tests.yml`, 13 shards) all green at e29d82b, the first green run in the repository's recent history |
 
 ## Where the rest is
 

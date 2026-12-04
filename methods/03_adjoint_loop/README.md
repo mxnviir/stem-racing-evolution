@@ -50,5 +50,5 @@ about 1.5–2 days.
 | Uses the geometry engine | yes, through `make_car.py` |
 | Tested without AWS | 15 unit tests (`tests/test_loop.py`), 7 gradient-map tests (`tests/test_grad.py`) |
 | Run on real cars | team car: P0's coarse DAFoam gradient; P1 confirmed it predicts on the production mesh (race-time step −11.3 ms; the drag step beat its opposite by 29.6 ± 2.8 mN). Never run as a loop with a production gradient. |
-| Blocked by | the production adjoint does not converge at 2.12 M (Z21, Z22). On the merged engine its line stage built and scored step cars from the stored fz_smoke gradient (plumbing only) |
+| Blocked by | the production adjoint does not converge at 2.12 M (Z21, Z22). On the merged engine its line stage built and scored step cars from the stored fz_smoke gradient (plumbing only); most numbers hit the ±1 box at the shortest step, so the built steps are not the computed direction (DECISIONS §7) |
 | Limits | level-set bodies cannot be loop arms (open). Coarse gradients on a 16 GB GitHub runner are not viable (O11). |
