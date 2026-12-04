@@ -397,6 +397,22 @@ Campaign dispatch is paused (`carhybrid/DISPATCH_PAUSED`, owner 2026-11-30) unti
 
 Legal (strict referee, O12): geo_fix3 OS0, OS8; geo_fix4 OS0, OL1 (OS8 then failed T6.1 at full length; the team car failed only the engine's own T9.6, P12); geo_fix5 team, OS0, OS6, OS8; **geo_fix8 team, OS0, OS6, OS8, OL1, OL5** (5 of 18 seeds, as before d803a53, now under the strict T8.7 and the whole-length T6.1); geo_fix9 team, OS0, OS6, OS8, OL1 (OL5 0.06 mm short over its slot with the axle at R: Q6); geo_fix10 team + 5 (OL5 back); **geo_fix11 team + 11 of 17 read: OL1-OL5, OS0, OS1, OS5, OS6, OS7, OS8** (P15 cleared every T8.7 failure). Then: the rear tip-strut search refuses by the referee's T9.6 (OS2, OS9) and the referee takes the piece reaching the centre as the rear wing (OS4), in geo_fix12: **team + 13 of 18 (OL1-OL5, OS0, OS1, OS2, OS5, OS6, OS7, OS8, OS9)**. Checked: the jump at geo_fix11 is mostly the placement search (OL2, OL3, OL4, OS1 moved); OS5 flipped on the buried-point filter alone, and its unfiltered worst points lie 4.1-4.7 mm inside the nose (the root, embedded), its exposed wing 5.32 mm clear (GitHub diagnostic): not a false pass. Every bore 18.17-18.18 mm with 0 cut fallbacks on 38 cars, so the searches stop waiving T5.1_diameter. OS4 then passed every rule but its CFD solid had the rear wing floating (the export joined the wing and its struts one by one): fixed. Earlier list, still failing at geo_fix8: T8.7 to the nose on 9 seeds (0.04-1.4 mm short), wheel supports on OS3 / OS10 / OS11, OS9's block, OS4's rear wing.
 
+## 6g. 2026-12-04: the repaired engine merged with the pipeline (`claude/geo-engine-merged`) and run through the methods
+
+The owner's pipeline branch and `claude/geo-engine-fix` merged into `claude/geo-engine-merged` (neither pushed back).
+Every method's path was run on GitHub, free; nothing on AWS. Throwaway branches carried the runs that need dispatch
+(`carhybrid/DISPATCH_PAUSED` stays on the merged branch).
+
+| # | finding | what was done |
+|---|---|---|
+| R1 | Fitted surfaces seeds (a body fitted back from a built one, as every Lamarckian child is) failed `exact_zones.cut_boxes` (no offset 0.1-0.3 um cut them): the fitted body lies ON the zones' planes | wider offsets tried after (0.5-5 um). integ3: 9 of 9 fitted surfaces seeds rebuilt as given legal, 6 of 7 through rule CSG (OS7: T8.7; OS6's runner died) |
+| R2 | The layout route (BO, `type: score, layout: ...`): the team layout's wing placed for T8.7 (+6 mm) had its pylon's flare cut the span at y 12.4: two segments of 24.1 mm (T8.6.1) | `front_wing_engine.build`: T8.6.1 again after the placement (the tip moved out by the shortfall, kept only if no gate is worse). integ4: layout team and grid legal |
+| R3 | BO smoke: 5 of 8 layouts had no rear-wing support: half spans 35-36 mm put the tips over the rear wheel, and every tip strut (TIP_ONLY) was refused by T3.4's 42.5 mm. **The same on the owner's branch** (B001 / B004 rebuilt there: identical refusals), so not a regression | `rear_wing_engine.build`: after the move forward, the half span narrowed 1.5 mm at a time (4 steps, never under T9.5.1), recorded as `narrowed_for_supports_mm`. integ5: B000, B001, B004 all legal (B001 and B004 narrowed 3 mm) |
+| R4 | Three red `car/parts` tests, all from this branch's changes (the owner's branch passed them): the sliver wedge left 2.76 mm of foam (referee 3.0); the wedge joined its part with a float32 crack (0.001-0.03 mm walls); the rear tip strut came back open from an STL written in metres | the wedge grown 0.5-3 mm until the foam passes the referee's own ray rule; the foam cut by the grown solid (no film on the pocket face); `join_wedge(foam=...)` joins wedge and gap as one solid; `wing_loft.to_trimesh` takes a mesh only if it is closed as written, in mm and in metres. No real car has made a sliver wedge yet (geo_final, integ4: none) |
+| R5 | Q4 rerun on the merged engine (q4m_rules, 18 seeds x 3 modes, before R2-R4): **rule CSG 13 of 18 legal, LP 12 of 18, unprojected 10 of 17** (one job lost). On the old engine LP led 9 / 5 / 2. CSG and LP differ on 3 seeds (legal under CSG only: OS1, OS8; under LP only: OS4); OL0 and OS10 are legal only unprojected | CSG stays the default; LP has no edge left in legality. The scores of the legal ones (Q4's third part) are still to come |
+| R7 | The collect step copied a run's results over the batch's committed folder: a batch name used before kept the earlier run's `rec.json` wherever the new job left none. BO smoke (bo.py init --force writes `bo_1` again): B002's job died, and bo.py read 2026-11-28's old-builder record as this run's car (legal, T 0.774); rebuilt in confirm it is illegal (half span 38.2, no rear support) | `carhybrid.yml` collect empties the folder of every case the run re-ran before copying. The BO smoke's model saw one stale car; its plumbing result stands, its numbers do not |
+| R6 | integ4 (geo_final_a's cars on R2 + R4): team + 13 of 18, the same 13 as geo_final. OS4 now misses T8.7 by 0.012 mm when the 20-build placement budget runs out | budget not raised for one car |
+
 ## 7. Known open problems (not decisions, but recorded so they are not lost)
 
 - **Geometry engine, after the Phase 1 repair and Phase 2 so far (2026-11-30 to 2026-12-03, §6f):**
@@ -415,15 +431,11 @@ Legal (strict referee, O12): geo_fix3 OS0, OS8; geo_fix4 OS0, OL1 (OS8 then fail
   - *Fixed since first listed here:* OS9 (the referee misread its chamber, P14), OS6 (a cavity counted as floating,
     P13), OS4's rear wing split in the referee (the piece reaching the centre is the wing), the axle height (Q1), the finalist joints'
     hang (Q2), the placement time (capped at 20 builds, not a clock: deterministic).
-  - *Rear wing export:* the test case "nothing under the tips: curving in to the spine" is not a volume after an
-    ASCII STL round trip (failing before d803a53 too).
-  - *Finalist sliver wedges:* the voxel opening (Q2) leaves 2.76 mm on the knife-edge test where the machined wall is
-    3.0 (0.0009 mm before), and the plastic part's 1.0 mm test reads a sub-micron float32 seam where the wedge lies on
-    the cut's face. Search builds do not use them.
+  - *Rear wing export* and *finalist sliver wedges:* fixed (§6g R4).
   - *Nose mass:* a nose without pylons is weighed as a 0.8 mm shell, one with pylons solid; which matches the print
     settings is the owner's call.
-  - *Q4 (above) was measured on the engine before the repair:* rule-CSG now builds 13 of 18 seeds legal (5 then), so
-    the LP-against-CSG comparison is out of date.
+  - *Q4 (above) was measured on the engine before the repair:* redone on the merged engine (§6g R5): CSG 13, LP 12,
+    unprojected 10 of 18.
 - **Surfaces fitback is lossy (2026-11-30, from Q4):** the genome written back from a built surfaces car is a median
   0.5–0.7 mm from the built surface, 4–4.5 mm at the 90th percentile (level set: 0.09 / 0.4 mm). Lamarckian
   inheritance passes this on, so each generation of a surfaces car drifts from what was built and scored. Locate where

@@ -240,9 +240,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { pattern: "out-*", merge-multiple: true, path: /tmp/res }
       - name: commit the results (json, logs; no meshes)
+        env: { CASES: "${{ needs.init.outputs.cases }}" }
         run: |
           R=carhybrid/results/${{ needs.init.outputs.batch }}
           mkdir -p $R
+          # every case this run re-ran starts from an empty folder: a batch name used before (bo.py init --force
+          # writes bo_1 again) kept the earlier run's rec.json wherever the new job left none, and the driver read
+          # that old car as this run's (BO smoke 2026-12-04: B002 judged legal from 2026-11-28's builder)
+          python3 -c "import json, os; [print(c['name']) for c in json.loads(os.environ['CASES'])]" \
+            | while read -r n; do if [ -n "$n" ]; then rm -rf "$R/$n"; fi; done
           for d in /tmp/res/*/; do n=$(basename $d); mkdir -p $R/$n
             find $d -maxdepth 1 \( -name "*.json" -o -name "*.log" -o -name "*.out" -o -name "*.npz" -o -name "*.md" -o -name "*.png" \) -size -5M -exec cp {} $R/$n/ \;
             find $d -maxdepth 1 -name "dafoam_sens.npz" -size -90M -exec cp {} $R/$n/ \;   # fine-mesh sensitivities are larger
