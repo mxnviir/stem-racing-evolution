@@ -1055,7 +1055,8 @@ def _foam_wall_near_mm(foam, wedge, reach_mm=MACHINED_WALL_MM, per_mm2=40.0):
     import trimesh
     from scipy.spatial import cKDTree
     m = foam.copy(); m.apply_scale(1e3)
-    wv = np.asarray(wedge.vertices) * 1e3
+    wm = wedge.copy(); wm.apply_scale(1e3)
+    wv = np.vstack([wm.vertices, wm.sample(int(np.clip(wm.area * 50, 2000, 300000)), seed=1)])   # faces too, to ~0.1 mm
     lo, hi = wv.min(0) - 2.0 * reach_mm - 1.0, wv.max(0) + 2.0 * reach_mm + 1.0
     tri = m.triangles
     sel = np.nonzero(np.all(tri.max(1) >= lo, axis=1) & np.all(tri.min(1) <= hi, axis=1))[0]
@@ -1139,7 +1140,11 @@ def _wall_near_mm(part, near, within_mm, n=8000, seed=1):
     w = near.copy()
     w.apply_scale(1e3)
     pts, fi = trimesh.sample.sample_surface_even(m, n, seed=seed)
-    d_near = np.abs(trimesh.proximity.signed_distance(w, pts))
+    # distance to the wedge from its vertices and a dense sample of its faces (to ~0.1 mm): trimesh's signed_distance
+    # on a marching-cubes wedge took a 16 GB runner down (test_strip_fit, 2026-12-04)
+    from scipy.spatial import cKDTree
+    W = np.vstack([w.vertices, w.sample(int(np.clip(w.area * 50, 2000, 300000)), seed=seed)])
+    d_near = cKDTree(W).query(pts)[0]
     keep = d_near <= within_mm
     if not keep.any():
         return float("inf")

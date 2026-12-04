@@ -92,12 +92,13 @@ def first_hit(m, o, d):
     return loc[np.argmin(np.linalg.norm(loc - o, axis=1))]
 
 
-def to_trimesh(M):
+def to_trimesh(M, written_closed=False):
     """A manifold3d solid as a closed trimesh: its own mesh if that is closed, else support_engine's
     cleaned one, else after merging its slivers (the weld alone opened a support: rear wing, 2026-11-23).
-    Closed as written: a mesh is taken only if it is still a closed solid once written to an STL and read back
-    (a tip strut that was closed in memory came back open from its file: vertices closer than the file's
-    digits, test_rear_wing_engine "curving in to the spine", 2026-12-04)."""
+    written_closed: a mesh is taken only if it is still a closed solid once written to an STL and read back (a tip
+    strut that was closed in memory came back open from its file: vertices closer than the file's digits,
+    test_rear_wing_engine "curving in to the spine", 2026-12-04). For the part that is kept, not for every
+    candidate a search tries: on every candidate the check and its ladder took the test runners down (2026-12-04)."""
     import io
     import trimesh
     import support_engine as se
@@ -115,15 +116,17 @@ def to_trimesh(M):
             return False
     g = M.to_mesh()
     t = trimesh.Trimesh(np.asarray(g.vert_properties)[:, :3], np.asarray(g.tri_verts), process=True)
-    if t.is_volume and written(t):
+    if t.is_volume and (not written_closed or written(t)):
         return t
     first = t if t.is_volume else None
     for q in (M, M.simplify(0.01), M.simplify(0.03)):
         t = se._to_trimesh(q)
         if t.is_volume:
             first = first if first is not None else t
-            if written(t):
+            if not written_closed or written(t):
                 return t
+    if not written_closed:
+        return t
     # as assembly._stl_safe writes it (which the exported files already went through): simplified, crumbs under
     # 0.001 mm3 dropped. A loft that touches itself along a line (a tip strut curling in under the wing) keeps
     # the two sheets apart in memory, closer than the file's digits, and they pinch when read back.

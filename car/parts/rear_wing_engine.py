@@ -494,7 +494,7 @@ def _build_at(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clea
                                                                                     "folds", "in_target", "leaned_back",
                                                                                     "stress_mpa")}))   # evo_patches W9
         if M is not None:
-            sup = wl.to_trimesh(trimmed(M))
+            sup = wl.to_trimesh(trimmed(M), written_closed=True)   # the strut that is kept: closed as written
             placed = [dict(y_mm=round(y_j, 2), width_mm=0.0, plate_mm=cc.BUILD_WALL_MM, root=round(root, 2), **sinfo)]
             break
     info["roots_tried"] = tried

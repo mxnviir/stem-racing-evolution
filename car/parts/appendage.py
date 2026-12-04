@@ -65,6 +65,9 @@ class Grid:
         return P[mask] if mask is not None else P
 
 
+OCC_CHUNK = 4000            # columns per ray call (occupancy)
+
+
 def occupancy(mesh_mm, g: Grid):
     """Cells of g inside a closed mesh (mm): vertical rays through every (x, y) column, inside between pairs of
     crossings (parity), so a 3-million-cell grid takes seconds."""
@@ -72,10 +75,15 @@ def occupancy(mesh_mm, g: Grid):
     O = np.c_[X.ravel(), Y.ravel(), np.full(X.size, g.zs[0] - 5.0)]
     D = np.tile([0.0, 0.0, 1.0], (len(O), 1))
     occ = np.zeros(g.shape, bool)
-    loc, ri, _ = mesh_mm.ray.intersects_location(O, D, multiple_hits=True)
+    # in chunks of columns: all at once, a dense mesh (a sliver wedge's grown face in the foam) took the ray-triangle
+    # candidate table past a 16 GB runner (test_components, 2026-12-04); each ray's hits do not depend on the others
+    locs, ris = [np.zeros((0, 3))], [np.zeros(0, int)]
+    for s in range(0, len(O), OCC_CHUNK):
+        l_, r_, _ = mesh_mm.ray.intersects_location(O[s:s + OCC_CHUNK], D[s:s + OCC_CHUNK], multiple_hits=True)
+        locs.append(np.asarray(l_, float).reshape(-1, 3)); ris.append(np.asarray(r_, int) + s)
+    loc, ri = np.concatenate(locs), np.concatenate(ris)
     if len(ri) == 0:                                     # the mesh is nowhere over this grid
         return occ
-    loc = np.asarray(loc).reshape(-1, 3)
     order = np.lexsort((loc[:, 2], ri))
     loc, ri = loc[order], ri[order]
     starts = np.searchsorted(ri, np.arange(len(O)))
