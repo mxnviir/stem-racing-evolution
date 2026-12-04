@@ -94,15 +94,28 @@ def first_hit(m, o, d):
 
 def to_trimesh(M):
     """A manifold3d solid as a closed trimesh: its own mesh if that is closed, else support_engine's
-    cleaned one, else after merging its slivers (the weld alone opened a support: rear wing, 2026-11-23)."""
+    cleaned one, else after merging its slivers (the weld alone opened a support: rear wing, 2026-11-23).
+    Closed as written: a mesh is taken only if it is still a closed solid once written to an STL and read back
+    (a tip strut that was closed in memory came back open from its file: vertices closer than the file's
+    digits, test_rear_wing_engine "curving in to the spine", 2026-12-04)."""
+    import io
     import trimesh
     import support_engine as se
+
+    def written(t):
+        try:
+            return trimesh.load(io.BytesIO(t.export(file_type="stl_ascii").encode()), file_type="stl").is_volume
+        except Exception:  # noqa: BLE001
+            return False
     g = M.to_mesh()
     t = trimesh.Trimesh(np.asarray(g.vert_properties)[:, :3], np.asarray(g.tri_verts), process=True)
-    if t.is_volume:
+    if t.is_volume and written(t):
         return t
+    first = t if t.is_volume else None
     for q in (M, M.simplify(0.01), M.simplify(0.03)):
         t = se._to_trimesh(q)
         if t.is_volume:
-            return t
-    return t
+            first = first if first is not None else t
+            if written(t):
+                return t
+    return first if first is not None else t

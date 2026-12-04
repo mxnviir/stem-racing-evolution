@@ -54,7 +54,7 @@ def test_nothing_moves_outside_the_band():
     assert abs(foam.volume - after.volume - w.volume) < 1e-11            # 0.01 mm3
     lo, hi = cut.bounds
     r = joints.MACHINED_WALL_MM / 2 + joints.SLIVER_MARGIN_MM
-    band = (joints.SLIVER_BAND_MM + 3 * r + joints.SLIVER_GROW_MM) * MM + 1e-6   # the wedge's stated reach
+    band = (joints.SLIVER_BAND_MM + 3 * r + joints.SLIVER_GROW_MAX_MM) * MM + 1e-6   # the wedge's stated reach
     assert np.all(w.bounds[0] >= lo - band) and np.all(w.bounds[1] <= hi + band)
     # the foam's far end and its sharp outer corners (x 60, no pocket near) are untouched
     far = trimesh.creation.box(bounds=[[55 * MM, -21 * MM, -1 * MM], [61 * MM, 21 * MM, 21 * MM]])
@@ -70,9 +70,13 @@ def test_nothing_moves_outside_the_band():
 
 def test_the_wedge_meets_the_skin_steeply(tmp_path):
     # the plastic wedge must not be a knife edge of its own (printed 1.0 mm gate)
+    # joined as make_all joins it (join_wedge with the foam): a bare union of the cut and the wedge met only to
+    # float32 and left a 0.001 mm plastic edge where they parted, which is not what is printed
     foam, cut = _foam_and_cut()
-    wedges, _ = joints.sliver_wedges(foam, {"supports": cut})
-    part = joints._bool("union", [cut, wedges["supports"]])
+    wedges, after = joints.sliver_wedges(foam, {"supports": cut})
+    clean = trimesh.creation.box(bounds=[[0, -20 * MM, 0], [60 * MM, 20 * MM, 20 * MM]])
+    part = joints.join_wedge("supports", cut, wedges["supports"], cut, clean, foam=after)
+    assert len(joints._solid_shells(part)) == 1
     assert _wall(part, tmp_path, "part") >= 1.0                           # the part as printed, here the cut
 
 
