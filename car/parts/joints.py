@@ -1011,28 +1011,33 @@ def sliver_wedges(foam, cuts: dict):
         # past 120 deg to the skin; r + 1.0 left 3.66 mm (sweep, 2026-12-04). Last resort: the thickest foam tried.
         gp = int(np.ceil((r + SLIVER_GROW_MAX_MM) / h)) + 3
         D_near = edt(~np.pad(near, gp)) * h
-        w, best = None, -1.0
+        # The foam loses the GROWN solid, not the wedge (the grown solid within the foam): the wedge's face on the
+        # pocket is that face to float32 only, and taking it out left a film of foam there, a crack inside the part
+        # the wedge joins (0.03 mm walls by the referee's rays, test_the_wedge_meets_the_skin_steeply). The grown
+        # solid runs on into the pocket, so it has no face on the pocket's.
+        w, best, cutter = None, -1.0, None
         for grow in SLIVER_GROWS_MM:
             v, f, _, _ = measure.marching_cubes(D_near - (r + grow), 0.0, spacing=(h, h, h))   # < 0 inside the wedge
             grown = trimesh.Trimesh((v - gp * h + g.lo) * 1e-3, f, process=True)
             if grown.volume < 0:
                 grown.invert()
-            wg = man(grown) ^ F                                                         # exactly inside the foam
+            Mg = man(grown)
+            wg = Mg ^ F                                                                 # exactly inside the foam
             wg = sum((p for p in wg.decompose() if p.volume() > 1e-12), m3.Manifold())
             if wg.is_empty() or wg.volume() <= 1e-12:
                 continue
-            t = _foam_wall_near_mm(tm(F - wg), tm(wg))
+            t = _foam_wall_near_mm(tm(F - Mg), tm(wg))
             if t > best:
-                w, best = wg, t
+                w, best, cutter = wg, t, grown
             if t >= MACHINED_WALL_MM - 1e-6:
                 break
         if w is None:
             continue
-        out[name] = w
-        F = F - w
-    wedges = {k: tm(v) for k, v in out.items()}
+        out[name] = (w, cutter)
+        F = F - man(cutter)
+    wedges = {k: tm(v[0]) for k, v in out.items()}
     # the same boolean as every other cut of the body (not F: float32 would move every vertex)
-    new = _drop_dust(_bool("difference", [foam] + list(wedges.values())), 1e-9) if wedges else foam
+    new = _drop_dust(_bool("difference", [foam] + [v[1] for v in out.values()]), 1e-9) if wedges else foam
     # nothing but the wedges moved: foam before = foam after + wedges (to 0.01 mm3: float32 wedges)
     if wedges:
         moved = sum(abs(w.volume) for w in wedges.values())

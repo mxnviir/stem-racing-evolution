@@ -191,7 +191,25 @@ def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None, 
         if min(r2["gates"].values()) < min(r["gates"].values()) and -r2["gates"].get("T8.6.1_fw_segment", 0.0) >= short:
             break                                          # no better: keep the first
         r = r2
-    return _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
+    r = _place_for_clear_air(d, r, nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
+    # T8.6.1 again where the placement put the wing: a new height or gap moves where the nose and the pylon's flare
+    # cut the span, and the tip was set before (the team layout's wing, raised 6 mm for T8.7: its pylon's flare to
+    # y 12.4, two segments of 24.1 mm, integ3). The tip moved out by the shortfall, kept only if no gate is worse.
+    for _ in range(2):
+        short = -r["gates"].get("T8.6.1_fw_segment", 0.0)
+        if short <= 0:
+            break
+        dp = r["info"]["design"]
+        d2 = dataclasses.replace(d, z_mm=float(dp["z_mm"]), te_gap_mm=float(dp["te_gap_mm"]),
+                                 chord_mm=float(dp["chord_mm"]), tip_y_mm=r["info"]["tip_y_mm"] + short + MARGIN_MM + 0.2)
+        r2 = _build_once(d2, nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
+        if min(r2["gates"].values()) <= min(r["gates"].values()):
+            break
+        r2["info"]["tip_moved_for_T8.6.1_mm"] = r["info"].get("tip_moved_for_T8.6.1_mm", 0.0) + short + MARGIN_MM + 0.2
+        if "placed_for_T8.7" in r["info"]:
+            r2["info"]["placed_for_T8.7"] = r["info"]["placed_for_T8.7"]
+        r = r2
+    return r
 
 
 T87_PARTS = ("T8.7_fw_nose", "T8.7_fw_body")

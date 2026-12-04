@@ -103,8 +103,14 @@ def to_trimesh(M):
     import support_engine as se
 
     def written(t):
+        # in mm and in metres (the parts are handed on and written in metres: scaled, vertices apart in mm can
+        # become the same number, which is what opened the tip strut)
         try:
-            return trimesh.load(io.BytesIO(t.export(file_type="stl_ascii").encode()), file_type="stl").is_volume
+            for s in (1.0, 1e-3):
+                q = t.copy(); q.apply_scale(s)
+                if not trimesh.load(io.BytesIO(q.export(file_type="stl_ascii").encode()), file_type="stl").is_volume:
+                    return False
+            return True
         except Exception:  # noqa: BLE001
             return False
     g = M.to_mesh()
@@ -118,4 +124,29 @@ def to_trimesh(M):
             first = first if first is not None else t
             if written(t):
                 return t
+    # as assembly._stl_safe writes it (which the exported files already went through): simplified, crumbs under
+    # 0.001 mm3 dropped. A loft that touches itself along a line (a tip strut curling in under the wing) keeps
+    # the two sheets apart in memory, closer than the file's digits, and they pinch when read back.
+    # The mesh rebuilt from its merged vertices first (se._to_manifold, as _stl_safe starts): the merge joins the
+    # two sheets where they touch, which simplify alone does not (it collapses edges, not vertices apart).
+    bases = []
+    if first is not None:
+        try:
+            bases.append(se._to_manifold(first))
+        except Exception:  # noqa: BLE001
+            pass
+    bases.append(M)
+    for B, tol in ((B, tol) for B in bases for tol in (0.01, 0.02, 0.05, 0.005)):
+        try:
+            pcs = [p for p in B.simplify(tol).decompose() if p.volume() > 1e-3]
+            if not pcs:
+                continue
+            U = pcs[0]
+            for p in pcs[1:]:
+                U = U + p
+            t = se._to_trimesh(U)
+        except Exception:  # noqa: BLE001
+            continue
+        if t.is_volume and written(t):
+            return t
     return first if first is not None else t
