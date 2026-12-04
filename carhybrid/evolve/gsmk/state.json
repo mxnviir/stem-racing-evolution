@@ -18,7 +18,7 @@
  "bo_mode": "operator",
  "inheritance": "lamarck",
  "frames": 1,
- "gen": 1,
+ "gen": 2,
  "designs": {
   "S0001": {
    "id": "S0001",
@@ -34,15 +34,23 @@
      "D20": 0.5841984786028762,
      "L20": 0.33329641483116823,
      "batch": "evo_gsmk_g0"
+    },
+    "1": {
+     "T": 0.8218293104956582,
+     "se": 0.0003481564022872875,
+     "D20": 0.5776635005860374,
+     "L20": 0.28169801700695807,
+     "batch": "evo_gsmk_g1"
     }
    },
    "status": "scored",
    "legal": true,
-   "car_g": 52.971250091653495,
-   "race_mass_g": 74.1212500916535,
+   "car_g": 51.46200901775234,
+   "race_mass_g": 72.61200901775234,
    "why": null,
-   "frontal_mm2": 2480.6875,
-   "channel_mm": 0.05
+   "frontal_mm2": 2441.5625,
+   "channel_mm": 0.075,
+   "radius_mm": 0.5
   },
   "S0002": {
    "id": "S0002",
@@ -58,15 +66,22 @@
      "D20": 0.6186513063183614,
      "L20": 0.15096344467692988,
      "batch": "evo_gsmk_g0"
+    },
+    "0": {
+     "T": 0.8339895617968646,
+     "se": 0.0003930273394448598,
+     "D20": 0.5605761888965559,
+     "L20": 0.13539607826227384,
+     "batch": "evo_gsmk_g1"
     }
    },
    "status": "scored",
    "legal": true,
-   "car_g": 53.383168633145,
-   "race_mass_g": 74.533168633145,
+   "car_g": 53.31988619549552,
+   "race_mass_g": 74.46988619549552,
    "why": null,
-   "frontal_mm2": 2820.5625,
-   "channel_mm": 0.815
+   "frontal_mm2": 2803.75,
+   "channel_mm": 0.67
   },
   "L0003": {
    "id": "L0003",
@@ -82,15 +97,23 @@
      "D20": 0.5101105447561255,
      "L20": 0.24970192086965134,
      "batch": "evo_gsmk_g0"
+    },
+    "1": {
+     "T": 0.7868588125088799,
+     "se": 9.518362288212743e-05,
+     "D20": 0.4986245129694244,
+     "L20": 0.2523312518028203,
+     "batch": "evo_gsmk_g1"
     }
    },
    "status": "scored",
    "legal": true,
-   "car_g": 52.141159714277876,
-   "race_mass_g": 73.29115971427788,
+   "car_g": 52.731444757620174,
+   "race_mass_g": 73.88144475762017,
    "why": null,
-   "frontal_mm2": 2513.6875,
-   "channel_mm": 0.05
+   "frontal_mm2": 2524.6875,
+   "channel_mm": 0.1,
+   "radius_mm": 0.5
   },
   "L0004": {
    "id": "L0004",
@@ -106,15 +129,70 @@
      "D20": 0.49477497121864195,
      "L20": 0.12741264689362086,
      "batch": "evo_gsmk_g0"
+    },
+    "0": {
+     "T": 0.8208643269800665,
+     "se": 0.00016872101249321096,
+     "D20": 0.5015289542707294,
+     "L20": 0.16985431606311607,
+     "batch": "evo_gsmk_g1"
     }
    },
    "status": "scored",
    "legal": true,
-   "car_g": 53.22242437294188,
-   "race_mass_g": 74.37242437294188,
+   "car_g": 54.05190606617983,
+   "race_mass_g": 75.20190606617983,
    "why": null,
-   "frontal_mm2": 2436.25,
-   "channel_mm": 1.15
+   "frontal_mm2": 2466.6875,
+   "channel_mm": 1.05
+  },
+  "S0005": {
+   "id": "S0005",
+   "kind": "surfaces",
+   "op": "mutate:layout+offset",
+   "parents": [
+    "S0001"
+   ],
+   "gen": 2,
+   "genome": "carhybrid/evolve/gsmk/genomes/S0005.json",
+   "frames": {},
+   "status": "pending"
+  },
+  "S0006": {
+   "id": "S0006",
+   "kind": "surfaces",
+   "op": "mutate:shape+offset",
+   "parents": [
+    "S0001"
+   ],
+   "gen": 2,
+   "genome": "carhybrid/evolve/gsmk/genomes/S0006.json",
+   "frames": {},
+   "status": "pending"
+  },
+  "L0007": {
+   "id": "L0007",
+   "kind": "levelset",
+   "op": "mutate:layout+shape+offset+bump+bump",
+   "parents": [
+    "L0003"
+   ],
+   "gen": 2,
+   "genome": "carhybrid/evolve/gsmk/genomes/L0007.json",
+   "frames": {},
+   "status": "pending"
+  },
+  "L0008": {
+   "id": "L0008",
+   "kind": "levelset",
+   "op": "mutate:bump+bump+offset",
+   "parents": [
+    "L0003"
+   ],
+   "gen": 2,
+   "genome": "carhybrid/evolve/gsmk/genomes/L0008.json",
+   "frames": {},
+   "status": "pending"
   }
  },
  "share": {
@@ -124,45 +202,49 @@
  "noise": {
   "prior_s": 0.00069,
   "prior_dof": 10,
-  "ss": 0.0,
-  "dof": 0
+  "ss": 0.00021475764343766008,
+  "dof": 4
  },
  "runs": [
   {
    "batch": "evo_gsmk_g0",
    "run": "47294794248"
+  },
+  {
+   "batch": "evo_gsmk_g1",
+   "run": "47321686544"
   }
  ],
- "n_designs": 4,
+ "n_designs": 8,
  "pending": {
-  "batch": "evo_gsmk_g1",
+  "batch": "evo_gsmk_g2",
   "parts": {
-   "evo_gsmk_g1": null
+   "evo_gsmk_g2": null
   },
   "cases": [
    {
-    "name": "evo_gsmk_g1_S0001_k1",
-    "id": "S0001",
+    "name": "evo_gsmk_g2_S0005_k1",
+    "id": "S0005",
     "mode": "score",
     "k": 1
    },
    {
-    "name": "evo_gsmk_g1_S0002_k0",
-    "id": "S0002",
+    "name": "evo_gsmk_g2_S0006_k0",
+    "id": "S0006",
     "mode": "score",
     "k": 0
    },
    {
-    "name": "evo_gsmk_g1_L0003_k1",
-    "id": "L0003",
+    "name": "evo_gsmk_g2_L0007_k1",
+    "id": "L0007",
     "mode": "score",
     "k": 1
    },
    {
-    "name": "evo_gsmk_g1_L0004_k0",
-    "id": "L0004",
+    "name": "evo_gsmk_g2_L0008_k2",
+    "id": "L0008",
     "mode": "score",
-    "k": 0
+    "k": 2
    }
   ]
  },
@@ -170,6 +252,10 @@
   {
    "surfaces": null,
    "levelset": null
+  },
+  {
+   "surfaces": 0.829271484880192,
+   "levelset": 0.7858458054512337
   }
  ],
  "retuned": []
