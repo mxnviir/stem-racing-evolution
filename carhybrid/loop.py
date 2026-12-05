@@ -204,6 +204,10 @@ def direction(g, M, area, x, lam=LAM, fixed=(), faces=None, step_mm=None, max_in
     every number that moves is bounded, i.e. the box itself does not allow 1 mm)."""
     g, M, x = np.asarray(g, float), np.asarray(M, float), np.asarray(x, float)
     n = len(g)
+    gmax = float(np.abs(g).max()) if n else 0.0
+    if not np.isfinite(gmax) or gmax <= 0.0:
+        return None
+    g = g / gmax                                             # only g's direction matters: tolerances below are scale-free
     free0 = np.ones(n, bool)
     free0[list(fixed)] = False
     diag = np.diag(M)
@@ -249,7 +253,7 @@ def direction(g, M, area, x, lam=LAM, fixed=(), faces=None, step_mm=None, max_in
             else:
                 p, q = np.zeros(n), db
             a2, b2, c2 = float(p @ M @ p), 2.0 * float(p @ M @ q), float(q @ M @ q) - area
-            if a2 <= 1e-18 * max(1.0, float(np.abs(M).max())):
+            if a2 <= 1e-14 * float(np.abs(M).max()) * float(p @ p):   # p moves no surface (or p = 0)
                 if not bnd or c2 > 0:
                     return None
                 al = 0.0
