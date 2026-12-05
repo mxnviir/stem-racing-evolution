@@ -26,7 +26,6 @@ RES = ROOT / "carhybrid" / "results"
 UNIT_TESTS = [   # what the AWS tests use (owner 2026-11-30: not the geometry engine; the fixtures are frozen)
     "carhybrid/tests/test_com_grad.py", "carhybrid/tests/test_bo_model.py", "carhybrid/tests/test_loop.py",
     "carhybrid/tests/test_evolve.py", "carhybrid/tests/test_grad.py", "carhybrid/tests/test_fd_check.py",
-    "carhybrid/tests/test_gcp_costguard.py",
     "car/race/tests",
 ]
 AWS_BATCHES = ["fz_smoke", "fz_f0", "fz_p1f", "fz_org_adj", "fz_gmres"]

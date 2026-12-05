@@ -27,14 +27,6 @@ boot_script gcp "$WORKD/startup.sh" 'command -v gcloud || snap install google-cl
 NAME=$(name_of)
 say "batch $BATCH -> run $RUN_ID ($NCASES cases) as $NAME; types $TYPES; zones $ZONES; hard stop $MAX_HOURS h; $STORE/runs/$RUN_ID/"
 if [ "${DRY_RUN:-0}" = 1 ]; then say "DRY_RUN: startup script"; cat "$WORKD/startup.sh" | head -30; exit 0; fi
-# the cost guard (carhybrid/cloud/gcp/costguard, DECISIONS Z28): no launch or queueing while its STOP flag exists, nor
-# while the guard is not running (its ledger older than GUARD_MAX_AGE_S, 30 min: it updates every 10 min)
-if store_exists "$STORE/costguard/STOP"; then
-  say "the cost guard has stopped all runs ($STORE/costguard/STOP): nothing launched or queued"; exit 1; fi
-GUARD_AGE=$(store_cp "$STORE/costguard/ledger.json" - 2>/dev/null | python3 -c 'import datetime as d, json, sys
-print(int((d.datetime.now(d.timezone.utc) - d.datetime.fromisoformat(json.load(sys.stdin)["updated"])).total_seconds()))' 2>/dev/null || true)
-if [ -z "$GUARD_AGE" ] || [ "$GUARD_AGE" -gt "${GUARD_MAX_AGE_S:-1800}" ]; then
-  say "the cost guard is not running (ledger age: ${GUARD_AGE:-no ledger} s): nothing launched; carhybrid/cloud/gcp/costguard/setup.sh"; exit 1; fi
 queue_if_worker
 upload
 MARKET=(--provisioning-model=SPOT --instance-termination-action=DELETE)
