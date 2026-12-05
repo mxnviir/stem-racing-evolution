@@ -1,0 +1,115 @@
+name: geo_fix_cut_sweep
+run-name: "cut_boxes sweep: team, bo_1, evo g0, OS/OL cars (${{ github.sha }})"
+
+# Throwaway, push-triggered on claude/geo-fix-cut only (edit verify/SWEEP_TRIGGER to re-run); hosted runners only.
+# One car per job (verify/sweep.py), then a table of them all.
+on:
+  push:
+    branches: [claude/geo-fix-cut]
+    paths: [".github/workflows/geo_fix_cut_sweep.yml", "verify/sweep.py", "verify/SWEEP_TRIGGER"]
+
+permissions: { contents: read }
+
+env:
+  PY_DEPS: scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 highspy pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma
+
+jobs:
+  car:
+    name: "${{ matrix.c[0] }} ${{ matrix.c[1] }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        c:
+          - [layout, team]
+          - [layout, B000]
+          - [layout, B001]
+          - [layout, B002]
+          - [layout, B003]
+          - [layout, B004]
+          - [layout, B005]
+          - [layout, B006]
+          - [layout, B007]
+          - [layout, B008]
+          - [layout, B009]
+          - [layout, B010]
+          - [layout, B011]
+          - [evo, S0001]
+          - [evo, S0002]
+          - [evo, S0003]
+          - [evo, S0004]
+          - [evo, S0005]
+          - [evo, S0006]
+          - [evo, L0007]
+          - [evo, L0008]
+          - [evo, L0009]
+          - [evo, L0010]
+          - [evo, L0011]
+          - [evo, L0012]
+          - [org, OS0]
+          - [org, OS5]
+          - [org, OL1]
+          - [org, OL4]
+    steps:
+      - name: room (free disk, 10 GB swap)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo fallocate -l 10G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: deps
+        timeout-minutes: 30
+        run: |
+          (for i in 1 2 3 4 5 6; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
+          for i in 1 2 3 4 5 6; do sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 && break; sleep 60; done
+          pip install -q $PY_DEPS
+      - name: build ${{ matrix.c[1] }}
+        timeout-minutes: 170
+        run: |
+          mkdir -p out/${{ matrix.c[1] }}
+          /usr/bin/time -v python -W ignore -u verify/sweep.py ${{ matrix.c[0] }} ${{ matrix.c[1] }} out/${{ matrix.c[1] }} 2>&1 | tee out/${{ matrix.c[1] }}/sweep.log | tail -40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: "sweep-${{ matrix.c[1] }}"
+          retention-days: 30
+          path: |
+            out/**/sweep.json
+            out/**/sweep.log
+            out/**/make_car.log
+            out/**/car/rec.json
+            out/**/car/evo/summary.json
+            out/**/car/evo/run_car.log
+
+  table:
+    needs: car
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: "sweep-*", merge-multiple: true, path: res }
+      - name: table
+        run: |
+          python3 - <<'PY' | tee table.md
+          import json, glob
+          rows = []
+          for p in sorted(glob.glob("res/*/sweep.json")):
+              R = json.load(open(p))
+              c, m, b = R.get("cut") or {}, R.get("mass") or {}, R.get("body_half_stl") or {}
+              g = next((m[k] for k in ("car_g", "race_mass_g", "total_g") if k in m), None)
+              fc = sorted((R.get("failed_checks") or {}).keys())
+              rows.append([R["id"], "REFUSED: " + str((R.get("refused") or {}).get("reason"))[:60] if R.get("refused") else "no",
+                           R.get("legal"), ",".join(fc) or "-", g, c.get("cut_exact_new_zones"), c.get("cut_exact_tol_e"),
+                           c.get("cut_slivers_dropped"), c.get("cut_attempts"), c.get("cut_s"), R.get("build_s"),
+                           R.get("peak_rss_gb"), b.get("is_volume") if isinstance(b, dict) else b,
+                           b.get("pieces") if isinstance(b, dict) else None])
+          print("| car | refused | legal | failed checks | car g | new_zones | tol,e | slivers | attempts | cut s | build s | peak GB | stl volume | stl pieces |")
+          print("|" + "---|" * 14)
+          for r in rows:
+              print("| " + " | ".join(str(v) for v in r) + " |")
+          PY
+      - uses: actions/upload-artifact@v4
+        with: { name: sweep-table, path: table.md }

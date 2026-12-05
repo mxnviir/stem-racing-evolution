@@ -624,9 +624,14 @@ def cut_boxes(g, mesh):
     # (integ1); 5 um cut the fitted OS0 and it built legal, T4.2's cargo included (GitHub diagnostic, 2026-12-04)
     tries += [(t, e) for t in (2e-7, 5e-7) for e in (5e-4, 1e-3, 2e-3, 5e-3)]
     br = getattr(g, "build_report", None)
+    import time
+    t0, n = time.time(), 0
     for new_zones in (True, False):
         for tol, e in tries:
             out = attempt(tol, e, new_zones)
+            n += 1
+            if isinstance(br, dict):
+                br["cut_attempts"], br["cut_s"] = n, round(time.time() - t0, 2)
             if out is not None:
                 if isinstance(br, dict):
                     # False: cut without the exact bore, T7.9 wedges and T8.5.1 boxes (the field's own
