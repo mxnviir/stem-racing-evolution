@@ -298,6 +298,14 @@ def finalist(out):
         dump(out / "verify.json", R)
         return 1
     S = json.loads(sp.read_text())
+    if "legality" not in S:                     # refused before the referee (run_car.py: uncut body, joints, ...)
+        R["refused"] = S.get("refused")
+        R["body_build"] = {k: v for k, v in ((S.get("body") or {}).get("build") or {}).items()
+                           if not isinstance(v, (list, dict))}
+        err(R, f"refused before judging: {(S.get('refused') or {}).get('reason')}")
+        render_car(evo, out, "team_finalist", R)
+        dump(out / "verify.json", R)
+        return 1
     c = S["legality"]["checks"]
     R["summary"] = S["legality"]["summary"]
     R["failed_all"] = S["legality"]["summary"].get("failed")
@@ -375,6 +383,23 @@ def search(out, twice=False):
         make_car(["team", "zero"], out / "car2", R, "build2")
         b = car_facts(out / "car2" / "evo")
         R["determinism"] = compare(a, b)
+    dump(out / "verify.json", R)
+    return 0
+
+
+def build(name, out, src, twice=False):
+    """Any car as the campaigns build it: src = "team" | a JSON list of 12 genes (make_car <layout> zero, as BO) |
+    "genome:<path>" (make_car --genome, as an evolution case). Verdict, mass, cut report, renders; twice: determinism."""
+    out = Path(out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    args = ["--genome", src.split(":", 1)[1]] if src.startswith("genome:") else [src, "zero"]
+    R = {"case": name, "what": "make_car.py . " + " ".join(args)}
+    make_car(args, out / "car", R, "build")
+    render_car(out / "car" / "evo", out, name, R)
+    if twice:
+        a = car_facts(out / "car" / "evo")
+        make_car(args, out / "car2", R, "build2")
+        R["determinism"] = compare(a, car_facts(out / "car2" / "evo"))
     dump(out / "verify.json", R)
     return 0
 
@@ -930,6 +955,8 @@ if __name__ == "__main__":
         sys.exit(search(a[1], tw))
     if cmd == "organic":
         sys.exit(organic(a[1], a[2], tw))
+    if cmd == "build":
+        sys.exit(build(a[1], a[2], a[3], tw))
     if cmd == "loopdir":
         sys.exit(loopdir(a[1]))
     if cmd == "sheet":

@@ -1,0 +1,176 @@
+name: geo_integrate
+run-name: "Phase B integration sweep (verify/INTEGRATE names the code ref)"
+
+# docs/VERIFY_2026-12-05.md Phase B. Throwaway, push-triggered on claude/geo-verify-renders, only when
+# verify/INTEGRATE changes (its first line names the code ref to test). Builds every car of the gate list on hosted
+# ubuntu-24.04 runners, one car per job, with the CODE under test and this branch's verify/geo_verify.py:
+#   team search x2 (determinism), the team finalist WITH joints, OS0/OS5/OL1/OL4 (fitback, centre plane),
+#   the 12 bo_1 layouts, the 12 evo_v1 g0 genomes, and 24 fresh Sobol layouts (seed 2) for an unbiased legal rate.
+# collect: renders + data + summary.md into docs/renders/<date>-integration/ on this branch. Nothing on AWS.
+on:
+  push:
+    branches: [claude/geo-verify-renders]
+    paths: ["verify/INTEGRATE"]
+
+permissions: { contents: write }
+
+env:
+  PY_DEPS: scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 highspy pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.p.outputs.matrix }}
+      code_ref: ${{ steps.p.outputs.code_ref }}
+      code_sha: ${{ steps.p.outputs.code_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - id: p
+        run: |
+          pip install -q numpy scipy
+          REF=$(head -1 verify/INTEGRATE | tr -d '[:space:]')
+          git fetch -q origin "$REF" claude/geo-run-bo claude/geo-run-evo
+          echo "code_ref=$REF" >> $GITHUB_OUTPUT
+          echo "code_sha=$(git rev-parse origin/$REF)" >> $GITHUB_OUTPUT
+          git show origin/claude/geo-run-bo:carhybrid/request.json > /tmp/req.json
+          git show origin/claude/geo-run-evo:carhybrid/evolve/batches/evo_evo_v1_g0.json > /tmp/evo.json
+          python3 - <<'PY' >> $GITHUB_OUTPUT
+          import json
+          from scipy.stats import qmc
+          C = [dict(name="team_search", kind="build", src="team", twice="--twice"),
+               dict(name="team_finalist", kind="finalist", src="", twice=""),
+               dict(name="OS0", kind="organic", src="", twice=""), dict(name="OS5", kind="organic", src="", twice="--twice"),
+               dict(name="OL1", kind="organic", src="", twice="--twice"), dict(name="OL4", kind="organic", src="", twice="")]
+          for c in json.load(open("/tmp/req.json"))["batches"]["bo_1"]:
+              C.append(dict(name=c["name"].rsplit("_k", 1)[0], kind="build", src=c["layout"], twice=""))
+          for c in json.load(open("/tmp/evo.json")):
+              C.append(dict(name="evo_" + c["id"], kind="build", src="genome:" + c["genome"], twice=""))
+          for i, x in enumerate(qmc.Sobol(12, seed=2).random(32)[:24]):
+              C.append(dict(name=f"rnd_R{i:02d}", kind="build", src=json.dumps([round(float(v), 6) for v in x]), twice=""))
+          print("matrix=" + json.dumps({"c": C}))
+          PY
+
+  build:
+    needs: plan
+    name: "car ${{ matrix.c.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      NAME: ${{ matrix.c.name }}
+      KIND: ${{ matrix.c.kind }}
+      SRC: ${{ matrix.c.src }}
+      TW: ${{ matrix.c.twice }}
+    steps:
+      - name: room (free disk, 10 GB swap)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo fallocate -l 10G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - uses: actions/checkout@v4
+        with: { ref: "${{ needs.plan.outputs.code_sha }}", fetch-depth: 0 }
+      - name: verify tooling from claude/geo-verify-renders; evo genomes from claude/geo-run-evo
+        run: |
+          git fetch -q origin claude/geo-verify-renders claude/geo-run-evo
+          git checkout origin/claude/geo-verify-renders -- verify/geo_verify.py
+          case "$SRC" in genome:*) G=${SRC#genome:}; mkdir -p $(dirname $G); git show origin/claude/geo-run-evo:$G > $G ;; esac
+          echo "code under test: ${{ needs.plan.outputs.code_ref }} @ $(git rev-parse HEAD)"
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: deps
+        timeout-minutes: 30
+        run: |
+          (for i in 1 2 3 4 5 6; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
+          for i in 1 2 3 4 5 6; do sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 && break; sleep 60; done
+          pip install -q $PY_DEPS
+      - name: build ${{ matrix.c.name }}
+        timeout-minutes: 300
+        run: |
+          mkdir -p out/$NAME
+          set +e
+          case "$KIND" in
+            build)    /usr/bin/time -v python -W ignore -u verify/geo_verify.py build "$NAME" "out/$NAME" "$SRC" $TW ;;
+            finalist) /usr/bin/time -v python -W ignore -u verify/geo_verify.py finalist "out/$NAME" ;;
+            organic)  /usr/bin/time -v python -W ignore -u verify/geo_verify.py organic "$NAME" "out/$NAME" $TW ;;
+          esac > out/$NAME/verify.log 2>&1
+          RC=$?
+          set -e
+          tail -40 out/$NAME/verify.log
+          echo "=== verify.json (head)"; head -c 4000 out/$NAME/verify.json || true
+          exit $RC
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: "int-${{ matrix.c.name }}"
+          retention-days: 60
+          path: |
+            out/**/*.json
+            out/**/*.png
+            out/**/*.log
+            out/**/*.md
+            out/team_finalist/evo/manufacture/*.stl
+
+  collect:
+    needs: [plan, build]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}", fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "int-*", merge-multiple: true, path: /tmp/res }
+      - name: renders, data and summary
+        run: |
+          pip install -q numpy pillow trimesh==5.2.0 matplotlib scipy
+          D=docs/renders/$(date -u +%Y-%m-%d)-integration
+          mkdir -p $D/data
+          shopt -s nullglob
+          for c in /tmp/res/*/; do n=$(basename "$c"); mkdir -p $D/data/$n
+            for p in "$c"*.png; do cp "$p" $D/; done
+            cp "$c"verify.json "$c"verify.log $D/data/$n/ 2>/dev/null || true
+            for f in rec.json evo/summary.json evo/mass_report.json evo/parts/assembly.json evo/run_car.log make_car.log; do
+              [ -f "$c/car/$f" ] && cp "$c/car/$f" "$D/data/$n/$(echo $f | tr / _)"
+              [ -f "$c/$f" ] && cp "$c/$f" "$D/data/$n/$(echo $f | tr / _)"
+            done
+          done
+          python verify/geo_verify.py sheet /tmp/res $D || echo "contact sheet failed"
+          python3 - "$D" "${{ needs.plan.outputs.code_ref }}" "${{ needs.plan.outputs.code_sha }}" <<'PY'
+          import json, sys
+          from pathlib import Path
+          D, ref, sha = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+          rows, n, legal, refused = [], 0, 0, 0
+          for v in sorted(D.glob("data/*/verify.json")):
+              R = json.loads(v.read_text()); name = v.parent.name
+              b = R.get("build") or {}
+              if name == "team_finalist":
+                  lg, fl, m, why = R.get("legal_layout_car_judge"), R.get("failed"), R.get("rec_mass") or {}, (R.get("refused") or {}).get("reason")
+                  bb, s = R.get("body_build") or {}, R.get("build_s")
+              else:
+                  lg, fl, m, why = b.get("legal"), b.get("failed"), b.get("mass") or {}, b.get("why")
+                  bb, s = b.get("body_build") or {}, b.get("build_s")
+              n += 1; legal += bool(lg); ref_ = "refused" in str(why) or bool(R.get("refused")); refused += ref_
+              det = R.get("determinism") or {}
+              rows.append(f"| {name} | {'LEGAL' if lg else ('refused' if ref_ else 'illegal')} | {', '.join(fl or []) or (str(why)[-120:].replace('|', '/').replace(chr(10), ' ') if why else '')} "
+                          f"| {m.get('car_g', 0):.3f} | {m.get('lead_g', 0):.2f} | {s} | {bb.get('cut_exact_tol_e')} | {bb.get('cut_slivers_dropped')} "
+                          f"| {det.get('mass_diff_mg_max', '')} |")
+          md = [f"# Integration sweep: {ref} @ {sha[:8]}", "", f"{legal} of {n} legal, {refused} refused", "",
+                "| car | verdict | failed / why | car_g | lead_g | build s | cut (tol, e) | slivers | det. mg |",
+                "|---|---|---|---|---|---|---|---|---|"] + rows
+          (D / "summary.md").write_text("\n".join(md) + "\n")
+          print("\n".join(md))
+          PY
+          find $D -size +8M -name "*.json" -delete
+      - name: commit and push
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/renders
+          git commit -q -m "integration sweep: ${{ needs.plan.outputs.code_ref }} @ ${{ needs.plan.outputs.code_sha }} (run ${{ github.run_id }}) [skip ci]" || true
+          for i in 1 2 3 4 5; do git pull -q --rebase origin ${{ github.ref_name }} && git push -q origin HEAD:${{ github.ref_name }} && exit 0; sleep $((i*10)); done
+          exit 1
