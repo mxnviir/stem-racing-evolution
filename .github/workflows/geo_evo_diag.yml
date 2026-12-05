@@ -1,0 +1,74 @@
+name: geo_evo_diag
+run-name: "Evolution-side diagnostics (claude/geo-fix-evo)"
+
+# Throwaway, push-triggered on claude/geo-fix-evo only. Hosted ubuntu-24.04 runners; nothing local, nothing on a cloud.
+#   viab:      genome.viability on evo_v1 g0's seeds (run 47538574261's genome_in too) and the 18 org seeds; new seeds
+#   floating:  L0008 (evo_v1 g0: "CFD car is not one closed solid: floating 68.25 mm3") rebuilt, its floating piece named
+#   OL1 / OL4: the fitback centre plane after the mirror fix (verify/geo_verify.py organic)
+on:
+  push:
+    branches: [claude/geo-fix-evo]
+    paths: [".github/workflows/geo_evo_diag.yml", "verify/**"]
+
+permissions: { contents: read, actions: read }
+
+env:
+  PY_DEPS: scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 highspy pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma
+
+jobs:
+  diag:
+    name: "diag ${{ matrix.c.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        c:
+          - { name: viab, cmd: "python -W ignore -u verify/evo_diag.py viab out/viab" }
+          - { name: floating_L0008, cmd: "python -W ignore -u verify/evo_diag.py floating /tmp/evo_v1/genome_in/L0008.json out/floating_L0008" }
+          - { name: OL1, cmd: "python -W ignore -u verify/geo_verify.py organic OL1 out/OL1" }
+          - { name: OL4, cmd: "python -W ignore -u verify/geo_verify.py organic OL4 out/OL4" }
+    steps:
+      - name: room (free disk, 10 GB swap)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo fallocate -l 10G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: deps
+        timeout-minutes: 30
+        run: |
+          (for i in 1 2 3 4 5 6; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
+          for i in 1 2 3 4 5 6; do sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 && break; sleep 60; done
+          pip install -q $PY_DEPS
+      - name: evo_v1 generation 0's genomes (branch claude/geo-run-evo; run 47538574261's genome_in)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p /tmp/evo_v1/genomes /tmp/evo_v1/genome_in /tmp/art
+          git fetch -q origin claude/geo-run-evo
+          for f in $(git ls-tree --name-only origin/claude/geo-run-evo carhybrid/evolve/evo_v1/genomes/); do
+            git show origin/claude/geo-run-evo:$f > /tmp/evo_v1/genomes/$(basename $f); done
+          gh run download 47538574261 --repo ${{ github.repository }} -p 'out-*' -D /tmp/art || echo "artifacts unavailable"
+          for d in /tmp/art/*/*/; do n=$(basename $d); id=$(echo $n | sed -E 's/.*_g0_([SL][0-9]+)_k.*/\1/'); [ -f $d/genome_in.json ] && cp $d/genome_in.json /tmp/evo_v1/genome_in/$id.json; done
+          ls -la /tmp/evo_v1/*
+      - name: ${{ matrix.c.name }}
+        timeout-minutes: 200
+        run: |
+          mkdir -p out/${{ matrix.c.name }}
+          set +e
+          /usr/bin/time -v ${{ matrix.c.cmd }} 2>&1 | tee out/${{ matrix.c.name }}/diag.log
+          RC=${PIPESTATUS[0]}
+          set -e
+          grep -E "Maximum resident|Elapsed" out/${{ matrix.c.name }}/diag.log || true
+          exit $RC
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: "diag-${{ matrix.c.name }}"
+          retention-days: 30
+          path: |
+            out/**/*.json
+            out/**/*.png
+            out/**/*.log

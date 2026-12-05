@@ -136,7 +136,14 @@ jobs:
             fi
             python -W ignore carhybrid/make_car.py . --genome $G_IN /tmp/car > out/${{ matrix.case.name }}/make_car.log 2>&1
             RC0=$?
-            [ -f /tmp/car/evo/body_half.stl ] && python -W ignore carhybrid/genome.py fitback $G_IN /tmp/car/evo out/${{ matrix.case.name }}/genome.json || cp $G_IN out/${{ matrix.case.name }}/genome.json
+            # the write-back (genome.fitback) records what it did in genome.json ("fitback": mirror, centre plane, fit);
+            # if it fails the CSG input is kept, and the driver records that design's write-back as failed
+            if [ -f /tmp/car/evo/body_half.stl ]; then
+              python -W ignore carhybrid/genome.py fitback $G_IN /tmp/car/evo out/${{ matrix.case.name }}/genome.json \
+                || { echo "::warning::fitback failed: genome.json is the CSG input, not the built car"; cp $G_IN out/${{ matrix.case.name }}/genome.json; }
+            else
+              cp $G_IN out/${{ matrix.case.name }}/genome.json
+            fi
             (exit $RC0)
           else
             python -W ignore carhybrid/make_car.py . "$LAYOUT" "$U" /tmp/car ${{ matrix.case.grid && format('--grid {0}', matrix.case.grid) || '' }} ${WING:+--wing "$WING"} > out/${{ matrix.case.name }}/make_car.log 2>&1

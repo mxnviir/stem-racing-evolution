@@ -300,17 +300,110 @@ def body_of(g, evo=None):
     return fr.Freeform.from_dict(g["body"])
 
 
-def seed(kind, gen, rng, genes=None, evo=None, gid=None):
-    """One organic seed genome (not yet projected onto the rules)."""
+# ------------------------------------------------------------------ viability: what the body alone decides before a build
+NOSE_MIN_MM3 = 800.0          # drawn nose (both halves) ahead of Ref A, in one piece with the section at Ref A
+NOSE_UTIL_MAX_MPA = 0.4       # the foam side of that section under the front wing's load case (nose_split.joint_stress,
+                              # the referee's nose_joint_bond_stress: 0.5 MPa), with room for rule CSG and the milling
+VIABLE_H_MM = 0.5             # the grid the checks sample the field on
+SEED_TRIES = 12               # draws of one generator before the team's own nose is blended in
+CHILD_TRIES = 4               # variations of one parent before the child slot goes to another tournament
+
+
+def viability(g, evo=None):
+    """Cheap checks (no build: ~1 s) of what makes a car fail before the CFD from its body alone, measured as the
+    builder measures it (the drawn nose of nose_split.drawn_phi: the body's field inside T8.5.1's box, T3.7, T8.2 and
+    out of T6.1's corridor; nose_split.joint_stress on the section at Ref A):
+      (1) a nose ahead of Ref A (assembly.build refuses a body without one: S0003 of evo_v1 generation 0), in one piece
+          with the body's section at Ref A, and that piece the nose's largest (build_nose keeps the largest piece:
+          S0004, its nose 2 mm off the body, no glued face);
+      (2) the section at Ref A carries the front wing's load case under NOSE_UTIL_MAX_MPA (L0009: 66 mm2, 3.2 MPa).
+    Returns (ok, info)."""
     builder(evo)
+    import component_contract as cc
+    import layout_genes as LG
+    import nose_split as nsx
+    from scipy import ndimage
+    d = LG.decode(np.asarray(g["genes"], float), g.get("shape") or None)
+    ff = body_of(g, evo)
+    ref_a = float(cc.ref_plane_A(d["x_front"]))
+    h = VIABLE_H_MM
+    x0 = max(float(g["body"]["x_tip_mm"]), ref_a - nsx.NOSE_OVERHANG_MM) - 1.0
+    xs, ys, zs = nsx._grid(x0, ref_a + 1.0, h)
+    X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
+    S_all = nsx.drawn_phi(ff, ref_a, X, Y, Z) < 0
+    foam = nsx._foam_ok(Y, Z) < 0
+    del X, Y, Z
+    k = int(np.argmin(np.abs(xs - ref_a)))
+    ahead = (xs < ref_a)[:, None, None]
+    lab, _n = ndimage.label(S_all)
+    on_face = np.unique(lab[k][S_all[k]])
+    vol = h ** 3
+    nose_all = float((S_all & ahead).sum() * vol)
+    nose_face = float((np.isin(lab, on_face) & ahead).sum() * vol) if len(on_face) else 0.0
+    sizes = ndimage.sum(S_all & ahead, lab, index=np.arange(1, _n + 1)) * vol if _n else np.zeros(0)
+    biggest = int(np.argmax(sizes)) + 1 if len(sizes) and sizes.max() > 0 else 0
+    info = {"ref_a_mm": round(ref_a, 2), "nose_mm3": round(nose_all, 1), "nose_on_face_mm3": round(nose_face, 1),
+            "nose_largest_on_face": bool(biggest and biggest in on_face)}
+    sec = nsx._sections((S_all & foam)[k:k + 1], ys, zs, h)[0] or nsx._sections(S_all[k:k + 1], ys, zs, h)[0]
+    fw = d["fwing"]
+    x1 = ref_a - float(fw["te_gap_mm"])
+    load_at = (x1 - 0.5 * float(fw["chord_mm"]), float(fw["z_mm"]))
+    if sec is None:
+        util = float("inf")
+        info["face_mm2"] = 0.0
+    else:
+        b = nsx.joint_stress(sec, ref_a, load_at)
+        util = float(b["util_mpa"])
+        info["face_mm2"] = round(float(b["area_mm2"]), 1)
+    info["face_util_mpa"] = round(util, 4) if np.isfinite(util) else None
+    why = []
+    if nose_face < NOSE_MIN_MM3:
+        why.append(f"nose ahead of Ref A on the body's face {nose_face:.0f} mm3 (< {NOSE_MIN_MM3:.0f})")
+    elif not info["nose_largest_on_face"]:
+        why.append("the nose's largest piece is not on the body's face at Ref A")
+    if util > NOSE_UTIL_MAX_MPA:
+        why.append(f"face at Ref A {info['face_mm2']:.0f} mm2 carries the wing at {util:.2f} MPa (> {NOSE_UTIL_MAX_MPA})")
+    info["why"] = why
+    return not why, info
+
+
+def _team_nose(d, ref_a, behind_mm=15.0):
+    """The team car's own body ahead of Ref A + behind_mm (the layout's seed Freeform, gen_team): a nose the builder
+    and the referee are known to accept, blended into a seed that drew none after SEED_TRIES draws."""
+    team = gen_team(None, d)
+    return lambda X, Y, Z: np.maximum(team(X, Y, Z), X - (ref_a + behind_mm))
+
+
+def seed(kind, gen, rng, genes=None, evo=None, gid=None, tries=SEED_TRIES):
+    """One organic seed genome (not yet projected onto the rules): the generator drawn until the body passes
+    viability() (at most `tries` draws), else its last draw with the team's nose blended in (smooth union, 3 mm).
+    The draws and the checks are recorded in the genome ("seed_check")."""
+    builder(evo)
+    import component_contract as cc
     import layout_genes as LG
     genes = np.asarray(LG.x_default() if genes is None else genes, float)
     d = decode(genes, evo)
-    fn = GENERATORS[gen](rng, d)
-    body = to_surfaces(fn, d) if kind == "surfaces" else to_levelset(fn, d)
-    return {"id": gid, "kind": kind, "genes": [round(float(v), 6) for v in genes], "wing": {},
-            "shape": seed_shape(gen, rng, evo), "support_field": seed_support_field(evo),
-            "body": body.as_dict(), "op": f"seed:{gen}", "parents": []}
+    shape = seed_shape(gen, rng, evo)
+
+    def make(fn):
+        body = to_surfaces(fn, d) if kind == "surfaces" else to_levelset(fn, d)
+        return {"id": gid, "kind": kind, "genes": [round(float(v), 6) for v in genes], "wing": {},
+                "shape": shape, "support_field": seed_support_field(evo),
+                "body": body.as_dict(), "op": f"seed:{gen}", "parents": []}
+    fails = []
+    for t in range(max(int(tries), 1)):
+        fn = GENERATORS[gen](rng, d)
+        g = make(fn)
+        ok, info = viability(g, evo)
+        if ok:
+            g["seed_check"] = dict(info, draws=t + 1, failed_draws=fails)
+            return g
+        fails.append(info["why"])
+    nose = _team_nose(d, float(cc.ref_plane_A(d["x_front"])))
+    g = make(lambda X, Y, Z, f0=fn: _smin(f0(X, Y, Z), nose(X, Y, Z), 3.0))
+    ok, info = viability(g, evo)
+    g["seed_check"] = dict(info, draws=len(fails), failed_draws=fails, team_nose=True, viable=ok)
+    return g
 
 
 # ------------------------------------------------------------------ variation
@@ -328,8 +421,8 @@ def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=
     import layout_genes as LG
     import race
     c = copy.deepcopy(g)
-    c.pop("support_anchor", None)
-    c.pop("fitted_from_build", None)
+    for k in ("support_anchor", "fitted_from_build", "fitback", "viability", "seed_check"):
+        c.pop(k, None)                                     # facts of the parent's own build, not the child's
     ops = []
     if rng.random() < p_layout:
         x = np.asarray(c["genes"], float)
@@ -424,8 +517,8 @@ def crossover(a, b, rng, evo=None):
     assert a["kind"] == b["kind"]
     builder(evo)
     c = copy.deepcopy(a)
-    c.pop("support_anchor", None)
-    c.pop("fitted_from_build", None)
+    for k in ("support_anchor", "fitted_from_build", "fitback", "viability", "seed_check"):
+        c.pop(k, None)                                     # facts of the parent's own build, not the child's
     x = np.where(rng.random(len(a["genes"])) < 0.5, a["genes"], b["genes"])
     c["genes"] = [float(v) for v in x]
     if a.get("support_field") and b.get("support_field"):   # each wing's support field from either parent
@@ -633,6 +726,7 @@ def fitback(g, car_dir):
         raise FileNotFoundError(f"no built body in {car_dir}")
     g = copy.deepcopy(g)
     b = g["body"]
+    info = {"kind": g["kind"]}
     if g["kind"] == "surfaces":
         ff = fr.fit(meshes, b["x_tip_mm"], b["x_rear_mm"], b["nu"], b["nv"], b["nw"])
         T, B, S = (fr.coef_of(v) for v in ff.grids())               # fit's values -> coefficients through them
@@ -646,30 +740,20 @@ def fitback(g, car_dir):
                 m = trimesh.boolean.union(meshes, engine="manifold")
                 if m is None or m.is_empty:
                     m = trimesh.util.concatenate(meshes)
-            except Exception:  # noqa: BLE001
+                    info["body_nose_union"] = "empty: concatenated"
+            except Exception as e:  # noqa: BLE001
                 m = trimesh.util.concatenate(meshes)
+                info["body_nose_union"] = f"failed ({e!r:.200}): concatenated"
         else:
             m = meshes[0]
-        # F07: mirror half-body across y = 0 (removing the internal y = 0 symmetry cap) BEFORE signed_distance.
-        # Measuring signed_distance on the capped right-half mesh set sd = 0 at y = 0 inside the solid fuselage,
-        # which spline_filter turned into a positive-air sheet (+0.16..+0.20 mm) down y = 0 on 100% of fitted cars.
-        m_left = m.copy()
-        m_left.apply_scale([1.0, -1.0, 1.0])
-        m_left.invert()
-        try:
-            m_full = trimesh.boolean.union([m, m_left], engine="manifold")
-            if m_full is None or m_full.is_empty:
-                m_full = m
-        except Exception:  # noqa: BLE001
-            m_full = m
         n = L.shape
         X, Y, Z = np.meshgrid(*[L.origin[a] + L.h * np.arange(n[a]) for a in range(3)], indexing="ij")
         P = np.c_[X.ravel(), np.abs(Y.ravel()), Z.ravel()]
-        lo, hi = m_full.bounds[0] - 3 * L.h, m_full.bounds[1] + 3 * L.h
+        lo, hi = m.bounds[0] - 3 * L.h, m.bounds[1] + 3 * L.h
         near = np.all((P >= lo) & (P <= hi), axis=1)
         f = np.full(len(P), 3.0 * L.h)                       # far from the car: air, capped
-        sd = np.concatenate([trimesh.proximity.signed_distance(m_full, P[near][i:i + 4000])
-                             for i in range(0, int(near.sum()), 4000)]) if near.any() else np.zeros(0)
+        sd, how = _signed_distance_whole(m, P[near], info) if near.any() else (np.zeros(0), "none")
+        info["mirror"] = how
         f[near] = np.clip(-sd, -3.0 * L.h, 3.0 * L.h)       # trimesh: + inside; the field: - inside
         from scipy import ndimage
         f3 = f.reshape(n)
@@ -680,7 +764,16 @@ def fitback(g, car_dir):
         if abs(L.origin[1] + L.h) < 1e-6 and C.shape[1] >= 3:
             C[:, 0, :] = C[:, 2, :]
         g["body"] = L.with_coef(C).as_dict()
+        info["centre_plane"] = _centre_plane_check(lsb.LevelSetBody.from_dict(g["body"]), f3)
+        if info["centre_plane"].get("frac_air", 0.0) > CENTRE_AIR_MAX:
+            print(f"WARNING fitback: {info['centre_plane']['frac_air']:.1%} of the centre plane inside the car reads air "
+                  f"(phi >= 0) in the fitted level set (mirror: {how})", file=sys.stderr)
+    try:
+        info["fit"] = _fit_error(g, meshes)
+    except Exception as e:  # noqa: BLE001  (a measurement never fails the write-back)
+        info["fit"] = {"error": repr(e)[:200]}
     g["fitted_from_build"] = True
+    g["fitback"] = info
     try:                                                     # the built wings and the surfaces their legs can land on
         asm = json.loads((car_dir / "parts" / "assembly.json").read_text()).get("info", {})
         anc = {k: asm[f"{k}_support_field"].get("anchors") for k in ("rear", "front")
@@ -690,6 +783,102 @@ def fitback(g, car_dir):
     except (OSError, ValueError, KeyError):
         pass
     return g
+
+
+CENTRE_AIR_MAX = 0.01          # fitback: share of the centre plane deep inside the car allowed to read air (warning)
+
+
+def _shell(m, tol=1e-3):
+    """The half mesh without its y = 0 cap (faces with every vertex on the plane): the car's own outer surface."""
+    import trimesh
+    keep = ~(np.abs(m.vertices[:, 1]) < tol)[m.faces].all(1)
+    return trimesh.Trimesh(m.vertices.copy(), m.faces[keep].copy(), process=False)
+
+
+def _mirror_whole(m, info):
+    """The closed right half m (y >= 0, capped on y = 0, mm) and its mirror image as ONE closed solid, or None.
+    trimesh re-winds the faces itself when a transform has a negative determinant (apply_scale([1, -1, 1])), so the
+    mirror is already outward. An invert() after it turned the mirror inside out (volume < 0): manifold refused the
+    union ("Not all meshes are volumes!") and fitback silently fell back to the capped half, which put the y = 0 air
+    sheet (F07) back on every level-set child (verify 2026-12-05: 52-56 % of the centre plane inside OL1 / OL4 read
+    air, median phi +0.025 / +0.009 mm)."""
+    import trimesh
+    ml = m.copy()
+    ml.apply_scale([1.0, -1.0, 1.0])
+    if ml.volume < 0:                                        # a trimesh that does not re-wind: make it outward
+        ml.invert()
+    try:
+        u = trimesh.boolean.union([m, ml], engine="manifold")
+    except Exception as e:  # noqa: BLE001
+        info["mirror_error"] = f"union raised {e!r:.200}"
+        return None
+    if u is None or u.is_empty:
+        info["mirror_error"] = "union empty"
+        return None
+    r = float(u.volume / m.volume) if m.volume else float("nan")
+    info["whole_over_half"] = round(r, 6)
+    if not (u.is_volume and abs(r - 2.0) < 0.02):
+        info["mirror_error"] = f"union is not the two halves (volume ratio {r:.4f}, closed {bool(u.is_volume)})"
+        return None
+    return u
+
+
+def _signed_distance_whole(m, P, info, chunk=4000):
+    """Signed distance (trimesh's sign: + inside, mm) of points P (y >= 0) to the WHOLE car whose closed right half is
+    m: on the half and its mirror united (no cap at y = 0: a point on the centre plane inside the car is as deep as it
+    is from the outer surface). If the union fails, the same quantity without a Boolean (inside: the closed half, the
+    point nudged off the cap; distance: to the half's surface without its cap), and the fallback is reported (stderr
+    and the genome's "fitback" record), never silent. Returns (sd, how)."""
+    import trimesh
+    u = _mirror_whole(m, info)
+    if u is not None:
+        sd = np.concatenate([trimesh.proximity.signed_distance(u, P[i:i + chunk]) for i in range(0, len(P), chunk)])
+        return sd, "union"
+    print(f"WARNING fitback: the mirrored union failed ({info.get('mirror_error')}); signed distance from the half and "
+          "its cap-free shell instead", file=sys.stderr)
+    shell = _shell(m)
+    Q = np.asarray(P, float).copy()
+    Q[:, 1] = np.maximum(np.abs(Q[:, 1]), 1e-3)
+    inside = np.concatenate([m.contains(Q[i:i + chunk]) for i in range(0, len(Q), chunk)])
+    dist = np.concatenate([trimesh.proximity.closest_point(shell, Q[i:i + chunk])[1] for i in range(0, len(Q), chunk)])
+    return np.where(inside, dist, -dist), "fallback: half + cap-free shell"
+
+
+def _centre_plane_check(L, f3, deep_mm=1.0):
+    """The fitted level set on the centre plane: at the middle of every lattice cell on y = 0 whose four corners are
+    >= deep_mm inside the built car, phi must be < 0 (solid). Returns {n, frac_air, median_phi, max_phi}."""
+    j = int(round(-L.origin[1] / L.h))
+    if not (0 <= j < f3.shape[1]):
+        return {"n": 0}
+    F = f3[:, j, :]
+    deep = (F[:-1, :-1] <= -deep_mm) & (F[1:, :-1] <= -deep_mm) & (F[:-1, 1:] <= -deep_mm) & (F[1:, 1:] <= -deep_mm)
+    ii, kk = np.nonzero(deep)
+    if not len(ii):
+        return {"n": 0}
+    x = L.origin[0] + L.h * (ii + 0.5)
+    z = L.origin[2] + L.h * (kk + 0.5)
+    p = L.phi(x, np.zeros_like(x), z)
+    return {"n": int(len(p)), "frac_air": float(np.mean(p >= 0)), "median_phi": round(float(np.median(p)), 4),
+            "max_phi": round(float(p.max()), 4)}
+
+
+def _fit_error(g, meshes, n=4000):
+    """How far the written-back genome is from the car that was built: |phi| of the genome at points on the built
+    surface (the half meshes without their y = 0 cap; a point of one part inside another, the body / nose lap, is not
+    on the car's surface and is dropped). {median_mm, p90_mm, n}."""
+    import trimesh
+    import freeform as fr
+    pts = []
+    for i, m in enumerate(meshes):
+        p, _ = trimesh.sample.sample_surface(_shell(m), n, seed=i)
+        for j, o in enumerate(meshes):
+            if j != i and o.is_watertight and len(p):
+                p = p[~o.contains(p)]
+        pts.append(p)
+    P = np.vstack(pts)
+    ff = body_of(g)
+    a = np.abs(np.asarray(fr.field(ff, P[:, 0], P[:, 1], P[:, 2], g["body"]["x_tip_mm"], g["body"]["x_rear_mm"]), float))
+    return {"n": int(len(a)), "median_mm": round(float(np.median(a)), 4), "p90_mm": round(float(np.percentile(a, 90)), 4)}
 
 
 # ------------------------------------------------------------------ files
