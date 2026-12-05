@@ -1,0 +1,147 @@
+name: geo_verify
+run-name: "Geometry verification + campaign init (2026-12-05)"
+
+# docs/VERIFY_2026-12-05.md. Throwaway, push-triggered on claude/geo-verify-renders only (a workflow_dispatch workflow
+# must exist on the default branch). Everything runs on hosted ubuntu-24.04 runners: nothing local, nothing on a cloud.
+#   build:          one car per job (verify/geo_verify.py): the team finalist WITH joints, the team search build twice,
+#                   OS0 / OS5 / OL1 / OL4 through the evo path (rule CSG -> make_car --genome -> fitback), and the
+#                   loop's direction (D01) on the stored gradients and the coarse grid
+#   collect:        renders + data into docs/renders/2026-12-05/ on this branch
+#   init_campaigns: carhybrid/{evolve,bo,loop}.py init on claude/geo-run-{evo,bo,loop-coarse} (each branch already has
+#                   carhybrid/DISPATCH_PAUSED removed); commits and pushes the state + first batch; dispatch is by hand
+on:
+  push:
+    branches: [claude/geo-verify-renders]
+    paths: [".github/workflows/geo_verify.yml", "verify/**"]
+
+permissions: { contents: write }
+
+env:
+  PY_DEPS: scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 highspy pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma
+
+jobs:
+  build:
+    name: "verify ${{ matrix.c.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        c:
+          - { name: team_finalist, cmd: "finalist out/team_finalist" }
+          - { name: team_search, cmd: "search out/team_search --twice" }
+          - { name: OS0, cmd: "organic OS0 out/OS0" }
+          - { name: OS5, cmd: "organic OS5 out/OS5 --twice" }
+          - { name: OL1, cmd: "organic OL1 out/OL1 --twice" }
+          - { name: OL4, cmd: "organic OL4 out/OL4" }
+          - { name: loop_direction, cmd: "loopdir out/loop_direction" }
+    steps:
+      - name: room (free disk, 10 GB swap)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo fallocate -l 10G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: deps
+        timeout-minutes: 30
+        run: |
+          (for i in 1 2 3 4 5 6; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
+          for i in 1 2 3 4 5 6; do sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 && break; sleep 60; done
+          pip install -q $PY_DEPS
+          python -c "import trimesh, manifold3d; print('trimesh', trimesh.__version__, 'manifold3d', manifold3d.__version__ if hasattr(manifold3d, '__version__') else '?')"
+      - name: verify ${{ matrix.c.name }}
+        timeout-minutes: 300
+        run: |
+          mkdir -p out/${{ matrix.c.name }}
+          set +e
+          /usr/bin/time -v python -W ignore -u verify/geo_verify.py ${{ matrix.c.cmd }} 2>&1 | tee out/${{ matrix.c.name }}/verify.log
+          RC=${PIPESTATUS[0]}
+          set -e
+          grep -E "Maximum resident|Elapsed" out/${{ matrix.c.name }}/verify.log || true
+          echo "=== verify.json (head)"; head -c 6000 out/${{ matrix.c.name }}/verify.json || true
+          exit $RC
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: "verify-${{ matrix.c.name }}"
+          retention-days: 60
+          path: |
+            out/**/*.json
+            out/**/*.png
+            out/**/*.log
+            out/**/*.md
+            out/team_finalist/evo/manufacture/*.stl
+
+  collect:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}", fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "verify-*", merge-multiple: true, path: /tmp/res }
+      - name: renders and data into docs/renders/2026-12-05
+        run: |
+          pip install -q numpy pillow trimesh==5.2.0 matplotlib scipy
+          D=docs/renders/2026-12-05
+          mkdir -p $D/data
+          shopt -s nullglob
+          for c in /tmp/res/*/; do n=$(basename "$c"); mkdir -p $D/data/$n
+            for p in "$c"*.png; do cp "$p" $D/; done
+            cp "$c"verify.json "$c"verify.log $D/data/$n/ 2>/dev/null || true
+            for f in rec.json evo/summary.json evo/report.md evo/mass_report.json evo/parts/assembly.json evo/run_car.log make_car.log; do
+              [ -f "$c/car/$f" ] && cp "$c/car/$f" "$D/data/$n/$(echo $f | tr / _)"
+              [ -f "$c/$f" ] && cp "$c/$f" "$D/data/$n/$(echo $f | tr / _)"
+            done
+            for f in genome_in.json genome.json; do [ -f "$c/$f" ] && cp "$c/$f" $D/data/$n/; done
+          done
+          python verify/geo_verify.py sheet /tmp/res $D || echo "contact sheet failed"
+          find $D -size +8M -name "*.json" -delete
+          ls -la $D $D/data/*
+      - name: commit and push
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/renders/2026-12-05
+          git commit -q -m "verify 2026-12-05: renders and data (run ${{ github.run_id }})" || true
+          for i in 1 2 3 4 5; do git pull -q --rebase origin ${{ github.ref_name }} && git push -q origin HEAD:${{ github.ref_name }} && exit 0; sleep $((i*10)); done
+          exit 1
+
+  init_campaigns:
+    name: "init ${{ matrix.c.branch }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        c:
+          - { branch: claude/geo-run-evo, cmd: "python carhybrid/evolve.py init evo_v1 --arch A --kinds surfaces,levelset --seeds 6 --gens 8 --jobs 12 --grad-backend github" }
+          # --force: carhybrid/bo/state.json already holds the paused 2026-11-28 campaign (bo.py init refuses without it)
+          - { branch: claude/geo-run-bo, cmd: "python carhybrid/bo.py init --budget 24 --batch 8 --initial 12 --seed 1 --force" }
+          - { branch: claude/geo-run-loop-coarse, cmd: "python carhybrid/loop.py init team 5,2,3,4 --arm coarse_v1 --kind adjoint --grad-backend github --grad-bg-div 3.4 --radius-mm 0.5 --max-iter 5 --force" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.c.branch }}", fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: deps
+        timeout-minutes: 30
+        run: |
+          (for i in 1 2 3; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
+          for i in 1 2 3; do sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 && break; sleep 30; done
+          pip install -q $PY_DEPS
+      - name: init, commit, push
+        run: |
+          test ! -e carhybrid/DISPATCH_PAUSED || { echo "::error::DISPATCH_PAUSED still on ${{ matrix.c.branch }}"; exit 1; }
+          set -o pipefail
+          ${{ matrix.c.cmd }} 2>&1 | tee /tmp/init.out
+          grep -E "^NEXT_BATCH=" /tmp/init.out || { echo "::error::init wrote no batch"; exit 1; }
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add carhybrid
+          git status --short | head -50
+          git commit -q -m "carhybrid: init on ${{ matrix.c.branch }}: ${{ matrix.c.cmd }} (geo_verify run ${{ github.run_id }}); $(grep -E '^NEXT_BATCH=' /tmp/init.out | tr '\n' ' ')"
+          for i in 1 2 3 4 5; do git pull -q --rebase origin ${{ matrix.c.branch }} && git push -q origin HEAD:${{ matrix.c.branch }} && exit 0; sleep $((i*10)); done
+          exit 1
