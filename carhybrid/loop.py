@@ -226,6 +226,11 @@ def direction(g, M, area, x, lam=LAM, fixed=(), faces=None, max_inf=None):
         if d2 is None:
             break
         d = d2
+    # If g itself lies in a low-metric subspace where 1 mm RMS still exceeds max_inf, scale d uniformly
+    # so the shortest step stays inside [-1, 1] along the exact computed descent direction (no box clipping).
+    peak = float(np.abs(d).max())
+    if peak > max_inf:
+        d = d * (max_inf / peak)
     return d
 
 
