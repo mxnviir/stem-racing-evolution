@@ -47,15 +47,16 @@ def run_probe(name: str, fn):
 
 
 def probe_2_forced_cuboids_and_t851_bug():
+    import dataclasses
     import unified_phi as up
     import exact_zones as ez
     import layout_genes as LG
-    from bounding_volumes import RuleEnvelope
+    from bounding_volumes import default_rule_envelope
     from coarse import use_spacing
 
     d = LG.decode(LG.x_default())
     use_spacing(0.001)
-    re = RuleEnvelope(rearpod_max_length_m=d["rear"] / 1e3)
+    re = dataclasses.replace(default_rule_envelope(), rearpod_max_length_m=d["rear"] / 1e3)
     geom = up.build_unified_geometry(
         W_mm=d["W"], x_front_mm=d["x_front"], d_halo_mm=d["d_halo"],
         rule_envelope=re, with_cargo=True, cargo_placement=d["cargo"],
@@ -259,7 +260,7 @@ def probe_4_referee_and_engine_disagreements():
 
         # 4f. Rear wing engine non-determinism (5 identical calls)
         body_m = trimesh.load(body_stl, force="mesh")
-        rw_d = rwe.design_from_dict(d["rwing"])
+        rw_d = rwe.from_dict(d["rwing"])
         wd = asm["wheel_design"]["rear"]
         w_rear = (d["x_front"] + d["W"], 16.25, wd["R_mm"], wd["width_mm"])
         clear_of = [trimesh.load(s["stl"], force="mesh") for s in asm["extra_surfaces"] if s["name"] in ("wheelF", "wheelR", "supports", "halo")]
