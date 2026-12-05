@@ -1,0 +1,118 @@
+name: geo_referee
+run-name: "Referee fixes: rebuild team + bo_1 + organic + evo g0 (claude/geo-fix-referee)"
+
+# Throwaway, push-triggered on claude/geo-fix-referee only (a workflow_dispatch workflow must exist on the default
+# branch). Hosted ubuntu-24.04 runners only: nothing local, nothing on a cloud. One car per job:
+#   code "":        this branch; the car built by carhybrid/make_car.py as the searches build it, then
+#                   verify/referee_diag.py (T8.8 / T5.6 in detail, db1ea4c5's referee on the same files)
+#   code 6e858240:  car/ search/ repo_paths.py from before db1ea4c5 (the part-level failures: regression or design)
+on:
+  push:
+    branches: [claude/geo-fix-referee]
+    paths: [".github/workflows/geo_referee.yml", "verify/referee_diag.py"]
+
+permissions: { contents: read }
+
+env:
+  PY_DEPS: scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 highspy pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma
+
+jobs:
+  car:
+    name: "car ${{ matrix.c.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        c:
+          - { name: team, kind: layout, arg: "team", code: "" }
+          - { name: B000, kind: layout, arg: "[0.155465, 0.588747, 0.607532, 0.2424, 1.0, 0.262561, 0.67539, 0.376663, 0.731446, 0.490984, 0.982017, 0.440544]", code: "" }
+          - { name: B001, kind: layout, arg: "[0.578209, 0.470991, 0.413903, 0.506909, 0.0, 0.709395, 0.465773, 0.945207, 0.237127, 0.577289, 0.043933, 0.775342]", code: "" }
+          - { name: B002, kind: layout, arg: "[0.770956, 0.898929, 0.940493, 0.289159, 0.0, 0.973396, 0.928936, 0.565059, 0.406935, 0.918151, 0.290623, 0.604363]", code: "" }
+          - { name: B003, kind: layout, arg: "[0.463201, 0.031415, 0.0106, 0.960197, 1.0, 0.061, 0.211243, 0.004696, 0.936899, 0.021298, 0.727478, 0.172061]", code: "" }
+          - { name: B004, kind: layout, arg: "[0.311418, 0.804411, 0.262276, 0.768969, 1.0, 0.382566, 0.867354, 0.64706, 0.323988, 0.653513, 0.447381, 0.035938]", code: "" }
+          - { name: B005, kind: layout, arg: "[0.986084, 0.139757, 0.692722, 0.480744, 0.0, 0.590852, 0.02271, 0.203884, 0.832101, 0.285958, 0.511197, 0.748183]", code: "" }
+          - { name: B006, kind: layout, arg: "[0.676405, 0.74008, 0.157832, 0.690683, 0.0, 0.859017, 0.621613, 0.333726, 0.506288, 0.195165, 0.763743, 0.887752]", code: "" }
+          - { name: B007, kind: layout, arg: "[0.120633, 0.32567, 0.851884, 0.058986, 1.0, 0.176838, 0.269421, 0.769455, 0.02503, 0.873267, 0.20262, 0.335816]", code: "" }
+          - { name: B008, kind: layout, arg: "[0.058651, 0.987988, 0.234703, 0.420796, 0.0, 0.096512, 0.769457, 0.716942, 0.307675, 0.118528, 0.184491, 0.406217]", code: "" }
+          - { name: B009, kind: layout, arg: "[0.737467, 0.073338, 0.806262, 0.82984, 1.0, 0.930072, 0.121606, 0.148887, 0.786004, 0.938232, 0.872567, 0.817481]", code: "" }
+          - { name: B010, kind: layout, arg: "[0.928016, 0.548657, 0.341166, 0.123825, 1.0, 0.635553, 0.522762, 0.278378, 0.615952, 0.534869, 0.618072, 0.552935]", code: "" }
+          - { name: B011, kind: layout, arg: "[0.368582, 0.38425, 0.645082, 0.62689, 0.0, 0.328589, 0.367332, 0.83923, 0.102955, 0.400711, 0.431209, 0.231301]", code: "" }
+          - { name: OS0, kind: org, arg: OS0, code: "" }
+          - { name: OL4, kind: org, arg: OL4, code: "" }
+          - { name: evo_S0002, kind: evo, arg: S0002, code: "" }
+          - { name: evo_S0003, kind: evo, arg: S0003, code: "" }
+          - { name: evo_S0004, kind: evo, arg: S0004, code: "" }
+          - { name: evo_S0006, kind: evo, arg: S0006, code: "" }
+          - { name: evo_L0008, kind: evo, arg: L0008, code: "" }
+          - { name: evo_L0009, kind: evo, arg: L0009, code: "" }
+          - { name: evo_L0010, kind: evo, arg: L0010, code: "" }
+          - { name: evo_L0012, kind: evo, arg: L0012, code: "" }
+          - { name: old_B003, kind: layout, arg: "[0.463201, 0.031415, 0.0106, 0.960197, 1.0, 0.061, 0.211243, 0.004696, 0.936899, 0.021298, 0.727478, 0.172061]", code: 6e858240 }
+          - { name: old_B005, kind: layout, arg: "[0.986084, 0.139757, 0.692722, 0.480744, 0.0, 0.590852, 0.02271, 0.203884, 0.832101, 0.285958, 0.511197, 0.748183]", code: 6e858240 }
+          - { name: old_evo_S0003, kind: evo, arg: S0003, code: 6e858240 }
+          - { name: old_evo_S0004, kind: evo, arg: S0004, code: 6e858240 }
+          - { name: old_evo_S0006, kind: evo, arg: S0006, code: 6e858240 }
+          - { name: old_evo_L0008, kind: evo, arg: L0008, code: 6e858240 }
+          - { name: old_evo_L0009, kind: evo, arg: L0009, code: 6e858240 }
+    steps:
+      - name: room (free disk, 10 GB swap)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo fallocate -l 10G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: inputs (db1ea4c5's referee, the evo genome)
+        run: |
+          git show db1ea4c5:car/build/legality.py > /tmp/legality_old.py
+          if [ "${{ matrix.c.kind }}" = "evo" ]; then
+            git fetch -q origin claude/geo-run-evo
+            git show origin/claude/geo-run-evo:carhybrid/evolve/evo_v1/genomes/${{ matrix.c.arg }}.json > /tmp/g0.json
+          fi
+          if [ "${{ matrix.c.kind }}" = "org" ]; then cp carhybrid/evolve/org/genomes/${{ matrix.c.arg }}.json /tmp/g0.json; fi
+      - name: engine code at ${{ matrix.c.code || 'HEAD' }}
+        if: ${{ matrix.c.code != '' }}
+        run: git checkout ${{ matrix.c.code }} -- car search repo_paths.py && git log -1 --oneline ${{ matrix.c.code }}
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: deps
+        timeout-minutes: 30
+        run: |
+          (for i in 1 2 3 4 5 6; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
+          for i in 1 2 3 4 5 6; do sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 && break; sleep 60; done
+          pip install -q $PY_DEPS
+      - name: build ${{ matrix.c.name }}
+        timeout-minutes: 150
+        run: |
+          N=${{ matrix.c.name }}
+          mkdir -p out/$N
+          set +e
+          if [ "${{ matrix.c.kind }}" = "layout" ]; then
+            /usr/bin/time -v python -W ignore carhybrid/make_car.py . '${{ matrix.c.arg }}' zero /tmp/car > out/$N/make_car.log 2>&1
+          else
+            python -W ignore carhybrid/genome.py csg /tmp/g0.json /tmp/g_in.json > out/$N/csg.log 2>&1 || cp /tmp/g0.json /tmp/g_in.json
+            /usr/bin/time -v python -W ignore carhybrid/make_car.py . --genome /tmp/g_in.json /tmp/car > out/$N/make_car.log 2>&1
+          fi
+          echo "make_car exit $?"
+          set -e
+          grep -E "Maximum resident|Elapsed" out/$N/make_car.log || true
+          tail -c 1500 out/$N/make_car.log
+          cp /tmp/car/rec.json out/$N/ 2>/dev/null || true
+          cp /tmp/car/evo/summary.json /tmp/car/evo/run_car.log /tmp/car/evo/layout_car.json out/$N/ 2>/dev/null || true
+          cp /tmp/car/evo/parts/assembly.json out/$N/ 2>/dev/null || true
+          echo "=== verdict"
+          python3 -c "import json; r=json.load(open('/tmp/car/rec.json')); print(json.dumps({k: r.get(k) for k in ('legal','failed','failed_all','why')}, default=float)[:3000]); print('car_g', (r.get('mass') or {}).get('car_g'))" || true
+      - name: referee diag
+        if: ${{ matrix.c.code == '' }}
+        timeout-minutes: 60
+        run: |
+          N=${{ matrix.c.name }}
+          python -W ignore verify/referee_diag.py /tmp/car out/$N/diag.json /tmp/legality_old.py 2>&1 | tail -40 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: "ref-${{ matrix.c.name }}"
+          retention-days: 30
+          path: |
+            out/**/*.json
+            out/**/*.log

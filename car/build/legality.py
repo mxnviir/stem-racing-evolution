@@ -289,26 +289,41 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
             hits = {k: _volume_in(m, ahead) for k, m in solids.items()}
             r["T7.11_front_wheel_seen_from_front"] = report({k: v for k, v in hits.items() if v > _ROUND_OFF_MM3})
 
-    # T8.8: nothing in front of the wing. Sample wing elements (not supports/endplates) and exempt only
-    # wing points buried inside the nose/foam-nose (not all y <= nose_y, so a 1-piece wing under a wider nose
-    # is still checked for front obstructions).
+    # T8.8: "visibility of the front wing(s) must not be physically obstructed by any other component when viewed
+    # in the front view". The wing is its elements (not supports / end plates). T8.6.1: where another part of the car
+    # intersects the span, the wing is the (up to two) segments outboard of it -- the rule's own figures show the
+    # nose over the middle of the wing -- so the stretch of span the centre break covers (the same break T8.6.1
+    # measures, _front_breaks: nose, body or the wing's own supports touching, inside, or passing through the wing)
+    # is not wing to be seen; every point outboard of it is. A wing nothing breaks (one piece under a nose) is seen
+    # whole (F12). Before (db1ea4c5) only points buried in the nose were left out, and the wing's own top and bottom
+    # under the nose that splits it read as "hidden" (1.0-2.8 % on 5 of 8 bo_1 cars).
     if "fwing" in stl:
         fw_half_88 = half("fwing")
-        el_88, _ = _wing_split(fw_half_88)
+        el_88, rest_88 = _wing_split(fw_half_88)
         wing = trimesh.util.concatenate(el_88) if el_88 else fw_half_88
         ahead = dict(solids)
         ahead.pop("printed_front_assembly", None)
         if "nose" in stl:
             ahead["nose"] = half("nose")
+        y_break = None
+        if el_88:
+            tip_88 = min(_edge_span_y(e) for e in el_88)
+            mounts_88 = [p for p in rest_88 if not (p.bounds[0, 1] > 0.5 and p.bounds[1, 1] >= tip_88 - 0.5)]
+            y_break = _front_breaks(el_88, list(ahead.values()) + mounts_88)[0]
+            # the wing's own supports are components too (T1.6.1): they may not stand in front of it outboard
+            ahead.update({f"fwing_support{i}": p for i, p in enumerate(mounts_88)})
         pts = trimesh.sample.sample_surface(wing, 3000, seed=2)[0]
+        if y_break is not None:
+            pts = pts[pts[:, 1] > y_break]
         for k_h in ("nose", "machined_body"):
             if k_h in ahead and len(pts):
                 try:
                     pts = pts[trimesh.proximity.signed_distance(ahead[k_h], pts) <= 0.05]
                 except Exception:  # noqa: BLE001
                     pass
-        if len(pts):
-            r["T8.8_front_wing_seen_from_front"] = _hidden_from_front(pts, ahead, "the front wing")
+        what = "the front wing" + (f" outboard of the centre break (y > {y_break:.2f} mm)" if y_break is not None else "")
+        r["T8.8_front_wing_seen_from_front"] = (_hidden_from_front(pts, ahead, what) if len(pts) else
+                                                _entry(-1.0, f"no surface of {what} to see"))
 
     # T9.7: the same, for the rear wing (all wing elements, not just the widest single vane).
     if "rwing" in stl:
@@ -779,10 +794,10 @@ def _rear_span(elements, blockers):
 CENTRE_JOIN_MM = 1.0
 
 
-def _front_span(elements, blockers) -> dict:
-    """T8.6.1 (owner 2026-11-29): the front span may be broken ONLY in the middle -- by the nose or the wing's own
-    supports, one break across the centre line -- leaving two segments of >= 25.0 mm each; unbroken, >= 50.0 mm in
-    one piece. A break anywhere off the centre fails. Measured on the shortest of LE, TE, top and bottom."""
+def _front_breaks(elements, blockers):
+    """T8.6.1's breaks of the front span: (centre_end, off, y_hi). centre_end: how far out (y, mm, right half) the
+    one break the rule allows -- across the centre line, by the nose or the wing's own supports -- reaches, None if
+    the wing is one unbroken piece; off: the (a, b) breaks anywhere else; y_hi: the shortest edge's reach."""
     iv, y_lo, y_hi = _span_breaks(elements, blockers)
     centre_end = y_lo if y_lo > 0.05 else None          # wing halves that stop short of the centre: the gap is the break
     off = []
@@ -794,6 +809,14 @@ def _front_span(elements, blockers) -> dict:
             centre_end = max(centre_end or 0.0, b)
         else:
             off.append((round(a, 2), round(b, 2)))
+    return centre_end, off, y_hi
+
+
+def _front_span(elements, blockers) -> dict:
+    """T8.6.1 (owner 2026-11-29): the front span may be broken ONLY in the middle -- by the nose or the wing's own
+    supports, one break across the centre line -- leaving two segments of >= 25.0 mm each; unbroken, >= 50.0 mm in
+    one piece. A break anywhere off the centre fails. Measured on the shortest of LE, TE, top and bottom."""
+    centre_end, off, y_hi = _front_breaks(elements, blockers)
     if off:
         return _entry(-max(b - a for a, b in off) - 0.1, f"broken off the centre at y {off} (only the middle may be)")
     if centre_end is None:
@@ -1022,6 +1045,32 @@ def chamber_measures(body_mm) -> dict | None:
             # the bore's own size: the median section (the mouth's rounded edge is wider)
             "diameter_area_mm": float(np.median(area_d)) if area_d else 0.0,
             "chamber_widest_across_mm": max(across) if across else 0.0, "angle_deg": ang}
+
+
+MOUTH_ROUND_MM = 1.0     # the remeshed mouth's rounded edge: the rim rays 1.5 mm out land up to 0.6 mm in from the face
+
+
+def _chamber_exit_x(body_mm, ch: dict) -> float:
+    """Where the cartridge leaves the car (mm): the rearmost point of the chamber's wall, the body inside the T5.5
+    3.0 mm zone round the bore. A sloping mouth is chamber (T5.3 measures the depth "anywhere around the chamber
+    circumference from the opening"), so this is its rearmost point, not the shallowest; it is capped at the rim rays'
+    rearmost point (T5.3's depth_max) + MOUTH_ROUND_MM, so foam reaching back over the cartridge past the opening
+    T5.3 measures is never taken for wall."""
+    import trimesh
+    r_b, z, x_rim = ch["diameter_area_mm"] / 2.0, ch["axis_z_mm"], ch["rim_x_mm"]
+    x_rim_max = x_rim + ch.get("depth_max_mm", ch["depth_mm"]) - ch["depth_mm"]
+    x0, x1 = x_rim - 5.0, x_rim_max + MOUTH_ROUND_MM + 5.0
+    try:
+        tube = trimesh.boolean.difference([_x_cylinder(r_b + 3.0, x0, x1, z), _x_cylinder(r_b, x0 - 1.0, x1 + 1.0, z)],
+                                          engine="manifold")
+        if ch.get("angle_deg"):
+            tube.apply_transform(trimesh.transformations.rotation_matrix(
+                -math.radians(ch["angle_deg"]), [0, 1, 0], [x_rim, 0.0, z]))
+        w = trimesh.boolean.intersection([body_mm, tube], engine="manifold")
+    except Exception:                                   # noqa: BLE001  (then the opening as T5.3 measures it)
+        w = None
+    wall_end = float(w.bounds[1, 0]) if w is not None and not w.is_empty else x_rim
+    return min(max(wall_end, x_rim), x_rim_max + MOUTH_ROUND_MM)
 
 
 def _chamber_checks(ch: dict | None) -> dict:
@@ -1696,10 +1745,17 @@ def check(body_half_stl: str, assembly: dict, mass_state: dict | None = None,
         r["T5.6_protrusion"] = _entry(
             prot - 5.0,
             f"shortest cartridge protrudes {prot:.2f} mm past rear of car (x {x_car_rear:.1f} mm)")
-        x0 = ch["rim_x_mm"] + 0.1
+        # T5.6 "... and be visible in its entirety when viewed radially": the cartridge from where it leaves the car,
+        # the end of the chamber's wall (_chamber_exit_x), with nothing round it -- body (a tail reaching back over it)
+        # and every other part alike. F05 counted from the shallowest rim ray + 0.1 mm, so the body's own rear face
+        # round the mouth, 0.15-0.24 mm behind that ray (which lands on the remeshed mouth's rounded edge), read as
+        # "body 5.2-8.5 mm3 round the cartridge" on 7 of 8 bo_1 cars.
+        x_exit = _chamber_exit_x(mm(body), ch)
+        x0 = x_exit + 0.1
         x1 = x_cart_rear
         if x1 <= x0:
-            r["T5.6_cartridge_seen_all_round"] = _entry(-1.0, "cartridge does not protrude past chamber rim")
+            r["T5.6_cartridge_seen_all_round"] = _entry(-1.0, f"cartridge does not protrude past the chamber's "
+                                                               f"wall (ends at x {x_exit:.2f} mm)")
         else:
             slab = trimesh.creation.box(bounds=[[x0, -150.0, -10.0], [x1, 150.0, 150.0]])
             cart = _x_cylinder(ch["diameter_area_mm"] / 2.0, x0 - 1.0, x1 + 1.0, ch["axis_z_mm"])
@@ -1713,8 +1769,9 @@ def check(body_half_stl: str, assembly: dict, mass_state: dict | None = None,
                     v = _volume_in(mm_, ring)
                     if v > _ROUND_OFF_MM3:
                         hits[n] = v
-            r["T5.6_cartridge_seen_all_round"] = _absent(sum(hits.values()), ", ".join(
+            r["T5.6_cartridge_seen_all_round"] = _absent(sum(hits.values()), (", ".join(
                 f"{k} {v:.1f} mm3" for k, v in hits.items()) or "nothing round the cartridge")
+                + f" (from x {x0:.2f} mm, the chamber's wall ending at {x_exit:.2f})")
         frac = t55_wall_fraction(probe_body, rear_face_mm=ch["rim_x_mm"], depth_mm=ch["depth_mm"],
                                  bore_r_mm=ch["diameter_area_mm"] / 2.0, axis_z_mm=ch["axis_z_mm"],
                                  angle_deg=ch["angle_deg"])
