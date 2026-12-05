@@ -1,0 +1,20 @@
+name: smoke_loop_box
+run-name: "loop direction vs the box (throwaway, claude/geo-smoke-loop)"
+on:
+  push:
+    branches: [claude/geo-smoke-loop]
+    paths: [".github/workflows/smoke_loop_box.yml", "verify/box_check.py"]
+permissions: { contents: read }
+jobs:
+  box:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: |
+          (for i in 1 2 3; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
+          sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 || true
+          pip install -q scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 highspy pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma
+      - run: python -W ignore verify/box_check.py
