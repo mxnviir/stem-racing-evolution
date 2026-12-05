@@ -294,7 +294,9 @@ for i, c in enumerate(m["cases"]):
            # (patch_daf MF1-MF3), DAFoam starts from the means, gate F2m (fine_adjoint.sh)
            "CARHYBRID_MEANFLOW_START": g("meanflow_start"),
            # owner 2026-12-01 (DECISIONS Z17): start from another case's stored score, mean flow and colouring
-           "SEED_CKPT": g("seed_ckpt"), "FD_ONLY_IF_F3": "1" if c.get("fd_only_if_f3") else ""}
+           "SEED_CKPT": g("seed_ckpt"), "FD_ONLY_IF_F3": "1" if c.get("fd_only_if_f3") else "",
+           # owner 2026-12-05 (DECISIONS Z35): first-order upwind steady adjoint (fd_check stays production linearUpwind)
+           "DAF_UPWIND": "1" if c.get("daf_upwind") else ""}
     (d / f"{i:02d}_{c['name']}.env").write_text("".join(f"export {k}={shlex.quote(v)}\n" for k, v in env.items()))
 PY
 STOP_ON_FAIL=$(python3 -c "import json; print(1 if json.load(open('$M')).get('stop_on_fail', True) else 0)")

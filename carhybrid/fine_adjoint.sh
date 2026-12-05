@@ -187,6 +187,38 @@ else                                                       # restored from a che
   $PY carhybrid/patch_daf.py "$ADJ" > /dev/null || { say "patch_daf failed"; STOP=1; }
   [ -f "$OUT/steady.json" ] || { say "restored checkpoint has no steady.json: stop"; STOP=1; }
 fi
+if [ -z "${STOP:-}" ] && [ "${DAF_UPWIND:-}" = 1 ]; then
+  # first-order upwind steady adjoint (owner 2026-12-05, DECISIONS Z35): switch DAFoam's div(phi,U) to
+  # bounded Gauss upwind so the primal settles to a steady fixed point; fd_check still scores with production
+  # linearUpwind. Clears any stale colouring if fvSchemes changed (e.g. seeded from a linearUpwind checkpoint),
+  # and sets controlDict endTime to DAF_PRIMAL_ITERS so restored checkpoints also settle under upwind.
+  $PY - "$WORK/daf" "${DAF_PRIMAL_ITERS:-300}" <<'PY' || { say "DAF_UPWIND setup failed"; STOP=1; }
+import re, sys
+from pathlib import Path
+daf, iters = Path(sys.argv[1]), sys.argv[2]
+fs_p = daf / "system" / "fvSchemes"
+fs = fs_p.read_text()
+fs2, n = re.subn(r"div\(phi,U\)\s+[^;]+;", "div(phi,U)      bounded Gauss upwind;", fs, count=1)
+if n == 0:
+    raise SystemExit("div(phi,U) not found in fvSchemes")
+changed = fs2 != fs
+if changed:
+    fs_p.write_text(fs2)
+    removed = []
+    for p in daf.iterdir():
+        if "coloring" in p.name.lower():
+            p.unlink(); removed.append(p.name)
+    print(f"DAF_UPWIND=1: div(phi,U) -> bounded Gauss upwind (cleared stale colouring: {removed or 'none'})")
+else:
+    print("DAF_UPWIND=1: div(phi,U) already bounded Gauss upwind (kept existing colouring)")
+cd_p = daf / "system" / "controlDict"
+cd = cd_p.read_text()
+for k in ("endTime", "writeInterval"):
+    cd = re.sub(rf"^({k}\s+)[^;]+;", rf"\g<1>{iters};", cd, flags=re.M)
+cd_p.write_text(cd)
+print(f"DAF_UPWIND=1: controlDict endTime/writeInterval = {iters}")
+PY
+fi
 phase dafoam
 if [ -z "${STOP:-}" ]; then
   say "DAFoam: $NP ranks, functions ${DAF_FUNCS:-D,L}, primal only ${DAF_PRIMAL_ONLY:-0}"

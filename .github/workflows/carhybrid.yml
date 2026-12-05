@@ -217,6 +217,7 @@ jobs:
           DAF_GMRES_RESTART: "${{ matrix.case.gmres_restart || 200 }}"
           DAF_PC_FILL: "${{ matrix.case.pc_fill || 0 }}"
           DAF_PC_LEVEL: "${{ matrix.case.pc_level || 1 }}"
+          DAF_UPWIND: "${{ matrix.case.daf_upwind && '1' || '' }}"
         run: |
           # a hosted runner has 16 GB: only plumbing tests on a coarse mesh here; production meshes run on AWS
           if python3 -c "import sys; sys.exit(0 if float('$BG_DIV') > 6 else 1)"; then
