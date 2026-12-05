@@ -21,10 +21,12 @@ jobs:
       fail-fast: false
       matrix:
         c:
-          - { name: team_head, case: team, code: "" }
-          - { name: B011_head, case: B011, code: "" }
-          - { name: team_6e858240, case: team, code: 6e858240 }
-          - { name: B001_referee, case: "B001 --referee", code: "" }
+          # B011 (bo_1's fastest refused car, cut reached in ~1 min): which change makes the cut fail
+          - { name: B011_head, case: B011, code: "", patch: "" }
+          - { name: B011_6e858240, case: B011, code: 6e858240, patch: "" }
+          - { name: B011_uphi_6e858240, case: B011, code: "", patch: uphi }
+          - { name: B011_noclamp, case: B011, code: "", patch: noclamp }
+          - { name: B001_referee, case: "B001 --referee", code: "", patch: "" }
     steps:
       - name: room (free disk, 10 GB swap)
         run: |
@@ -35,6 +37,20 @@ jobs:
       - name: engine code at ${{ matrix.c.code || 'HEAD' }}
         if: ${{ matrix.c.code != '' }}
         run: git checkout ${{ matrix.c.code }} -- car search repo_paths.py && git log -1 --oneline ${{ matrix.c.code }}
+      - name: "patch: car/body/unified_phi.py from 6e858240 (all of db1ea4c5's body-field changes undone)"
+        if: ${{ matrix.c.patch == 'uphi' }}
+        run: git checkout 6e858240 -- car/body/unified_phi.py && git diff --cached --stat
+      - name: "patch: only the two y < 0 clamps db1ea4c5 added inside extract_half_surface's give-back loops removed"
+        if: ${{ matrix.c.patch == 'noclamp' }}
+        run: |
+          python3 - <<'PY'
+          import re
+          p = "car/body/unified_phi.py"; s = open(p).read()
+          s2, n = re.subn(r"\n( {12}| {16})v\[v\[:, 1\] < 0\.0, 1\] = 0\.0(?=\n)", "", s)
+          assert n == 2, n
+          open(p, "w").write(s2)
+          PY
+          git diff --stat
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - name: deps

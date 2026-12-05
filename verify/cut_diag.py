@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
+CWD0 = Path.cwd()                       # the output folder is relative to where it was called from, not car/build
 sys.path.insert(0, str(ROOT / "car/build"))
 sys.path.insert(0, str(ROOT / "search/layout"))
 sys.path.insert(0, str(ROOT / "car/parts"))
@@ -147,9 +148,28 @@ def referee_diag(R, args, out):
 
 
 def piece_info(m):
-    return {"volume_mm3": round(float(abs(m.volume)) * 1e9, 4), "faces": int(len(m.faces)),
-            "watertight": bool(m.is_watertight),
-            "bounds_mm": np.round(np.asarray(m.bounds) * 1e3, 3).tolist()}
+    d = {"volume_mm3": round(float(abs(m.volume)) * 1e9, 4), "faces": int(len(m.faces)),
+         "watertight": bool(m.is_watertight), "area_mm2": round(float(m.area) * 1e6, 5),
+         "bounds_mm": np.round(np.asarray(m.bounds) * 1e3, 4).tolist()}
+    if len(m.faces) <= 400:
+        V = np.asarray(m.vertices)
+        d["faces_on_y0"] = int(np.all(np.abs(V[m.faces][:, :, 1]) < 1e-9, axis=1).sum())
+        d["vertices_mm"] = np.round(V[:12] * 1e3, 4).tolist()
+    return d
+
+
+def mesh_facts(mesh):
+    V, F = np.asarray(mesh.vertices), np.asarray(mesh.faces)
+    on0 = np.all(np.abs(V[F][:, :, 1]) < 1e-9, axis=1)
+    area = mesh.area_faces
+    n = mesh.face_normals
+    return {"faces": int(len(F)), "faces_on_y0": int(on0.sum()),
+            "faces_on_y0_normal_y": [int((n[on0, 1] < -0.5).sum()), int((n[on0, 1] > 0.5).sum())],
+            "faces_on_y0_area_mm2": round(float(area[on0].sum()) * 1e6, 3),
+            "zero_area_faces": int((area < 1e-14).sum()), "verts_y0": int((np.abs(V[:, 1]) < 1e-9).sum()),
+            "verts_y_lt0": int((V[:, 1] < -1e-12).sum()), "is_volume": bool(mesh.is_volume),
+            "watertight": bool(mesh.is_watertight), "winding": bool(mesh.is_winding_consistent),
+            "euler": int(mesh.euler_number), "bodies": len(mesh.split(only_watertight=False))}
 
 
 def attempt(g, body0, tol, e, new_zones, seat_e):
@@ -205,13 +225,14 @@ def attempt(g, body0, tol, e, new_zones, seat_e):
     parts = out.split(only_watertight=False)
     r["pieces"] = len(parts)
     r["piece_info"] = sorted((piece_info(p) for p in parts), key=lambda d: -d["volume_mm3"])[:6]
+    r["out_facts"] = mesh_facts(out)
     r["stage"] = "not_volume" if not out.is_volume else ("split" if len(parts) != 1 else "ok")
     r["s"] = round(time.time() - t0, 1)
     return r, out
 
 
 def main():
-    case, out = sys.argv[1], Path(sys.argv[2]).resolve()
+    case, out = sys.argv[1], (CWD0 / sys.argv[2]).resolve()
     referee = "--referee" in sys.argv
     out.mkdir(parents=True, exist_ok=True)
     args = run_car_args_of(case, out / "evo")
@@ -229,12 +250,12 @@ def main():
              "mesh_in": {"faces": int(len(mesh.faces)), "is_volume": bool(mesh.is_volume),
                          "bounds_mm": np.round(np.asarray(mesh.bounds) * 1e3, 3).tolist(),
                          "volume_mm3": round(float(abs(mesh.volume)) * 1e9, 2),
-                         "min_y_mm": float(np.min(mesh.vertices[:, 1]) * 1e3),
-                         "verts_at_y0": int(np.sum(np.abs(mesh.vertices[:, 1]) < 1e-9))},
+                         "facts": mesh_facts(mesh)},
              "landmarks": {k: v for k, v in (getattr(g, "landmarks", {}) or {}).items() if np.isscalar(v)},
              "d_halo_mm": getattr(g, "d_halo_mm", None)}
         np.savez_compressed(out / "mesh_in.npz", v=np.asarray(mesh.vertices), f=np.asarray(mesh.faces))
         R["calls"].append(C)
+        print("[cut_diag] mesh_in", json.dumps(C["mesh_in"]), flush=True)
         import manifold3d as m3
         body0 = m3.Manifold(m3.Mesh(vert_properties=np.asarray(mesh.vertices, np.float32),
                                     tri_verts=np.asarray(mesh.faces, np.uint32)))
@@ -252,7 +273,8 @@ def main():
                     V.append(r)
                     print(f"[cut_diag] {variant} nz={new_zones} tol={tol} e={e}: {r['stage']} "
                           f"pieces={r.get('pieces')} comps={r.get('manifold_components')} "
-                          f"vols={[p['volume_mm3'] for p in r.get('piece_info', [])][:4]} {r.get('error', '')}",
+                          f"vols={[p['volume_mm3'] for p in r.get('piece_info', [])][:4]} {r.get('error', '')} "
+                          f"small={[(p['faces'], p['area_mm2'], p['bounds_mm'], p.get('faces_on_y0')) for p in r.get('piece_info', [])[1:3]]}",
                           flush=True)
                     if m is not None and r["stage"] == "split" and not (out / "split_example.stl").exists():
                         (m.copy().apply_scale(1e3)).export(out / "split_example.stl")
