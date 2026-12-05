@@ -62,12 +62,12 @@
   "bg_div": 3.4,
   "np": null
  },
- "grad_k": 0,
+ "grad_k": 1,
  "status": "active",
  "stage": "grad",
- "pending": "loop_coarse_v1_0_grad_1",
+ "pending": "loop_coarse_v1_0_grad_2",
  "pending_cases": [
-  "loop_coarse_v1_0_grad_1_g"
+  "loop_coarse_v1_0_grad_2_g"
  ],
  "grads_at_x": [],
  "noise": {
@@ -77,9 +77,33 @@
   "dof": 0
  },
  "meas": {},
- "history": [],
- "runs": [],
+ "history": [
+  {
+   "stage": "grad",
+   "i": 0,
+   "batch": "loop_coarse_v1_0_grad_1",
+   "case": "loop_coarse_v1_0_grad_1_g",
+   "k": 0,
+   "score": null,
+   "gates": {
+    "F1_dafoam_vs_pipeline_drag": null,
+    "F1_pass": null,
+    "F2_span_mN": null,
+    "F2_pass": null,
+    "F3_gmres_converged": null,
+    "F3_pass": null
+   },
+   "gate": "no grad.json (the fine_adjoint job or its map failed)"
+  }
+ ],
+ "runs": [
+  {
+   "batch": "loop_coarse_v1_0_grad_1",
+   "run": "47538577106"
+  }
+ ],
  "accepted": [],
- "batch_seq": 1,
- "next_is_aws": false
+ "batch_seq": 2,
+ "next_is_aws": false,
+ "gate_failures": 1
 }
