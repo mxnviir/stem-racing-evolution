@@ -14,7 +14,7 @@
 #
 # Environment (optional): TYPE (one machine type; default n2-highmem-64), REGIONS (tried in order; default
 #   Toronto, Delhi, Milan), START_WAIT_S (300), MAX_HOURS (the run's deadline from launch, every relaunch included; default the batch's
-#   "aws_max_hours" note, else 8 h per case, at most 48), MAX_LAUNCHES (6), DISK_GB (500; 200 for fz_smoke),
+#   "aws_max_hours" note, else 8 h per case, at most 48), MAX_LAUNCHES (6), DISK_GB (240; 200 for fz_smoke),
 #   RESUME=<run_id> (a new group on an earlier run), DRY_RUN=1.
 # Needs ~/.config/carhybrid/gcp.env from gcp_setup.sh (PROJECT, BUCKET, SA_EMAIL, NETWORK, REGION, ZONES).
 set -euo pipefail
@@ -29,6 +29,10 @@ PROJECT=${PROJECT:-dry-run-project}; BUCKET=${BUCKET:-dry-run-bucket}; NETWORK=$
 # 0.42, Delhi 0.50, Milan 0.66. REGIONS overrides; the bucket stays in Toronto (cross-region transfer: cents per run).
 REGIONS=${REGIONS:-northamerica-northeast2,asia-south2,europe-west8}
 START_WAIT_S=${START_WAIT_S:-300}           # a region whose group has no RUNNING machine after this is given up
+# no spot capacity in any of them (owner 2026-12-05: "it just starts an on demand machine in the cheapest region"):
+# the same machine type ON DEMAND, cheapest regions first (catalog, 2026-12-05: n2-highmem-64 4.19 USD/h in us-central1,
+# us-east1, us-west1; about 10x spot). ONDEMAND_REGIONS="" turns it off; SKIP_SPOT=1 goes straight to on-demand.
+ONDEMAND_REGIONS=${ONDEMAND_REGIONS-us-central1,us-east1,us-west1}
 STORE=gs://$BUCKET
 WORKER=0                                    # one run per group; the group ends with the run
 WORKD=$(mktemp -d); trap 'rm -rf "$WORKD"' EXIT
@@ -38,7 +42,9 @@ package
 # n2-highmem-64: 64 vCPU (32 physical cores), 512 GB; the cheapest 512 GB spot type in Toronto over Jun-Dec 2026
 # (catalog prices, owner's report 2026-12-05). The smoke case runs on it too: it checks the real machine type.
 T=${TYPE:-n2-highmem-64}
-DISK=${DISK_GB:-500}; [ "$BATCH" = fz_smoke ] && DISK=${DISK_GB:-200}
+# 240 GB: pd-balanced counts against the per-region SSD quota, 250 GB in every region used (a 500 GB disk was refused
+# in Delhi, QUOTA_EXCEEDED, 2026-12-05); the 2.12 M case needs ~150 GB free (AWS_TESTS §3)
+DISK=${DISK_GB:-240}; [ "$BATCH" = fz_smoke ] && DISK=${DISK_GB:-200}
 MAX_LAUNCHES=${MAX_LAUNCHES:-6}
 DEADLINE_EPOCH=$(( $(date +%s) + MAX_HOURS * 3600 ))
 if [ -n "${RESUME:-}" ]; then        # a resumed run keeps its deadline unless MAX_HOURS is given again
@@ -55,44 +61,56 @@ upload
 store_rm "$PREFIX/INTERRUPTED" 2>/dev/null || true
 # the template (global: any region): spot, stopped on preemption (the group then starts it again), no inbound network
 # (NETWORK has no firewall rules), the machine's own service account (the bucket; ending its own group)
-gcloud compute instance-templates describe "$NAME" --project "$PROJECT" > /dev/null 2>&1 && \
-  gcloud compute instance-templates delete "$NAME" --project "$PROJECT" --quiet
-gcloud compute instance-templates create "$NAME" --project "$PROJECT" --machine-type "$T" \
-  --provisioning-model=SPOT --instance-termination-action=STOP \
-  --service-account "$SA_EMAIL" --scopes cloud-platform \
-  --image-family ubuntu-2404-lts-amd64 --image-project ubuntu-os-cloud --boot-disk-size "${DISK}GB" \
-  --boot-disk-type pd-balanced --network "$NETWORK" --metadata-from-file startup-script="$WORKD/startup.sh" \
-  --labels "carhybrid-run=$(echo "$RUN_ID" | tr 'A-Z_' 'a-z-' | cut -c1-63)" > /dev/null
+template() {   # <name> <SPOT|STANDARD>
+  local market=(--provisioning-model=SPOT --instance-termination-action=STOP)
+  [ "$2" = STANDARD ] && market=(--provisioning-model=STANDARD)
+  gcloud compute instance-templates describe "$1" --project "$PROJECT" > /dev/null 2>&1 && \
+    gcloud compute instance-templates delete "$1" --project "$PROJECT" --quiet
+  gcloud compute instance-templates create "$1" --project "$PROJECT" --machine-type "$T" "${market[@]}" \
+    --service-account "$SA_EMAIL" --scopes cloud-platform \
+    --image-family ubuntu-2404-lts-amd64 --image-project ubuntu-os-cloud --boot-disk-size "${DISK}GB" \
+    --boot-disk-type pd-balanced --network "$NETWORK" --metadata-from-file startup-script="$WORKD/startup.sh" \
+    --labels "carhybrid-run=$(echo "$RUN_ID" | tr 'A-Z_' 'a-z-' | cut -c1-63)" > /dev/null
+}
 running() {   # the group's machine is RUNNING
   gcloud compute instance-groups managed list-instances "$NAME" --region "$1" --project "$PROJECT" \
     --format='value(status)' 2>/dev/null | grep -qx RUNNING
 }
-STARTED=
-for R in ${REGIONS//,/ }; do
-  Z=$(gcloud compute machine-types list --project "$PROJECT" --filter="name=$T AND zone~^$R-" \
-        --format='value(zone.basename())' 2>/dev/null | sort | paste -sd,)
-  [ -n "$Z" ] || { say "$R: no zone offers $T"; continue; }
-  # shape ANY: the group may place (and re-place) its one machine in any of these zones with capacity
-  gcloud compute instance-groups managed create "$NAME" --project "$PROJECT" --region "$R" --size 1 \
-    --template "$NAME" --zones "$Z" --target-distribution-shape any --instance-redistribution-type none > /dev/null \
-    || { say "$R: the group could not be created"; continue; }
-  say "$R ($Z): group created; waiting up to $START_WAIT_S s for a machine"
-  t0=$(date +%s)
-  while [ $(( $(date +%s) - t0 )) -lt "$START_WAIT_S" ]; do
-    running "$R" && { STARTED=$R; break 2; }
-    sleep "${POLL_S:-15}"
+try_regions() {   # <template> <market label> <regions>: sets STARTED to the first region with a RUNNING machine
+  local tpl=$1 mk=$2 R Z t0
+  for R in ${3//,/ }; do
+    Z=$(gcloud compute machine-types list --project "$PROJECT" --filter="name=$T AND zone~^$R-" \
+          --format='value(zone.basename())' 2>/dev/null | sort | paste -sd,)
+    [ -n "$Z" ] || { say "$R: no zone offers $T"; continue; }
+    # shape ANY: the group may place (and re-place) its one machine in any of these zones with capacity
+    gcloud compute instance-groups managed create "$NAME" --project "$PROJECT" --region "$R" --size 1 \
+      --template "$tpl" --zones "$Z" --target-distribution-shape any --instance-redistribution-type none > /dev/null \
+      || { say "$R: the group could not be created"; continue; }
+    say "$R ($Z, $mk): group created; waiting up to $START_WAIT_S s for a machine"
+    t0=$(date +%s)
+    while [ $(( $(date +%s) - t0 )) -lt "$START_WAIT_S" ]; do
+      running "$R" && { STARTED=$R; MARKET=$mk; return 0; }
+      sleep "${POLL_S:-15}"
+    done
+    say "$R: no $mk machine started in $START_WAIT_S s (capacity): deleting this group, next region"
+    gcloud compute instance-groups managed delete "$NAME" --region "$R" --project "$PROJECT" --quiet > /dev/null 2>&1 || true
   done
-  say "$R: no machine started in $START_WAIT_S s (capacity): deleting this group, next region"
-  gcloud compute instance-groups managed delete "$NAME" --region "$R" --project "$PROJECT" --quiet > /dev/null 2>&1 || true
-done
-if [ -z "$STARTED" ]; then
-  gcloud compute instance-templates delete "$NAME" --project "$PROJECT" --quiet > /dev/null 2>&1 || true
-  say "no region of $REGIONS started a machine: nothing runs (run $RUN_ID's code stays in the bucket; RESUME=$RUN_ID later)"; exit 1
+  return 1
+}
+STARTED=; MARKET=
+if [ "${SKIP_SPOT:-0}" != 1 ]; then template "$NAME" SPOT; try_regions "$NAME" spot "$REGIONS" || true; fi
+if [ -z "$STARTED" ] && [ -n "$ONDEMAND_REGIONS" ]; then
+  say "no spot capacity in $REGIONS: on-demand (about 10x the spot price) in $ONDEMAND_REGIONS"
+  template "$NAME-od" STANDARD; try_regions "$NAME-od" on-demand "$ONDEMAND_REGIONS" || true
 fi
-echo "{\"run_id\": \"$RUN_ID\", \"group\": \"$NAME\", \"region\": \"$STARTED\", \"type\": \"$T\", \"cloud\": \"gcp\"," \
+if [ -z "$STARTED" ]; then
+  for x in "$NAME" "$NAME-od"; do gcloud compute instance-templates delete "$x" --project "$PROJECT" --quiet > /dev/null 2>&1 || true; done
+  say "no region started a machine: nothing runs (run $RUN_ID's code stays in the bucket; RESUME=$RUN_ID later)"; exit 1
+fi
+echo "{\"run_id\": \"$RUN_ID\", \"group\": \"$NAME\", \"region\": \"$STARTED\", \"type\": \"$T\", \"market\": \"$MARKET\", \"cloud\": \"gcp\"," \
      "\"deadline_epoch\": $DEADLINE_EPOCH, \"max_launches\": $MAX_LAUNCHES, \"started\": \"$(date -u +%FT%TZ)\"}" \
   | store_cp - "$PREFIX/instance.json"
-say "machine running in $STARTED; Google starts it again after a preemption (in that region)"
+say "$MARKET machine running in $STARTED; a spot machine is started again after a preemption (in that region)"
 echo "RUN_ID=$RUN_ID"
 echo "  status:  bash carhybrid/cloud/status.sh gcp $RUN_ID"
 echo "  results: bash carhybrid/cloud/fetch.sh gcp $RUN_ID"
