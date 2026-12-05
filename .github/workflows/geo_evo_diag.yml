@@ -24,10 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         c:
-          - { name: viab, cmd: "python -W ignore -u verify/evo_diag.py viab out/viab" }
-          - { name: floating_L0008, cmd: "python -W ignore -u verify/evo_diag.py floating /tmp/evo_v1/genome_in/L0008.json out/floating_L0008" }
-          - { name: OL1, cmd: "python -W ignore -u verify/geo_verify.py organic OL1 out/OL1" }
-          - { name: OL4, cmd: "python -W ignore -u verify/geo_verify.py organic OL4 out/OL4" }
+          - { name: fitdiag_OL4, cmd: "python -W ignore carhybrid/genome.py csg carhybrid/evolve/org/genomes/OL4.json /tmp/OL4_in.json && python -W ignore -u verify/evo_diag.py fitdiag /tmp/OL4_in.json out/fitdiag_OL4" }
     steps:
       - name: room (free disk, 10 GB swap)
         run: |

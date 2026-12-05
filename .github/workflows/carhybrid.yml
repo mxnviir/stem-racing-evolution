@@ -134,8 +134,11 @@ jobs:
             else                                                # default: the rules as field operations (genome.rule_csg)
               python -W ignore carhybrid/genome.py csg "${{ matrix.case.genome }}" $G_IN || cp "${{ matrix.case.genome }}" $G_IN
             fi
-            python -W ignore carhybrid/make_car.py . --genome $G_IN /tmp/car > out/${{ matrix.case.name }}/make_car.log 2>&1
+            # GNU time: the build's peak memory and wall time in make_car.log (level-set builds peak near the 16 GB of
+            # a hosted runner: evo_v1 L0007 15.5 GB; a runner that dies leaves no rec.json, which evolve.py retries once)
+            /usr/bin/time -v python -W ignore carhybrid/make_car.py . --genome $G_IN /tmp/car > out/${{ matrix.case.name }}/make_car.log 2>&1
             RC0=$?
+            grep -E "Maximum resident set size|Elapsed \(wall" out/${{ matrix.case.name }}/make_car.log || true
             # the write-back (genome.fitback) records what it did in genome.json ("fitback": mirror, centre plane, fit);
             # if it fails the CSG input is kept, and the driver records that design's write-back as failed
             if [ -f /tmp/car/evo/body_half.stl ]; then

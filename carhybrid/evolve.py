@@ -540,9 +540,10 @@ def next_batch(S):
         # (an immigrant): breeding only from cars that all failed the referee narrows the search to their faults
         n_new, draws = 0, 0
         no_legal = not ranked(S, kind, 1)
+        no_parent = no_legal and not illegal_ranked(S, kind)   # nothing judged at all: fresh seeds only
         while len(mine) < J and draws < 4 * max(J, 1):
             draws += 1
-            if no_legal and n_new % 2 == 1:
+            if no_legal and (no_parent or n_new % 2 == 1):
                 gname = GENERATORS[int(rng.integers(len(GENERATORS)))]
                 lays = S.get("layouts") or []
                 child = GN.seed(kind, gname, rng, genes=lays[int(rng.integers(len(lays)))] if lays else None)
@@ -595,11 +596,12 @@ def ingest(S, Rs, evo):
             continue
         rec = load(D / "rec.json")
         pg = D / "genome.json"
-        if pg.exists() and rec is not None and cs["mode"] != "grad":
-            gb = GN.load(pg)
+        if pg.exists() and rec is not None and cs["mode"] != "grad" and (rec.get("legal") or rec.get("failed")):
+            gb = GN.load(pg)                                  # (a car the referee judged: its body was built)
             # what the write-back did on the runner (genome.fitback: the mirror, the centre plane, the fit's error),
             # and LOUDLY when it did not run (the job keeps the rule-CSG input as genome.json then)
-            r["fitback"] = gb.get("fitback") if gb.get("fitted_from_build") else {"failed": "no write-back: the CSG input kept"}
+            r["fitback"] = (gb.get("fitback") or {}) if gb.get("fitted_from_build") else \
+                {"failed": "no write-back: the CSG input kept"}
             fb = r["fitback"]
             if fb.get("failed") or str(fb.get("mirror", "union")) != "union" or \
                     (fb.get("centre_plane") or {}).get("frac_air", 0.0) > GN.CENTRE_AIR_MAX:
@@ -617,7 +619,7 @@ def ingest(S, Rs, evo):
             r["genome_given"] = rel(given)
             GN.save(GN.load(pg), ROOT / r["genome"])
             (camp_dir(S["campaign"]) / "shapes" / f"{gid}.npy").unlink(missing_ok=True)   # its cached shape is stale
-        if rec is not None:
+        if rec is not None and not r["frames"]:               # (a later frame's job does not rewrite a scored car)
             m = rec.get("mass") or {}
             r.update(legal=bool(rec.get("legal")) and not rec.get("failed"), car_g=m.get("car_g"),
                      race_mass_g=m.get("race_mass_g"), why=(rec.get("failed") or rec.get("why")))

@@ -149,8 +149,82 @@ def floating(genome, out):
     return 0
 
 
+def fitdiag(genome, out):
+    """Build a level-set genome, then look at the centre plane: where the written-back field reads air inside the built
+    car, what the half, its mirrored union and the two signed-distance routes say at those points."""
+    import trimesh
+    sys.path.insert(0, str(ROOT / "verify"))
+    import geo_verify as GV
+    out = Path(out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    R = {"genome": str(genome)}
+    car = out / "car"
+    p = subprocess.run([sys.executable, "-W", "ignore", str(ROOT / "carhybrid/make_car.py"), str(ROOT), "--genome",
+                        str(genome), str(car)], capture_output=True, text=True, timeout=3 * 3600)
+    R["build_rc"] = p.returncode
+    evo = car / "evo"
+    halves = GV.built_halves(evo)
+    meshes = list(halves.values())
+    m = trimesh.boolean.union(meshes, engine="manifold") if len(meshes) > 1 else meshes[0]
+    R["half"] = {"volume": float(m.volume), "watertight": bool(m.is_watertight), "bodies": len(m.split(only_watertight=False))}
+    info = {}
+    u = GN._mirror_whole(m, info)
+    R["mirror"] = info
+    import manifold3d as mf
+    M = mf.Manifold(mf.Mesh(vert_properties=np.asarray(u.vertices, np.float32), tri_verts=np.asarray(u.faces, np.uint32)))
+    R["union_pieces_mm3"] = sorted([round(q.volume(), 2) for q in M.decompose()])
+    R["union_split"] = len(u.split(only_watertight=False))
+    xs, zs = np.arange(60.0, 141.0, 2.0), np.arange(4.0, 24.0, 1.0)
+    X, Z = np.meshgrid(xs, zs, indexing="ij")
+    rows = {}
+    for y in (0.0, 0.25, 1.0, 2.0, 4.0):
+        Q = np.c_[X.ravel(), np.full(X.size, y), Z.ravel()]
+        occ = GV.inside_plane(halves, xs, max(y, 0.25), zs).ravel()
+        cu = u.contains(Q)
+        sd = trimesh.proximity.signed_distance(u, Q)
+        Qh = Q.copy(); Qh[:, 1] = np.maximum(Qh[:, 1], 1e-3)
+        ch = m.contains(Qh)
+        rows[str(y)] = {"n": int(len(Q)), "occupancy_inside": int(occ.sum()), "union_contains": int(cu.sum()),
+                        "half_contains": int(ch.sum()), "sd_pos": int((sd > 0).sum()),
+                        "occ_but_not_union": int((occ & ~cu).sum()), "occ_but_sd_le0": int((occ & (sd <= 0)).sum()),
+                        "half_but_not_union": int((ch & ~cu).sum()),
+                        "examples_occ_not_union": [[float(a), float(b), float(c)] for a, b, c in Q[occ & ~cu][:8]]}
+        print(y, json.dumps(rows[str(y)])[:600], flush=True)
+    R["plane"] = rows
+    # the cap: which part of the y = 0 plane the half's cap faces cover (area), and its faces near x 100, z 13
+    cap = (np.abs(m.vertices[:, 1]) < 1e-3)[m.faces].all(1)
+    R["cap_area_mm2"] = float(m.area_faces[cap].sum())
+    sl = m.section(plane_origin=[0, 0.0005, 0], plane_normal=[0, 1, 0])
+    R["section_y0.0005"] = None if sl is None else {"area": float(sl.to_planar()[0].area), "polys": len(sl.to_planar()[0].polygons_full)}
+    # both write-backs and the verify tool's centre-plane measure on each
+    g0 = json.loads(Path(genome).read_text())
+    gu = GN.fitback(g0, evo)
+    orig = GN._mirror_whole
+    GN._mirror_whole = lambda mm, inf: (inf.__setitem__("mirror_error", "forced"), None)[1]
+    gf = GN.fitback(g0, evo)
+    GN._mirror_whole = orig
+    R["fitback_union"], R["fitback_fallback"] = gu["fitback"], gf["fitback"]
+    cp = {}
+    GV.centre_plane({"union": gu, "fallback": gf}, halves, cp)
+    R["centre_plane"] = cp["centre_plane_y0"]
+    dump(out / "fitdiag.json", R)
+    try:
+        GV.fitback_png(out / "fitdiag_union.png", {"fitted": gu}, halves, rec_decoded(car), "union")
+        GV.fitback_png(out / "fitdiag_fallback.png", {"fitted": gf}, halves, rec_decoded(car), "fallback")
+    except Exception as e:  # noqa: BLE001
+        R["png_error"] = repr(e)
+    dump(out / "fitdiag.json", R)
+    return 0
+
+
+def rec_decoded(car):
+    return json.loads((Path(car) / "rec.json").read_text())["decoded"]
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
+    if a[0] == "fitdiag":
+        sys.exit(fitdiag(a[1], a[2]))
     if a[0] == "viab":
         sys.exit(viab(a[1]))
     if a[0] == "floating":

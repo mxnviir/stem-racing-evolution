@@ -301,9 +301,14 @@ def body_of(g, evo=None):
 
 
 # ------------------------------------------------------------------ viability: what the body alone decides before a build
+# Calibrated on GitHub (geo_evo_diag run 47547886747) against built verdicts: evo_v1 g0's S0003 (6 mm3 of nose; built:
+# "no nose ahead of Ref A"), S0004 (0.5 mm2 face, nose off the body; built: no glued face) and L0009 (53 mm2, 4.6 MPa;
+# the referee's 3.2 MPa) fail; every other evo_v1 seed and 17 of the 18 org seeds pass (smallest legal nose: OL1,
+# 1868 mm3). The stress estimate tracks the referee's: S0006 0.303 here, 0.305 MPa built.
 NOSE_MIN_MM3 = 800.0          # drawn nose (both halves) ahead of Ref A, in one piece with the section at Ref A
-NOSE_UTIL_MAX_MPA = 0.4       # the foam side of that section under the front wing's load case (nose_split.joint_stress,
-                              # the referee's nose_joint_bond_stress: 0.5 MPa), with room for rule CSG and the milling
+NOSE_UTIL_MAX_MPA = 0.5       # the foam side of that section under the front wing's load case (nose_split.joint_stress):
+                              # the referee's own limit (nose_split.FOAM_BOND_MPA; org OS6 reads 0.37 as asked, 0.50 after
+                              # rule CSG and was built legal, so no tighter margin)
 VIABLE_H_MM = 0.5             # the grid the checks sample the field on
 SEED_TRIES = 12               # draws of one generator before the team's own nose is blended in
 CHILD_TRIES = 4               # variations of one parent before the child slot goes to another tournament
