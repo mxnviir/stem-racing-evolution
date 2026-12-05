@@ -43,10 +43,16 @@ instance_id() {   # this machine's id on its cloud (heartbeat, self-termination)
        curl -s -m 5 -H "X-aws-ec2-metadata-token: $tok" http://169.254.169.254/latest/meta-data/instance-id ;;
   esac 2>/dev/null
 }
+end_group() {   # GCP managed group (DECISIONS Z29): delete the group (and with it this machine), so nothing is recreated
+  say "ending the managed instance group $GCP_MIG: $1"; push_status
+  gcloud compute instance-groups managed delete "$GCP_MIG" --region "$GCP_REGION" --quiet \
+    || gcloud compute instance-groups managed resize "$GCP_MIG" --region "$GCP_REGION" --size 0 --quiet
+}
 self_terminate() {   # AWS: shutdown terminates (launch.sh's shutdown behaviour); GCP / OCI: the machine deletes itself
   case "$CLOUD" in
-    gcp) local zone; zone=$(curl -s -m 5 -H "Metadata-Flavor: Google" http://metadata.google.internal/computeMetadata/v1/instance/zone | awk -F/ '{print $NF}')
-         gcloud compute instances delete "$(instance_id)" --zone "$zone" --quiet ;;
+    gcp) if [ -n "${GCP_MIG:-}" ]; then end_group "run ended"
+         else local zone; zone=$(curl -s -m 5 -H "Metadata-Flavor: Google" http://metadata.google.internal/computeMetadata/v1/instance/zone | awk -F/ '{print $NF}')
+              gcloud compute instances delete "$(instance_id)" --zone "$zone" --quiet; fi ;;
     oci) oci compute instance terminate --instance-id "$(instance_id)" --force --auth instance_principal ;;
   esac
   sync; shutdown -h now
@@ -97,6 +103,21 @@ finish() {
 store_cp "$PREFIX/status.json" "$W/status.json" > /dev/null 2>&1 || true   # a resumed run keeps its record
 status setup
 ( while :; do sleep 60; push_status; done ) & PUSHER=$!
+# GCP managed instance group of size 1 (carhybrid/cloud/gcp/launch.sh, DECISIONS Z29): Google recreates a preempted
+# machine by itself, and every machine starts here. It counts its launch (launches.txt in the run's folder), and ends
+# the group instead of running when the run is already DONE, after MAX_LAUNCHES launches, or past DEADLINE_EPOCH (the
+# run's hard stop, every relaunch included). A timer ends the group at the deadline while a case is running.
+if [ "$CLOUD" = gcp ] && [ -n "${GCP_MIG:-}" ]; then
+  if store_exists "$PREFIX/DONE"; then [ "${NO_POWEROFF:-0}" = 1 ] || end_group "the run is already DONE ($(store_cp "$PREFIX/DONE" - 2>/dev/null))"; exit 0; fi
+  LAUNCHES=$( { store_cp "$PREFIX/launches.txt" - 2>/dev/null || true; echo "$(date -u +%FT%TZ) $(instance_id)"; } )
+  echo "$LAUNCHES" | grep . | store_cp - "$PREFIX/launches.txt"; NLAUNCH=$(echo "$LAUNCHES" | grep -c .)
+  store_rm "$PREFIX/INTERRUPTED" 2>/dev/null || true       # the flag belongs to the machine before this one
+  LEFT=$(( ${DEADLINE_EPOCH:-0} - $(date +%s) ))
+  say "launch $NLAUNCH of ${MAX_LAUNCHES:-6}; the run's deadline in $(( LEFT / 60 )) min"
+  [ "$NLAUNCH" -gt "${MAX_LAUNCHES:-6}" ] && finish "failed: gave up after $(( NLAUNCH - 1 )) launches (MAX_LAUNCHES ${MAX_LAUNCHES:-6})"
+  [ "$LEFT" -le 0 ] && finish "stopped: the run's deadline had passed"
+  ( sleep "$LEFT"; say "the run's deadline is reached"; finish "stopped: the run's deadline (MAX_HOURS) was reached" ) & DEADLINER=$!
+fi
 # ---------------------------------------------------------------- spot interruption (AWS deploy 2026-11-30, owner:
 # "if it is given that you have 2 minutes remaining ... it actually saves all of the important stuff and then
 # terminates the instance"). EC2 posts spot/instance-action ~2 min before it reclaims a spot instance. Every 5 s this
@@ -187,7 +208,7 @@ gcp_watch() {
 WATCHER=
 if [ "$CLOUD" = aws ] && [ "${SPOT_WATCH:-1}" = 1 ]; then spot_watch & WATCHER=$!; fi   # its lines go to the instance log
 if [ "$CLOUD" = gcp ] && [ "${SPOT_WATCH:-1}" = 1 ]; then gcp_watch & WATCHER=$!; fi
-trap 'kill $PUSHER $WATCHER 2>/dev/null' EXIT
+trap 'kill $PUSHER $WATCHER ${DEADLINER:-} 2>/dev/null' EXIT
 say "run $RUN_ID on $(nproc) cores, $(awk '/MemTotal/{printf "%.0f", $2/1048576}' /proc/meminfo) GB RAM;" \
     "$(df -h / | awk 'NR==2{print $4}') disk free; hard stop after ${MAX_HOURS:-?} h"
 

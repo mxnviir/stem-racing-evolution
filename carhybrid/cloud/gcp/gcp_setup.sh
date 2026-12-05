@@ -2,7 +2,7 @@
 # One-time Google Cloud setup for the DAFoam runs (carhybrid/cloud/README.md). Run on your computer with gcloud logged
 # in (gcloud auth login) as a project owner. Idempotent.
 #
-#   PROJECT=<project id> BUCKET=<globally unique name> [REGION=us-central1] [GITHUB_REPO=owner/name] \
+#   PROJECT=<project id> BUCKET=<globally unique name> [REGION=northamerica-northeast2] [GITHUB_REPO=owner/name] \
 #     bash carhybrid/cloud/gcp/gcp_setup.sh
 #
 # Creates: the bucket (uniform access, public access prevented); a VPC network "carhybrid" with NO firewall rules (no
@@ -11,7 +11,7 @@
 # Actions (no key in GitHub) and a launcher service account. Writes ~/.config/carhybrid/gcp.env.
 set -euo pipefail
 : "${PROJECT:?set PROJECT}"; : "${BUCKET:?set BUCKET}"
-REGION=${REGION:-us-central1}
+REGION=${REGION:-northamerica-northeast2}
 CONF=${CONF:-$HOME/.config/carhybrid/gcp.env}
 say() { echo "[gcp_setup] $*"; }
 gcloud config set project "$PROJECT" > /dev/null
@@ -28,9 +28,14 @@ SA=carhybrid-dafoam@$PROJECT.iam.gserviceaccount.com
 gcloud iam service-accounts describe "$SA" > /dev/null 2>&1 || {
   gcloud iam service-accounts create carhybrid-dafoam --display-name "carhybrid DAFoam machines"; say "service account $SA created"; }
 gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member "serviceAccount:$SA" --role roles/storage.objectAdmin > /dev/null
-gcloud iam roles describe carhybridSelfDelete --project "$PROJECT" > /dev/null 2>&1 || \
+# a machine deletes itself, or (managed group of size 1, DECISIONS Z29) its own group when the run ends
+PERMS=compute.instances.delete,compute.instances.get,compute.zoneOperations.get,compute.instanceGroupManagers.get,compute.instanceGroupManagers.update,compute.instanceGroupManagers.delete,compute.regionOperations.get
+if gcloud iam roles describe carhybridSelfDelete --project "$PROJECT" > /dev/null 2>&1; then
+  gcloud iam roles update carhybridSelfDelete --project "$PROJECT" --permissions "$PERMS" --quiet > /dev/null
+else
   gcloud iam roles create carhybridSelfDelete --project "$PROJECT" --title "carhybrid: a machine deletes itself" \
-    --permissions compute.instances.delete,compute.instances.get,compute.zoneOperations.get > /dev/null
+    --permissions "$PERMS" > /dev/null
+fi
 gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA" \
   --role "projects/$PROJECT/roles/carhybridSelfDelete" --condition=None > /dev/null
 # ---- GitHub Actions (optional): Workload Identity Federation, restricted to one repository
@@ -62,7 +67,8 @@ PROJECT=$PROJECT
 BUCKET=$BUCKET
 SA_EMAIL=$SA
 NETWORK=carhybrid
-ZONES=$REGION-a,$REGION-b,$REGION-c,$REGION-f
+REGION=$REGION
+ZONES=$(gcloud compute zones list --filter="region~$REGION\$" --format="value(name)" | sort | paste -sd,)
 EOF
 say "config written to $CONF"; cat "$CONF"
 say "check the spot quota for the machine family (IAM & Admin -> Quotas: 'Preemptible CPUs' and the family's CPUs in $REGION)"
