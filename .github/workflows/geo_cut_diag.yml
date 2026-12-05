@@ -24,6 +24,7 @@ jobs:
           - { name: team_head, case: team, code: "" }
           - { name: B011_head, case: B011, code: "" }
           - { name: team_6e858240, case: team, code: 6e858240 }
+          - { name: B001_referee, case: "B001 --referee", code: "" }
     steps:
       - name: room (free disk, 10 GB swap)
         run: |
@@ -46,7 +47,7 @@ jobs:
         timeout-minutes: 110
         run: |
           mkdir -p out/${{ matrix.c.name }}
-          /usr/bin/time -v python -W ignore -u verify/cut_diag.py ${{ matrix.c.case }} out/${{ matrix.c.name }} 2>&1 | tee out/${{ matrix.c.name }}/diag.log | grep -v "^\[run_car" | tail -150
+          /usr/bin/time -v python -W ignore -u verify/cut_diag.py $(echo "${{ matrix.c.case }}" | cut -d" " -f1) out/${{ matrix.c.name }} $(echo "${{ matrix.c.case }}" | cut -s -d" " -f2-) 2>&1 | tee out/${{ matrix.c.name }}/diag.log | grep -v "^\[run_car" | tail -150
       - uses: actions/upload-artifact@v4
         if: always()
         with:

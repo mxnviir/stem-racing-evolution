@@ -1,6 +1,8 @@
 """Why exact_zones.cut_boxes refuses the team body (docs/VERIFY_2026-12-05.md). Runs on GitHub only.
 
-    python verify/cut_diag.py <case> <out>      case: team | B011 (bo_1's fastest refused car)
+    python verify/cut_diag.py <case> <out> [--referee]      case: team | B011 (bo_1's fastest refused car) | B001
+
+--referee: the whole build instead, with the referee's T8.8 / T5.6 measures recorded in detail (referee_diag).
 
 Builds the car with run_car.main in-process (the search build's arguments), with exact_zones.cut_boxes wrapped: at its
 first call the original runs as is, then every (tol, e) try is replayed outside it with each step's outcome recorded
@@ -29,8 +31,119 @@ os.chdir(ROOT / "car/build")
 import paths  # noqa: E402,F401
 import exact_zones as ez  # noqa: E402
 
-LAYOUTS = {"B011": [0.368582, 0.38425, 0.645082, 0.62689, 0.0, 0.328589, 0.367332, 0.83923, 0.102955, 0.400711,
+LAYOUTS = {"B001": [0.578209, 0.470991, 0.413903, 0.506909, 0.0, 0.709395, 0.465773, 0.945207, 0.237127, 0.577289,
+                    0.043933, 0.775342],
+           "B011": [0.368582, 0.38425, 0.645082, 0.62689, 0.0, 0.328589, 0.367332, 0.83923, 0.102955, 0.400711,
                     0.431209, 0.231301]}
+
+
+def run_car_args_of(case, out):
+    """run_car's arguments exactly as carhybrid/make_car.py <layout> zero builds the car (BO / team search): its
+    layout_car.build call, with the subprocess caught instead of run."""
+    sys.path.append(str(ROOT / "carhybrid"))            # last: the builder's own modules win any name clash
+    import layout_car as LC
+    import layout_genes as LG
+    import make_car as MC
+    x = LG.x_default() if case == "team" else np.asarray(LAYOUTS[case], float)
+    d = LG.decode(x, None)
+    rw, fw = MC.genome_parts(d, None, None)
+    got = {}
+
+    class Caught(Exception):
+        pass
+
+    def fake_run(a, **_k):
+        got["args"] = list(a)
+        raise Caught()
+
+    real = LC.subprocess.run
+    LC.subprocess.run = fake_run
+    try:
+        LC.build(x, out, rwing=rw, fwing=fw)
+    except Caught:
+        pass
+    finally:
+        LC.subprocess.run = real
+    a = got["args"]
+    assert a[3].endswith("run_car.py"), a[:5]
+    return a[4:]
+
+
+def referee_diag(R, args, out):
+    """The whole build, with the referee's T8.8 (_hidden_from_front) and T5.6 (_volume_in on the +-150 mm slab)
+    measures recorded in detail: which solid blocks which wing points and where; which body pieces sit round the
+    cartridge and where; and what chamber_measures found."""
+    import legality as L
+    import trimesh
+    D = R.setdefault("referee", {"hidden": [], "slab": [], "chamber": []})
+    h0, v0, c0 = L._hidden_from_front, L._volume_in, L.chamber_measures
+
+    def hidden(pts, ahead, what):
+        res = h0(pts, ahead, what)
+        dirs = np.tile([-1.0, 0.0, 0.0], (len(pts), 1))
+        rec = {"what": what, "n_pts": int(len(pts)), "note": res.get("note"), "by": {}}
+        anyb = np.zeros(len(pts), bool)
+        for n, m in ahead.items():
+            b = m.ray.intersects_any(pts + dirs * 1e-3, dirs)
+            anyb |= b
+            if b.any():
+                P = pts[b]
+                loc, ri, _ = m.ray.intersects_location(P + dirs[:len(P)] * 1e-3, dirs[:len(P)], multiple_hits=False)
+                gap = (P[ri, 0] - loc[:, 0]) if len(loc) else np.zeros(0)
+                try:
+                    sd = trimesh.proximity.signed_distance(m, P[:400])
+                except Exception:                           # noqa: BLE001
+                    sd = np.zeros(0)
+                rec["by"][n] = {"n": int(b.sum()), "pts_bounds": np.round([P.min(0), P.max(0)], 2).tolist(),
+                                "pts_sample": np.round(P[:12], 2).tolist(),
+                                "hit_gap_mm": [round(float(q), 3) for q in np.percentile(gap, [0, 50, 100])] if len(gap) else None,
+                                "signed_dist_to_blocker_mm": [round(float(q), 3) for q in np.percentile(sd, [0, 50, 100])] if len(sd) else None,
+                                "blocker_bounds": np.round(m.bounds, 2).tolist()}
+        rec["pts_bounds"] = np.round([pts.min(0), pts.max(0)], 2).tolist() if len(pts) else None
+        rec["n_blocked"] = int(anyb.sum())
+        D["hidden"].append(rec)
+        return res
+
+    def volume_in(mesh, region):
+        v = v0(mesh, region)
+        try:
+            ext = region.extents
+            if ext[1] >= 299.0 and v > 1e-3:
+                i = trimesh.boolean.intersection([mesh, region], engine="manifold")
+                ps = sorted(i.split(only_watertight=False), key=lambda p: -abs(p.volume))[:6]
+                D["slab"].append({"v_mm3": round(v, 3), "region_x": np.round(region.bounds[:, 0], 3).tolist(),
+                                  "mesh_bounds": np.round(mesh.bounds, 3).tolist(),
+                                  "pieces": [{"v": round(abs(p.volume), 3), "bounds": np.round(p.bounds, 3).tolist()} for p in ps]})
+        except Exception as e:                              # noqa: BLE001
+            D["slab"].append({"error": repr(e)[:300]})
+        return v
+
+    def chamber(body_mm):
+        ch = c0(body_mm)
+        D["chamber"].append({"ch": ch, "body_x_max": float(body_mm.bounds[1, 0])})
+        return ch
+
+    L._hidden_from_front, L._volume_in, L.chamber_measures = hidden, volume_in, chamber
+    import run_car
+    t0 = time.time()
+    try:
+        run_car.main(args)
+    except SystemExit as ex:
+        R["exit"] = str(ex.code)
+    except Exception:                                           # noqa: BLE001
+        R["error"] = traceback.format_exc()[-3000:]
+    R["s"] = round(time.time() - t0)
+    sp = out / "evo" / "summary.json"
+    if sp.exists():
+        S = json.loads(sp.read_text())
+        c = (S.get("legality") or {}).get("checks") or {}
+        R["checks"] = {k: v for k, v in c.items() if k.startswith(("T5.", "T8.8", "T9.7"))}
+        R["failed"] = ((S.get("legality") or {}).get("summary") or {}).get("failed")
+        R["refused"] = S.get("refused")
+    (out / "cut_diag.json").write_text(json.dumps(R, indent=1, default=str))
+    print("[cut_diag] referee", json.dumps({"failed": R.get("failed"), "hidden": [(h["what"], h["note"], {k: v["n"] for k, v in h["by"].items()}) for h in D["hidden"]],
+                                            "slab": [(s.get("v_mm3"), [p["bounds"] for p in s.get("pieces", [])][:2]) for s in D["slab"]]}, default=str))
+    return 0
 
 
 def piece_info(m):
@@ -99,13 +212,12 @@ def attempt(g, body0, tol, e, new_zones, seat_e):
 
 def main():
     case, out = sys.argv[1], Path(sys.argv[2]).resolve()
+    referee = "--referee" in sys.argv
     out.mkdir(parents=True, exist_ok=True)
-    import layout_car as LC
-    import layout_genes as LG
-    x = LG.x_default() if case == "team" else np.asarray(LAYOUTS[case], float)
-    d = LG.decode(x, None)
-    args = LC.run_car_args(d, out / "evo")[3:]          # drop python, -W ignore, run_car.py
+    args = run_car_args_of(case, out / "evo")
     R = {"case": case, "args": [a if len(a) < 200 else a[:197] + "..." for a in args], "calls": []}
+    if referee:
+        return referee_diag(R, args, out)
     orig = ez.cut_boxes
 
     def wrapped(g, mesh):
