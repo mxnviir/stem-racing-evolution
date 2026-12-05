@@ -328,6 +328,8 @@ def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=
     import layout_genes as LG
     import race
     c = copy.deepcopy(g)
+    c.pop("support_anchor", None)
+    c.pop("fitted_from_build", None)
     ops = []
     if rng.random() < p_layout:
         x = np.asarray(c["genes"], float)
@@ -394,7 +396,8 @@ def _body_move(c, op, rng, strength):
         else:
             dlt = rng.normal(0, 0.8 * strength)
             T += dlt; B -= dlt; S += dlt
-        b["top"], b["bottom"], b["side"] = T.ravel().tolist(), B.ravel().tolist(), np.maximum(S, 0).ravel().tolist()
+        S_out = S if b.get("bspline") else np.maximum(S, 0)
+        b["top"], b["bottom"], b["side"] = T.ravel().tolist(), B.ravel().tolist(), S_out.ravel().tolist()
     else:
         import levelset_body as lsb
         L = lsb.LevelSetBody.from_dict(b)
@@ -421,6 +424,8 @@ def crossover(a, b, rng, evo=None):
     assert a["kind"] == b["kind"]
     builder(evo)
     c = copy.deepcopy(a)
+    c.pop("support_anchor", None)
+    c.pop("fitted_from_build", None)
     x = np.where(rng.random(len(a["genes"])) < 0.5, a["genes"], b["genes"])
     c["genes"] = [float(v) for v in x]
     if a.get("support_field") and b.get("support_field"):   # each wing's support field from either parent
@@ -645,19 +650,34 @@ def fitback(g, car_dir):
                 m = trimesh.util.concatenate(meshes)
         else:
             m = meshes[0]
+        # F07: mirror half-body across y = 0 (removing the internal y = 0 symmetry cap) BEFORE signed_distance.
+        # Measuring signed_distance on the capped right-half mesh set sd = 0 at y = 0 inside the solid fuselage,
+        # which spline_filter turned into a positive-air sheet (+0.16..+0.20 mm) down y = 0 on 100% of fitted cars.
+        m_left = m.copy()
+        m_left.apply_scale([1.0, -1.0, 1.0])
+        m_left.invert()
+        try:
+            m_full = trimesh.boolean.union([m, m_left], engine="manifold")
+            if m_full is None or m_full.is_empty:
+                m_full = m
+        except Exception:  # noqa: BLE001
+            m_full = m
         n = L.shape
         X, Y, Z = np.meshgrid(*[L.origin[a] + L.h * np.arange(n[a]) for a in range(3)], indexing="ij")
         P = np.c_[X.ravel(), np.abs(Y.ravel()), Z.ravel()]
-        lo, hi = m.bounds[0] - 3 * L.h, m.bounds[1] + 3 * L.h
+        lo, hi = m_full.bounds[0] - 3 * L.h, m_full.bounds[1] + 3 * L.h
         near = np.all((P >= lo) & (P <= hi), axis=1)
         f = np.full(len(P), 3.0 * L.h)                       # far from the car: air, capped
-        sd = np.concatenate([trimesh.proximity.signed_distance(m, P[near][i:i + 4000])
+        sd = np.concatenate([trimesh.proximity.signed_distance(m_full, P[near][i:i + 4000])
                              for i in range(0, int(near.sum()), 4000)]) if near.any() else np.zeros(0)
         f[near] = np.clip(-sd, -3.0 * L.h, 3.0 * L.h)       # trimesh: + inside; the field: - inside
         from scipy import ndimage
-        C = ndimage.spline_filter(f.reshape(n), order=3, mode="nearest")
+        f3 = f.reshape(n)
+        if abs(L.origin[1] + L.h) < 1e-6 and n[1] >= 3:
+            # Mirror j = 0 from j = 2 before spline_filter so C[:, 0, :] == C[:, 2, :] holds naturally.
+            f3[:, 0, :] = f3[:, 2, :]
+        C = ndimage.spline_filter(f3, order=3, mode="nearest")
         if abs(L.origin[1] + L.h) < 1e-6 and C.shape[1] >= 3:
-            # Enforce C^2 symmetry across y = 0 (j = 1 sits on y = 0, j = 0 mirrors j = 2).
             C[:, 0, :] = C[:, 2, :]
         g["body"] = L.with_coef(C).as_dict()
     g["fitted_from_build"] = True

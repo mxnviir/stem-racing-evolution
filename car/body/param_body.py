@@ -302,9 +302,10 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, bp: BodyParams,
     # it, it made a 0.8 mm step in the body's top 2-3 mm behind Ref A. Saved and restored in _build_parametric_body
     # so the module global never leaks across builds.
     _old_t851_aft = up.T851_CAP_AFT_MM
-    up.T851_CAP_AFT_MM = 0.0 if nose_split is not None else 1.0
+    _t851_aft = 0.0 if nose_split is not None else 1.0
+    up.T851_CAP_AFT_MM = _t851_aft
     try:
-        return _build_inner(
+        g = _build_inner(
             W_mm, x_front_mm, d_halo_mm, bp,
             target_body_kg=target_body_kg, machinable=machinable,
             skin_offset_mm=skin_offset_mm, field_mm=field_mm,
@@ -312,6 +313,10 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, bp: BodyParams,
             cargo_placement=cargo_placement, lattice=lattice,
             freeform=freeform, nose_split=nose_split,
         )
+        # F16: persist t851_cap_aft_mm on the UnifiedGeometry instance so extract_half_surface / exact_zones
+        # still sees 0.0 after finally restores the module global.
+        g.t851_cap_aft_mm = _t851_aft
+        return g
     finally:
         up.T851_CAP_AFT_MM = _old_t851_aft
 
@@ -735,6 +740,7 @@ def _shave_to(g, target_kg: float, mass, spacing_m: float, XYZ, tol_kg: float | 
         exact_zones.stamp(h, *XYZ)
         _drop_islands(h)
         _close_pinches(h, spacing_m)
+        up.enforce_symmetry(h)
         return h
 
     tol_kg = SIZING_TOL_KG if tol_kg is None else tol_kg

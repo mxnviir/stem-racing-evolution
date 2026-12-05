@@ -147,6 +147,12 @@ def main(evo, layout, u_s, out, grid=None, wing=None):
     if not rec.get("legal") or "cfd" not in rec:
         return 2
     r = subprocess.run([sys.executable, str(HERE / "adapt.py"), str(car), str(out / "cfd")])
+    if r.returncode != 0:
+        # F18: do not leave rec.json claiming legal=True if adapt.py failed
+        rec["legal"] = False
+        rec["adapt_failed"] = True
+        rec.setdefault("failed", []).append(f"adapt.py failed ({r.returncode})")
+        (out / "rec.json").write_text(json.dumps(rec, indent=1, default=float))
     return r.returncode
 
 
@@ -173,7 +179,13 @@ def main_genome(evo, genome_path, out):
     print(json.dumps({k: rec.get(k) for k in ("legal", "failed", "why", "mass", "build_s")}, default=float)[:1500])
     if not rec.get("legal") or "cfd" not in rec:
         return 2
-    return subprocess.run([sys.executable, str(HERE / "adapt.py"), str(car), str(out / "cfd")]).returncode
+    r = subprocess.run([sys.executable, str(HERE / "adapt.py"), str(car), str(out / "cfd")])
+    if r.returncode != 0:
+        rec["legal"] = False
+        rec["adapt_failed"] = True
+        rec.setdefault("failed", []).append(f"adapt.py failed ({r.returncode})")
+        (out / "rec.json").write_text(json.dumps(rec, indent=1, default=float))
+    return r.returncode
 
 
 if __name__ == "__main__":

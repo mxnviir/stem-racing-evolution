@@ -45,11 +45,15 @@ _B, _A = np.polyfit(np.asarray(DIGITISED_DZ_MM), np.asarray(DIGITISED_T_S), 1)
 
 
 def factor(dz_mm: float) -> tuple[float, float]:
-    """(f, df/d dz per mm) at a COM-to-thrust distance dz (mm, thrust above COM positive)."""
+    """(f, df/d dz per mm) at a COM-to-thrust distance dz (mm, thrust above COM positive).
+    F09: clip |dz_mm| symmetrically so a COM rising ABOVE the thrust line (dz < 0) is penalized
+    symmetrically rather than receiving the maximum -10.1% speed bonus."""
     if not ENABLED:
         return 1.0, 0.0
     lo, hi = DZ_RANGE_MM
-    inside = lo <= dz_mm <= hi
-    d = min(max(dz_mm, lo), hi)
+    ad = abs(dz_mm)
+    inside = lo <= ad <= hi
+    d = min(max(ad, lo), hi)
     den = _A + _B * DZ_REF_MM
-    return float((_A + _B * d) / den), float(_B / den if inside else 0.0)
+    sgn = 1.0 if dz_mm >= 0.0 else -1.0
+    return float((_A + _B * d) / den), float((_B / den) * sgn if inside else 0.0)

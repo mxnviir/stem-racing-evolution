@@ -203,7 +203,12 @@ def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None, 
         d2 = dataclasses.replace(d, z_mm=float(dp["z_mm"]), te_gap_mm=float(dp["te_gap_mm"]),
                                  chord_mm=float(dp["chord_mm"]), tip_y_mm=r["info"]["tip_y_mm"] + short + MARGIN_MM + 0.2)
         r2 = _build_once(d2, nose_half_m, x_front_mm, wheel, body_half_m, judged_nose_m)
-        if min(r2["gates"].values()) <= min(r["gates"].values()):
+        # F11: accept if T8.6.1 improved and no other gate got materially worse (don't let an unrelated worse gate block it)
+        g1, g2 = r["gates"], r2["gates"]
+        improved = g2.get("T8.6.1_fw_segment", -99.0) > g1.get("T8.6.1_fw_segment", -99.0) + 1e-3
+        other_worse = any(g2.get(k, -99.0) < min(0.0, g1.get(k, 0.0)) - 1e-3
+                          for k in set(g1) | set(g2) if k != "T8.6.1_fw_segment")
+        if not improved or other_worse:
             break
         r2["info"]["tip_moved_for_T8.6.1_mm"] = r["info"].get("tip_moved_for_T8.6.1_mm", 0.0) + short + MARGIN_MM + 0.2
         if "placed_for_T8.7" in r["info"]:
@@ -212,7 +217,7 @@ def build(d: FrontWingDesign, nose_half_m, x_front_mm, wheel, body_half_m=None, 
     return r
 
 
-T87_PARTS = ("T8.7_fw_nose", "T8.7_fw_body")
+T87_PARTS = ("T8.7_fw_nose", "T8.7_fw_body", "T6.1_fw_tether_corridor")
 PLACE_MAX_BUILDS = 20       # the placement search builds at most this many wings, keeping its best (hard seeds took 20-45 min
                             # at ~32); a count, not a clock, so the same genome always gets the same wing
 T87_MOVES = ((-1.0, 0.0), (1.0, 0.0), (-2.0, 0.0), (2.0, 0.0), (0.0, 2.0), (0.0, 4.0), (-2.0, 2.0), (2.0, 2.0))
@@ -492,9 +497,12 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
     # 4000 and read 4.91 mm at the referee, geo_fix8)
     pts, _ = trimesh.sample.sample_surface(wing, 8000, seed=5)
     g["T8.7_fw_track"] = float(wing.bounds[0, 2]) - CLEAR_MM
+    g["T3.4_fw_width_max"] = HALF_WIDTH_MAX_MM - float(b[1, 1])
     xa, y_in, R = wheel
     g["T8.7_fw_wheel"] = (xa - R) - float(b[1, 0]) - CLEAR_MM
-    exempt_r = JOINT_EXEMPT_MM - MARGIN_MM
+    # F10: match the referee's exact 5.5 mm joint exemption radius (legality.py:361) so P4.T8.7_fw_nose
+    # never falsely rejects a car whose referee T8.7_front_wing_clear_air_all_parts passes.
+    exempt_r = JOINT_EXEMPT_MM
     worst = []
 
     def clear_of(part, joining=None):
@@ -534,10 +542,17 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
         except Exception:  # noqa: BLE001
             front = trimesh.util.concatenate([nose, pyl])
     # wing buried in the nose or the body that holds it is the joint, not surface the air meets (the referee drops it)
+    # F10: mirror body_half_m across y = 0 (matching legality.py's full machined_body) so the y = 0 cap does not
+    # suppress buried-point filtering for foam-nose centreline points.
     for holder in [front] + ([body_half_m] if body_half_m is not None else []):
         h = holder
         if holder is body_half_m:
-            h = body_half_m.copy(); h.apply_scale(1e3)
+            h_r = body_half_m.copy(); h_r.apply_scale(1e3)
+            h_l = h_r.copy(); h_l.apply_scale([1.0, -1.0, 1.0]); h_l.invert()
+            try:
+                h = trimesh.boolean.union([h_r, h_l], engine="manifold")
+            except Exception:  # noqa: BLE001
+                h = h_r
         try:
             pts = pts[_chunked(lambda q: trimesh.proximity.signed_distance(h, q), pts) <= 0.05]
         except Exception:  # noqa: BLE001
@@ -548,13 +563,14 @@ def measure(d, wing, pyl, nose, ref_a, wheel, body_half_m, info) -> dict:
     from geometry_contract import TETHER_LINE_Z_MM as _TL
     band = trimesh.creation.box(bounds=[[float(b[0, 0]) - 50.0, -1.3, _TL - 1.3], [ref_a + 1.0, 1.3, _TL + 1.3]])
     vol = 0.0
+    t61_err = False
     for m in [wing] + ([pyl] if pyl is not None else []):
         try:
             x = trimesh.boolean.intersection([m, band], engine="manifold")
             vol += abs(float(x.volume)) if x is not None and not x.is_empty else 0.0
         except Exception:  # noqa: BLE001
-            pass
-    g["T6.1_fw_tether_corridor"] = -vol if vol > 1e-3 else 1.0
+            t61_err = True
+    g["T6.1_fw_tether_corridor"] = -vol if vol > 1e-3 else (-1.0 if t61_err else 1.0)
     # what T8.7 was measured on (mm), to set beside the files the referee reads
     info["fw_t87_inputs"] = {"nose_bounds": np.round(front.bounds, 2).tolist(), "nose_mm3": round(float(abs(front.volume)), 1),
                              "wing_bounds": np.round(wing.bounds, 2).tolist(), "wing_mm3": round(float(abs(wing.volume)), 1),

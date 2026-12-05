@@ -556,7 +556,8 @@ def default_rule_envelope() -> "RuleEnvelope":
     a 3.15mm-radius tool can actually enter.
     """
     return RuleEnvelope(
-        y_body_half_m=0.028,
+        # F01: allow full 65.0 mm Model Block width (32.5 mm half-width) instead of artificial 56 mm chop.
+        y_body_half_m=0.0325,
         y_nose_half_m=0.015,
         y_sidepod_inner_m=0.028,
         # BLOCK-LIMITED (2026-09-25). The milled body must come out of the

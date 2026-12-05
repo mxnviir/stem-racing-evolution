@@ -497,19 +497,31 @@ def main(argv=None):
         S["refused"] = {"reason": why, "car_mass_g": manufactured_mass_kg(asm) * 1e3, "body": S["body"].get("body_targets_g")}
         (out / "summary.json").write_text(json.dumps(S, indent=2, default=str))
         raise SystemExit(f"car refused: {why}")
-    # Refuse an uncut body mesh (exact_zones.cut_boxes failed all retries): never judge an uncut mesh as legal.
-    if (S["body"].get("build") or {}).get("cut_failed"):
-        S["refused"] = {"reason": "exact_zones.cut_boxes failed; body left uncut"}
+    # Refuse an uncut body mesh (exact_zones.cut_boxes failed all retries or fell back to new_zones=False):
+    # never judge an uncut or partially-cut mesh as legal (F13).
+    _br = S["body"].get("build") or {}
+    if _br.get("cut_failed") or _br.get("cut_exact_new_zones") is False:
+        reason = ("exact_zones.cut_boxes failed; body left uncut" if _br.get("cut_failed")
+                  else "exact_zones.cut_boxes fell back to new_zones=False (bore/T7.9/T8.5.1 left uncut)")
+        S["refused"] = {"reason": reason}
         (out / "summary.json").write_text(json.dumps(S, indent=2, default=str))
-        raise SystemExit("car refused: exact_zones.cut_boxes failed; body left uncut")
+        raise SystemExit(f"car refused: {reason}")
     S["wheels"] = asm["wheel_design"]
     S["parts_mass_g"] = asm["parts_mass_g"]
 
     ms = mass_state(geom, asm)
     if a.ballast_g:
         import ballast as _b
-        ms = _b.add_to_state(ms, a.ballast_g * 1e-3, (a.x_front - 16.0) / 1e3, a.d_halo)
-        ms.update(ballast_g=a.ballast_g, capacity_g=_b.capacity_kg("lead") * 1e3)
+        # F16: run_car's ms dict uses grams/mm (total_g, com_x_mm, com_z_mm), not kg/m; add explicit ballast cleanly.
+        b_g = float(a.ballast_g)
+        bx_m, bz_m = _b.slot_centroid_m((a.x_front - 16.0) / 1e3, a.d_halo, b_g, "lead")
+        m0 = ms["total_g"]
+        m1 = m0 + b_g
+        ms["com_x_mm"] = (ms["com_x_mm"] * m0 + bx_m * 1e3 * b_g) / m1
+        ms["com_z_mm"] = (ms["com_z_mm"] * m0 + bz_m * 1e3 * b_g) / m1
+        ms["total_g"] = m1
+        ms["competition_mass_g"] = ms["competition_mass_g"] + b_g
+        ms.update(ballast_g=b_g, capacity_g=_b.capacity_kg("lead") * 1e3)
     ms["manufactured_mass_g"] = manufactured_mass_kg(asm) * 1e3
     S["mass"] = {k: v for k, v in ms.items() if not k.startswith("_")}
     # Even triangles in the files that get made, once sizing has settled.

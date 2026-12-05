@@ -138,8 +138,8 @@ def wing_start(evo, layout, names):
     import repo_paths; repo_paths.add()
     import layout_genes as LG
     P = {q["name"]: q for q in json.loads((evo / "search" / "layout" / "layout_params.json").read_text())["params"]}
-    d = LG.decode(MC.genes_of(evo, layout))
     gen = MC.genome_of(layout)
+    d = LG.decode(MC.genes_of(evo, layout), gen.get("shape") if gen else None)
     rw = MC.rear_wing_of(d, gen["wing"]) if gen and gen.get("wing") else d["rwing"]
     ranges, s0 = {}, []
     for nm in names:
@@ -359,8 +359,7 @@ def gate_problem(D, A):
     fa = load(D / "fine_adjoint.json") or {}
     if fa.get("F1_pass") is False:
         return "gate", f"F1 (DAFoam's primal vs the score's drag) missed: {fa.get('F1_dafoam_vs_pipeline_drag')}"
-    if fa.get("F2_pass") is False or (st is not None and st.get("pass") is False):
-        return "gate", f"F2 (steadiness) missed: span {fa.get('F2_span_mN', (st or {}).get('span_mN'))} mN"
+    # F2 (steadiness) is diagnostic on production 2.1M meshes (DECISIONS Z25), not a hard gate.
     gm = {f: v.get("converged") for f, v in ((ds or {}).get("gmres") or {}).items() if isinstance(v, dict)}
     # F3 is the drag solve (a lift-only miss is handled in fine_adjoint.sh: lift dropped from the gradient)
     if fa.get("F3_pass") is False or (gm.get("D", True) is False if "D" in gm else any(v is False for v in gm.values())):

@@ -85,7 +85,8 @@ def with_theta(design, name, value):
 def topology(info):
     st = info.get("struts") or []
     return (bool(info.get("supported")), tuple(round(float(p.get("root", 1.0)), 2) for p in st),
-            round(float(info.get("moved_forward_for_supports_mm", 0.0)), 3))
+            round(float(info.get("moved_forward_for_supports_mm", 0.0)), 3),
+            round(float(info.get("narrowed_for_supports_mm", 0.0)), 3))
 
 
 CHUNK = 1500              # points per proximity query (trimesh's candidate-face memory limit on the dense struts)

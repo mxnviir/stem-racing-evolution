@@ -102,7 +102,7 @@ def print_first(arm):
 
 
 def arm_done(arm):
-    for p in EVO.glob("*/bilevel.json"):
+    for p in sorted(EVO.glob("*/bilevel.json")):
         S = load(p)
         hit = [g for g, r in S["ind"].items() if r.get("arm") == arm]
         if hit:

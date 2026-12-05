@@ -252,7 +252,7 @@ def wheel_keepclear_mask(region, W_mm: float, x_front_mm: float) -> np.ndarray:
     """
     from geometry_contract import (
         FRONT_WHEEL_INNER_Y_M, REAR_WHEEL_INNER_Y_M, WHEEL_CLEARANCE_M,
-        WHEEL_WIDTH_M, R_WHEEL_M,
+        FRONT_WHEEL_WIDTH_M, REAR_WHEEL_WIDTH_M, R_WHEEL_M,
     )
 
     # A dedicated keep-out ON TOP of the 2 mm assembly clearance. With only the
@@ -275,15 +275,15 @@ def wheel_keepclear_mask(region, W_mm: float, x_front_mm: float) -> np.ndarray:
 
     mask = np.zeros(region.shape, dtype=bool)
     axles = (
-        (x_front_m, FRONT_WHEEL_INNER_Y_M),
-        (rear_axle_m, REAR_WHEEL_INNER_Y_M),
+        (x_front_m, FRONT_WHEEL_INNER_Y_M, FRONT_WHEEL_WIDTH_M),
+        (rear_axle_m, REAR_WHEEL_INNER_Y_M, REAR_WHEEL_WIDTH_M),
     )
-    for axle_x, inner_y in axles:
+    for axle_x, inner_y, wheel_w in axles:
         # x-footprint of the wheel disc, plus clearance + keep-out margin
         in_x = (np.abs(xs - axle_x) <= r_clear)[:, None, None]
-        # y-band: necked well INSIDE the inner face, out past the wheel
+        # y-band: necked inside the inner face, out past the wheel's own width (F01: front 13.25 mm, rear 17.25 mm)
         y0 = inner_y - WHEEL_CLEARANCE_M - keepout
-        y1 = inner_y + WHEEL_WIDTH_M + WHEEL_CLEARANCE_M
+        y1 = inner_y + wheel_w + WHEEL_CLEARANCE_M
         in_y = ((np.abs(ys) >= y0) & (np.abs(ys) <= y1))[None, :, None]
         # full height: nothing above or below the wheel (top/bottom visibility)
         mask |= in_x & in_y
@@ -563,7 +563,7 @@ def build_unified_geometry(
         hw_inputs = compute_default_fixed_hardware_inputs(
             W_mm, x_front_mm, d_halo_mm,
             bv.ref_plane_A_m, bv.ref_plane_B_m,
-            rear_face_x_m=bv.rearpod.x_max_m(),
+            rear_face_x_m=min(bv.rearpod.x_max_m(), bv.ref_plane_B_m + re.rearpod_max_length_m),
         )
         hw_inputs["body_grid_shape"] = region.shape
         hw_inputs["body_grid_origin_m"] = region.origin_m
@@ -666,8 +666,9 @@ def build_unified_geometry(
         # Clip grow_cells=1 to exact cargo z-layers so it never bleeds upward into the halo pocket.
         cargo_grown[:, :, ~cargo_solid.any(axis=(0, 1))] = False
         hard_solid |= cargo_grown
-        hard_solid |= _marking_room_mask(region, cargo_solid, bv.ref_plane_A_m * 1e3, d_halo_mm)
-        hard_solid |= _axle_support_mask(region, x_front_mm, W_mm)
+        # F01: do NOT stamp non-regulation cuboids (_marking_room_mask 55 mm T4.6 brick / floor-to-rim T4.7 wall
+        # and _axle_support_mask centerline bars) into hard_solid; legality.py checks T4.6/T4.7 directly so organic
+        # bodies (drooping noses, raised underfloors, slim monocoques) are not forced into rectangular bricks.
 
     # T5.5's safety zone: model block that must remain around the chamber.
     # Without it the optimiser carved the pocket away and left the cartridge
@@ -837,13 +838,14 @@ def build_rule_masks(geom: "UnifiedGeometry"):
     x_ref_a = geom.landmarks["ref_plane_A_m"] * 1e3
     aft = T851_CAP_AFT_MM + d * 1e3 if T851_CAP_AFT_MM > 0 else 0.0      # (evo_patches/nose_material.py)
     air = (X <= x_ref_a + aft) & ((np.abs(Y) > 14.5) | (Z > 24.5))
-    solid = (np.abs(Y) <= 4.0) & (Z >= 9.0) & (Z <= 18.0) & (X >= x_ref_a) & (X <= x_ref_a + 2.0)
+    # F01: keep only the 3 mm machined floor strictly under the halo pocket (z in [z_min - 3.5, z_min]);
+    # removed the non-regulation Ref A stub (|y|<=4, z=9..18), 11 mm under-halo block (z=13..24), and
+    # behind-halo rectangular step (z=13..28) that blocked organic underfloor tunnels and drooping noses.
     pk = compute_halo_pocket_box_m(geom.landmarks["ref_plane_A_m"], geom.d_halo_mm)
     in_y = np.abs(Y) <= min(-pk["y_min_m"], pk["y_max_m"]) * 1e3 - 1.5
-    under = (Z >= 13.0) & (Z < pk["z_min_m"] * 1e3 - 1e-6)
-    solid |= (X >= pk["x_min_m"] * 1e3 + 1.5) & (X <= pk["x_max_m"] * 1e3 - 1.5) & in_y & under
-    xe = pk["x_max_m"] * 1e3
-    solid |= (X >= xe - 3.0) & (X <= xe + 6.0) & in_y & (under | ((X > xe + 2.5) & (Z >= 13.0) & (Z <= 28.0)))
+    z_floor_top = pk["z_min_m"] * 1e3
+    under = (Z >= z_floor_top - 3.5) & (Z < z_floor_top - 1e-6)
+    solid = (X >= pk["x_min_m"] * 1e3 + 1.5) & (X <= pk["x_max_m"] * 1e3 - 1.5) & in_y & under
     # abs(Y) on float cell coordinates is not exactly symmetric: a limit on a grid line
     # (|y| <= 4 on a 2 mm grid) kept the cell on one side only. Mirror, like every other mask.
     return _mirror_right_onto_left(air), _mirror_right_onto_left(solid)
@@ -1125,7 +1127,8 @@ def extract_half_surface(geom: UnifiedGeometry):
         if mesh.is_watertight:
             break
     # Smoothing rounds zone edges into the zones (the block slot's corners): put them back.
-    try:
+    # Only skip on bare synthetic test geometries that genuinely lack layout landmarks.
+    if getattr(geom, "landmarks", None) and getattr(geom, "d_halo_mm", None) is not None:
         import exact_zones
         # The target is the field's own volume (curvature-corrected cell fractions; half of it,
         # by symmetry). Marching cubes cuts chords across every curve and the repair only gave
@@ -1150,6 +1153,7 @@ def extract_half_surface(geom: UnifiedGeometry):
                 break
             v = V.copy()
             v[free] += (dv / area) * mesh.vertex_normals[free]
+            v[v[:, 1] < 0.0, 1] = 0.0
             mesh.vertices = v
         v, _n = exact_zones.project_out(geom, mesh.vertices)
         v[v[:, 1] < 0.0, 1] = 0.0
@@ -1194,13 +1198,12 @@ def extract_half_surface(geom: UnifiedGeometry):
             if step <= 2e-5:                       # 0.02 mm
                 v = V.copy()
                 v[free] += step * mesh.vertex_normals[free]
+                v[v[:, 1] < 0.0, 1] = 0.0
                 mesh.vertices = v
             else:
                 import warnings
                 warnings.warn(f"extract_half_surface: the cut's {dv * 1e9:.1f} mm3 not given back "
                               f"({step * 1e3:.3f} mm move)", RuntimeWarning, stacklevel=2)
-    except AttributeError:          # a bare test geometry without layout
-        pass
     return mesh
 
 

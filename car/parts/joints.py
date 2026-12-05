@@ -48,6 +48,8 @@ class Joint:
     pocket_cm3: float
     embedded_cm3: float
     fill: bool = True             # the printed part fills its pocket (a plug)
+    export_file: bool = True      # False only for external team-CAD supports (no printed STL written)
+    foam_counted: bool = False    # True when part builder (support_engine) already subtracted saddle foam
     plug_full: object = None      # the plug across BOTH halves
     cut_full: object = None       # what the mill removes: plug_full plus the glue gap
     part: object = None           # the part's right half as cut (one manifold, keep-out removed)
@@ -61,6 +63,9 @@ class Joint:
             # a pod: a hollow shell in place of the foam the channel removes
             return (self.extra_plastic_cm3 * part_density_g_cm3
                     - 2 * self.pocket_cm3 * FOAM_G_CM3) * 1e-3
+        if self.foam_counted:
+            # F02: support_engine.build already subtracted saddle foam in net_kg_each; don't double-subtract
+            return 0.0
         if not self.fill:
             # the part keeps its designed shape inside the slot (the team's
             # ribbed CAD beam): only the foam cut out of the slot changes
@@ -225,7 +230,7 @@ def cut(name: str, part, body_half, open_side: str = "bottom", keep_out=None,
         printed = part
     return Joint(name, open_side, plug, pocket, printed,
                  pocket_cm3=abs(pocket.volume) * 1e6, embedded_cm3=abs(O_full.volume) * 1e6,
-                 fill=fill, plug_full=plug_full, cut_full=cut_full, part=part)
+                 fill=fill, export_file=fill, plug_full=plug_full, cut_full=cut_full, part=part)
 
 
 def engine_support_joint(part, body_half, keep_out=None) -> Joint | None:
@@ -245,17 +250,22 @@ def engine_support_joint(part, body_half, keep_out=None) -> Joint | None:
     if saddle is None or saddle.is_empty or abs(saddle.volume) < 1e-12:
         return None
     # the glue gap: the saddle's surface moved out along its normals (0.15 mm, small against the 3.175 mm ball's
-    # rounding of every corner the saddle has)
+    # rounding of every corner the saddle has). Pin y=0 cap vertices so mirroring across y=0 stays clean.
     grown = saddle.copy()
+    y0_mask = saddle.vertices[:, 1] <= 1e-6
     grown.vertices = grown.vertices + grown.vertex_normals * (GLUE_GAP_MM * 1e-3)
+    grown.vertices[y0_mask, 1] = 0.0
     if grown.volume < 0:
         grown.invert()
     cut_full = _full(grown)
     if keep_out is not None:
         cut_full = _bool("difference", [cut_full, keep_out])
+    # F02: export_file=True so printed_support_front/rear.stl are exported, checked by legality, and included in
+    # mass_report.json; foam_counted=True because support_engine already subtracted saddle foam in net_kg_each.
     return Joint("supports", "bottom", saddle, saddle, part,
                  pocket_cm3=abs(saddle.volume) * 1e6, embedded_cm3=abs(saddle.volume) * 1e6,
-                 fill=False, plug_full=_full(saddle), cut_full=cut_full, part=part)
+                 fill=False, export_file=True, foam_counted=True,
+                 plug_full=_full(saddle), cut_full=cut_full, part=part)
 
 
 def pod_joint(part, body_half, channels: dict, keep_out=None) -> Joint | None:
@@ -486,6 +496,40 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
     if joints:
         body_full = _drop_dust(_bool("difference", [body_full] + [j.cut_full for j in joints]),
                                1e-9)
+    # F14: cut bore, halo seat, and ballast BEFORE sliver_wedges so sliver_wedges sees thin walls next to those
+    # cavities and refused wedges never re-fill the bore/halo/ballast cavity.
+    # The block arrives with its bore. The 1 mm grid draws it slightly small, so the
+    # exact one is cut here: this file is the car, and it must fit the real block.
+    from geometry_contract import CHAMBER_AXIS_Z_MM, MODEL_BLOCK_BORE_DIA_MM
+    bore_end = float(rear_face_mm) if rear_face_mm is not None else (assembly["x_front_mm"] + assembly["W_mm"] + 56.0)
+    bore = trimesh.creation.cylinder(radius=MODEL_BLOCK_BORE_DIA_MM / 2e3,
+                                     height=(MODEL_BLOCK_BORE_DEPTH_MM + 2.0) / 1e3, sections=96)
+    bore.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [0, 1, 0]))
+    bore.apply_translation([(bore_end - MODEL_BLOCK_BORE_DEPTH_MM / 2.0 + 1.0) / 1e3, 0.0,
+                            CHAMBER_AXIS_Z_MM / 1e3])
+    body_full = _bool("difference", [body_full, bore])
+    report["bore_end_x_mm"] = bore_end - MODEL_BLOCK_BORE_DEPTH_MM      # the chamber's closed end
+    report["bore_axis_z_mm"] = CHAMBER_AXIS_Z_MM
+    # The halo pocket too, floor at exactly 24 mm (T4.4.4). Open to the top: T4.4.3 wants
+    # the halo clear in plan view.
+    from halo_pocket import ballast_capsule_mesh_m, compute_halo_pocket_box_m
+    import halo_seat as _hs
+    pk = compute_halo_pocket_box_m(x_ref_a_mm / 1e3, assembly["d_halo_mm"])
+    import manifold3d as _m3
+
+    def _mf(t):
+        return _m3.Manifold(_m3.Mesh(vert_properties=np.asarray(t.vertices, np.float32),
+                                     tri_verts=np.asarray(t.faces, np.uint32)))
+    _cut = (_mf(body_full) - _hs.seat_manifold_m(pk["x_min_m"] * 1e3)
+            - _mf(ballast_capsule_mesh_m(x_ref_a_mm / 1e3, assembly["d_halo_mm"]))).to_mesh()
+    _cut = trimesh.Trimesh(np.asarray(_cut.vert_properties)[:, :3].astype(np.float64), np.asarray(_cut.tri_verts))
+    if _cut.is_volume:
+        body_full = _cut
+    else:                                         # the old cut, if the exact one does not give a volume (recorded)
+        report["seat_cut_fallback"] = True
+        body_full = _bool("difference", [body_full, trimesh.creation.box(
+            bounds=[[pk["x_min_m"], pk["y_min_m"], pk["z_min_m"]], [pk["x_max_m"], pk["y_max_m"], 0.1]]),
+            ballast_capsule_mesh_m(x_ref_a_mm / 1e3, assembly["d_halo_mm"])])
     # foam the pockets leave under the machined wall goes to the part that made it
     wedges = {}
     if joints:
@@ -506,41 +550,6 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
         report["mass_delta_kg"][name] = report["mass_delta_kg"].get(name, 0.0) + cm3 * (rho - FOAM_G_CM3) * 1e-3
         report["sliver_wedges"][name] = {"cm3": cm3, "g_foam_to_plastic": cm3 * (rho - FOAM_G_CM3),
                                          "at_mm": np.round(w.centroid * 1e3, 2).tolist()}
-    # The block arrives with its bore. The 1 mm grid draws it slightly small, so the
-    # exact one is cut here: this file is the car, and it must fit the real block.
-    from geometry_contract import CHAMBER_AXIS_Z_MM, MODEL_BLOCK_BORE_DIA_MM
-    bore_end = float(rear_face_mm) if rear_face_mm is not None else (assembly["x_front_mm"] + assembly["W_mm"] + 56.0)
-    bore = trimesh.creation.cylinder(radius=MODEL_BLOCK_BORE_DIA_MM / 2e3,
-                                     height=(MODEL_BLOCK_BORE_DEPTH_MM + 2.0) / 1e3, sections=96)
-    bore.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [0, 1, 0]))
-    bore.apply_translation([(bore_end - MODEL_BLOCK_BORE_DEPTH_MM / 2.0 + 1.0) / 1e3, 0.0,
-                            CHAMBER_AXIS_Z_MM / 1e3])
-    body_full = _bool("difference", [body_full, bore])
-    report["bore_end_x_mm"] = bore_end - MODEL_BLOCK_BORE_DEPTH_MM      # the chamber's closed end
-    report["bore_axis_z_mm"] = CHAMBER_AXIS_Z_MM
-    # The halo pocket too, floor at exactly 24 mm (T4.4.4). Open to the top: T4.4.3 wants
-    # the halo clear in plan view.
-    # The seat as Part 1 cuts it (halo_seat.seat_manifold_m: the 6.35 mm ball swept round the halo's outline, floor at
-    # 24.0, the halo's plan outline open above the rim), not the pocket's 50 x 25 mm bounding box: the box cut away
-    # the foam walls round the halo's narrow front (DECISIONS V12, owner 2026-11-29) in the file that is milled.
-    from halo_pocket import ballast_capsule_mesh_m, compute_halo_pocket_box_m
-    import halo_seat as _hs
-    pk = compute_halo_pocket_box_m(x_ref_a_mm / 1e3, assembly["d_halo_mm"])
-    import manifold3d as _m3
-
-    def _mf(t):
-        return _m3.Manifold(_m3.Mesh(vert_properties=np.asarray(t.vertices, np.float32),
-                                     tri_verts=np.asarray(t.faces, np.uint32)))
-    _cut = (_mf(body_full) - _hs.seat_manifold_m(pk["x_min_m"] * 1e3)
-            - _mf(ballast_capsule_mesh_m(x_ref_a_mm / 1e3, assembly["d_halo_mm"]))).to_mesh()
-    _cut = trimesh.Trimesh(np.asarray(_cut.vert_properties)[:, :3].astype(np.float64), np.asarray(_cut.tri_verts))
-    if _cut.is_volume:
-        body_full = _cut
-    else:                                         # the old cut, if the exact one does not give a volume (recorded)
-        report["seat_cut_fallback"] = True
-        body_full = _bool("difference", [body_full, trimesh.creation.box(
-            bounds=[[pk["x_min_m"], pk["y_min_m"], pk["z_min_m"]], [pk["x_max_m"], pk["y_max_m"], 0.1]]),
-            ballast_capsule_mesh_m(x_ref_a_mm / 1e3, assembly["d_halo_mm"])])
     made = {"machined_body": (body_full, FOAM_G_CM3, 1)}
     clean_body = _full(milled)
 
@@ -555,8 +564,10 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
         if w is None:
             return m
         try:
+            other_ex = [o.cut_full for o in joints if o.name != j.name] + [
+                w2 for k2, w2 in wedges.items() if k2 != j.name]
             return join_wedge(j.name, m, w, j.cut_full, clean_body, axles if j.name == "supports" else (),
-                              foam=foam_less_wedges, other_cuts=[o.cut_full for o in joints if o.name != j.name])
+                              foam=foam_less_wedges, other_cuts=other_ex)
         except ValueError as e:
             # the thin foam cannot become this part (it would stand alone, or thin the part, or leave a rule's room):
             # it stays foam, named, and the referee's machined_min_wall judges it; a finalist build is not stopped
@@ -567,6 +578,9 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
         if j.printed_whole is not None:          # a pod is already the whole printed solid
             return _drop_dust(_bool("difference", [j.printed_whole, body_full]), 1e-9)
         if not j.fill:
+            if j.export_file:
+                # F02: engine support trimmed against body_full so zero foam overlap remains
+                return _drop_dust(_bool("difference", [_full(j.printed), body_full]), 1e-9)
             return _full(j.printed)
         inside = _bool("intersection", [j.plug_full, clean_body])
         both = _bool("union", [_full(j.part), inside])
@@ -610,7 +624,7 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
     no_file = set()
     pa12 = DENSITY_G_CM3["supports"]
     # a support with no joint (surface-bonded, car 43559/21) is printed as it is, like a filled one
-    if "supports" in P and "supports" in by and not by["supports"].fill:
+    if "supports" in P and "supports" in by and not by["supports"].export_file:
         # the team's own CAD supports keep their shape: their CAD is the file
         made["supports_team_cad"] = (P.pop("supports"), pa12, 2)
         no_file.add("supports_team_cad")
@@ -659,7 +673,7 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
             # channel takes the rest): a plane cuts cleanly, the keel's own
             # surface left a pinched edge
             x_cut = made["printed_support_front"][0].bounds[0, 0] - 2e-4
-            if "nose" in wedges and wedges["nose"].bounds[1, 0] > x_cut:
+            if "nose" in wedges and "nose" not in refused and wedges["nose"].bounds[1, 0] > x_cut:
                 # the trim would cut the wedge off: foam gone from the body and from the part
                 raise ValueError(f"sliver wedge of nose reaches x {wedges['nose'].bounds[1, 0] * 1e3:.2f} mm, "
                                  f"past the front support's trim at {x_cut * 1e3:.2f} mm")
@@ -1038,10 +1052,10 @@ def sliver_wedges(foam, cuts: dict):
     wedges = {k: tm(v[0]) for k, v in out.items()}
     # the same boolean as every other cut of the body (not F: float32 would move every vertex)
     new = _drop_dust(_bool("difference", [foam] + [v[1] for v in out.values()]), 1e-9) if wedges else foam
-    # nothing but the wedges moved: foam before = foam after + wedges (to 0.01 mm3: float32 wedges)
+    # nothing but the wedges (plus <= 1 mm3 dust dropped by _drop_dust) moved
     if wedges:
         moved = sum(abs(w.volume) for w in wedges.values())
-        if abs(abs(foam.volume) - abs(new.volume) - moved) > 1e-11:
+        if abs(abs(foam.volume) - abs(new.volume) - moved) > 1e-9 + 1e-11:
             raise ValueError(f"sliver wedges: foam {abs(foam.volume) * 1e9:.3f} mm3 is not "
                              f"foam {abs(new.volume) * 1e9:.3f} + wedges {moved * 1e9:.3f} mm3")
     return wedges, new
@@ -1116,7 +1130,8 @@ def join_wedge(name, part, wedge, cut, clean_body, axles=(), foam=None, other_cu
     shells = _solid_shells(joined)
     if len(shells) != len(_solid_shells(part)):
         raise ValueError(f"sliver wedge of {name}: {where} does not join the printed part")
-    v = wedge.vertices * 1e3
+    check_m = piece if (foam is not None and piece is not None and not piece.is_empty) else wedge
+    v = check_m.vertices * 1e3
     for x, z, R in axles:
         near = np.abs(v[:, 0] - x) < R + 5.0
         if near.any():

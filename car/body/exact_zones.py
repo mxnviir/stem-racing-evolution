@@ -87,13 +87,14 @@ def envelope_air(X, aY, Z, bv, re, d_mm=1.0):  # d_mm None: points, max() (exact
 def wheel_columns(X, aY, Z, W_mm, x_front_mm):
     """unified_phi.wheel_keepclear_mask: full-height columns over the four wheels."""
     from geometry_contract import (FRONT_WHEEL_INNER_Y_M, REAR_WHEEL_INNER_Y_M,
-                                   R_WHEEL_M, WHEEL_CLEARANCE_M, WHEEL_WIDTH_M)
+                                   R_WHEEL_M, WHEEL_CLEARANCE_M, FRONT_WHEEL_WIDTH_M, REAR_WHEEL_WIDTH_M)
     from unified_phi import WHEEL_KEEPOUT_MARGIN_M as k
     r = (R_WHEEL_M + WHEEL_CLEARANCE_M + k) * 1e3
     out = []
-    for ax, inner in ((x_front_mm, FRONT_WHEEL_INNER_Y_M), (x_front_mm + W_mm, REAR_WHEEL_INNER_Y_M)):
+    for ax, inner, ww in ((x_front_mm, FRONT_WHEEL_INNER_Y_M, FRONT_WHEEL_WIDTH_M),
+                          (x_front_mm + W_mm, REAR_WHEEL_INNER_Y_M, REAR_WHEEL_WIDTH_M)):
         y0 = (inner - WHEEL_CLEARANCE_M - k) * 1e3
-        y1 = (inner + WHEEL_WIDTH_M + WHEEL_CLEARANCE_M) * 1e3
+        y1 = (inner + ww + WHEEL_CLEARANCE_M) * 1e3
         out.append(_box(X, aY, Z, x=(ax - r, ax + r), y=(y0, y1)))
     return np.maximum(out[0], out[1])
 
@@ -145,11 +146,12 @@ def block_slot(X, aY, Z):
     return _box(X, aY, Z, y=(None, MODEL_BLOCK_SLOT_WIDTH_MM / 2.0), z=(None, MODEL_BLOCK_SLOT_TOP_Z_MM))
 
 
-def t851_cap(X, aY, Z, ref_A_mm):
-    """unified_phi.build_rule_masks' T8.5.1 cap: within 1 mm of Ref A the body stays inside
+def t851_cap(X, aY, Z, ref_A_mm, aft_mm=None):
+    """unified_phi.build_rule_masks' T8.5.1 cap: within aft_mm of Ref A the body stays inside
     14.5 mm of the centreline and 24.5 mm of the track (the mask adds a cell; not needed)."""
     import unified_phi as _up                    # (evo_patches/nose_material.py: T851_CAP_AFT_MM)
-    return np.minimum(ref_A_mm + getattr(_up, "T851_CAP_AFT_MM", 1.0) - X, np.maximum(aY - 14.5, Z - 24.5))
+    aft = getattr(_up, "T851_CAP_AFT_MM", 1.0) if aft_mm is None else aft_mm
+    return np.minimum(ref_A_mm + aft - X, np.maximum(aY - 14.5, Z - 24.5))
 def _shift(a, s, axis, fill=0.0):
     """a moved by s cells along axis (value at p is a[p - s]); the cells it uncovers get fill."""
     out = np.full_like(a, fill)
@@ -205,7 +207,7 @@ def air_field_mm(g, X, Y, Z) -> np.ndarray:
         envelope_air(X, aY, Z, g.bv, _envelope_of(g), d) + MARGIN_MM,
         wheel_columns(X, aY, Z, g.W_mm, g.x_front_mm) + MARGIN_MM,
         t79_zones(X, aY, Z, g.W_mm, g.x_front_mm) + MARGIN_MM,
-        t851_cap(X, aY, Z, ref_A) + MARGIN_MM,
+        t851_cap(X, aY, Z, ref_A, aft_mm=getattr(g, "t851_cap_aft_mm", None)) + MARGIN_MM,
         # The pocket only. Stamping the ballast capsule at its exact size let the rounding of
         # its top rim eat the pocket floor up to 0.85 mm beyond it, under the T4.2 cargo (6-20
         # mm3, Part 4, 2026-11-10). The mask draws it a cell small; Part 4 cuts it exactly.
@@ -263,7 +265,7 @@ def air_at_points(g, P):
         envelope_air(X, aY, Z, g.bv, _envelope_of(g), None) + MARGIN_MM,
         wheel_columns(X, aY, Z, g.W_mm, g.x_front_mm) + MARGIN_MM,
         t79_zones(X, aY, Z, g.W_mm, g.x_front_mm) + MARGIN_MM,
-        t851_cap(X, aY, Z, ref_A) + MARGIN_MM,
+        t851_cap(X, aY, Z, ref_A, aft_mm=getattr(g, "t851_cap_aft_mm", None)) + MARGIN_MM,
         block_slot(X, aY, Z) - 1e-6,
         _bore_air_mm(g, X, aY, Z),
         # the seat's field is sampled every 0.05 mm (halo_seat._H): up to half that out at the outline's
@@ -379,16 +381,17 @@ def _air_boxes(g, t851=True):
     import wheel_visibility_zones as wv
     from geometry_contract import (FRONT_WHEEL_INNER_Y_M, MODEL_BLOCK_SLOT_TOP_Z_MM,
                                    MODEL_BLOCK_SLOT_WIDTH_MM, R_WHEEL_M, REAR_WHEEL_INNER_Y_M,
-                                   WHEEL_CLEARANCE_M, WHEEL_WIDTH_M)
+                                   WHEEL_CLEARANCE_M, FRONT_WHEEL_WIDTH_M, REAR_WHEEL_WIDTH_M)
     from unified_phi import WHEEL_KEEPOUT_MARGIN_M as k
     ref_A = g.landmarks["ref_plane_A_m"] * 1e3
     W, xf = g.W_mm, g.x_front_mm
     out = [((None, None), (None, MODEL_BLOCK_SLOT_WIDTH_MM / 2.0), (None, MODEL_BLOCK_SLOT_TOP_Z_MM))]
     m = MARGIN_MM                   # zones the stamp keeps MARGIN_MM clear: edges moved out too
     r = (R_WHEEL_M + WHEEL_CLEARANCE_M + k) * 1e3 + m
-    for ax, inner in ((xf, FRONT_WHEEL_INNER_Y_M), (xf + W, REAR_WHEEL_INNER_Y_M)):
+    for ax, inner, ww in ((xf, FRONT_WHEEL_INNER_Y_M, FRONT_WHEEL_WIDTH_M),
+                          (xf + W, REAR_WHEEL_INNER_Y_M, REAR_WHEEL_WIDTH_M)):
         out.append(((ax - r, ax + r), ((inner - WHEEL_CLEARANCE_M - k) * 1e3 - m,
-                    (inner + WHEEL_WIDTH_M + WHEEL_CLEARANCE_M) * 1e3 + m), (None, None)))
+                    (inner + ww + WHEEL_CLEARANCE_M) * 1e3 + m), (None, None)))
     R = R_WHEEL_M * 1e3
     ff, ra = xf - R, xf + W + R
     out.append(((ff - wv.T79_RECT_DEPTH_MM - m, ff + m), (wv.FRONT_INNER_GAP_ACTUAL_MM / 2.0 - m, None),
@@ -568,15 +571,24 @@ def cut_boxes(g, mesh):
                                         tri_verts=np.asarray(cap.faces, np.uint32)))
         # the halo's ball-cut seat with the air over it (exact), and its front and side views (margin):
         # 480 of 1,008 carved cars had 6-13 mm3 ahead of the halo with no margin (Part 4, 2026-11-10)
-        cut = cut + _seat_cut(g, e)
+        # Keep the seat floor offset <= 5e-4 mm so wider horizontal hairs (1-5 um) never slice the T4.2 cargo top.
+        cut = cut + _seat_cut(g, min(e, 5e-4))
         lf = _loft_join(g)
         o = ((body + lf) if lf is not None else body)
         o = o + _ring(g)                                  # the seat's 3 mm walls to the rim (halo_seat.seat_ring)
-        o = (o - cut).simplify(tol).to_mesh()
+        try:
+            o = (o - cut).simplify(tol).to_mesh()
+        except Exception:  # noqa: BLE001
+            return None
         raw = trimesh.Trimesh(np.asarray(o.vert_properties)[:, :3].astype(np.float64), np.asarray(o.tri_verts),
                               process=False)
         out = trimesh.load(io.BytesIO(raw.export(file_type="stl")), file_type="stl", force="mesh")
-        return out if out.is_volume else None
+        if not out.is_volume:
+            return None
+        # F03: a severed 2-piece watertight mesh has is_volume == True; require a single connected solid (T4.1).
+        if len(out.split(only_watertight=False)) != 1:
+            return None
+        return out
 
     body0 = body
     tries = [(t, e) for t in (2e-7, 5e-7, 1e-7) for e in (2e-4, 3e-4, 1e-4, 1.5e-4, 2.5e-4)]
@@ -591,8 +603,9 @@ def cut_boxes(g, mesh):
             if out is not None:
                 if isinstance(br, dict):
                     # False: cut without the exact bore, T7.9 wedges and T8.5.1 boxes (the field's own
-                    # bore and caps stand; the referee judges them): counted, so how often is measured
+                    # bore and caps stand; run_car refuses this fallback so uncut zones never slip through)
                     br["cut_exact_new_zones"] = new_zones
+                    br["cut_exact_tol_e"] = [tol, e]
                 return out
     import warnings
     warnings.warn("cut_boxes: the boolean did not give a volume; mesh left uncut", RuntimeWarning, stacklevel=2)

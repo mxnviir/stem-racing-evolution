@@ -400,7 +400,10 @@ def main(evo, rec_p, sens_p, u_s, out_p, body_dir=None, d20=None, l20=None, grid
         b = trimesh.load(Path(body_dir) / "body_half.stl", force="mesh")
         if b.bounds[1][0] < 1.0:                             # metres -> mm
             b.apply_scale(1e3)
-        nose_p = Path(body_dir) / "parts" / "nose.stl"      # the printed nose ahead of Ref A moves with the same field
+        # F19: prefer bare nose (without front-wing pylons) and respect nose_split x_cut_mm for foam vs printed density.
+        nose_p = Path(body_dir) / "parts" / "nose_bare.stl"
+        if not nose_p.exists():
+            nose_p = Path(body_dir) / "parts" / "nose.stl"
         if nose_p.exists():
             nz = trimesh.load(nose_p, force="mesh")
             if nz.bounds[1][0] < 1.0:
@@ -411,7 +414,14 @@ def main(evo, rec_p, sens_p, u_s, out_p, body_dir=None, d20=None, l20=None, grid
         keep = np.abs(c[:, 1]) > 1e-3                        # not the closing face at y = 0
         c, A = c[keep], A[keep]
         mask, Qc, _, gc = F.on_body(c)
-        rho = np.where(Qc[:, 0] >= ref_a, RHO_FOAM_G_MM3, RHO_NOSE_G_MM3)
+        x_foam = ref_a
+        ns_p = Path(body_dir) / "nose_split.json"
+        if ns_p.exists():
+            try:
+                x_foam = float(json.loads(ns_p.read_text()).get("x_cut_mm", ref_a))
+            except Exception:  # noqa: BLE001
+                pass
+        rho = np.where(Qc[:, 0] >= x_foam, RHO_FOAM_G_MM3, RHO_NOSE_G_MM3)
         w = A[mask] * rho
         both = 2.0 * F.speeds_dot(Qc, gc, np.c_[w, w * Qc[:, 2]], method)
         dm, dmz = both[:, 0], both[:, 1]

@@ -22,7 +22,7 @@ env:
   # the car builder is vendored in this branch (car/, search/, cfd/: e9c896b of claude/loving-keller-q72mvv with every
   # evo_patches fix applied, the SimScale route removed; docs/VENDORED_BUILDER.md)
   ADJ_SHA: 9ab9092debd0e0297b290d886bf45a765045448c   # provenance only: vendor/adjoint was copied from this commit
-  PY_DEPS: scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma
+  PY_DEPS: scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 highspy pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma
   OMPI_MCA_rmaps_base_oversubscribe: "1"
   OMPI_MCA_hwloc_base_use_hwthreads_as_cpus: "1"
   OMPI_ALLOW_RUN_AS_ROOT: "1"
@@ -249,14 +249,20 @@ jobs:
           # that old car as this run's (BO smoke 2026-12-04: B002 judged legal from 2026-11-28's builder)
           python3 -c "import json, os; [print(c['name']) for c in json.loads(os.environ['CASES'])]" \
             | while read -r n; do if [ -n "$n" ]; then rm -rf "$R/$n"; fi; done
-          for d in /tmp/res/*/; do n=$(basename $d); mkdir -p $R/$n
-            find $d -maxdepth 1 \( -name "*.json" -o -name "*.log" -o -name "*.out" -o -name "*.npz" -o -name "*.md" -o -name "*.png" \) -size -5M -exec cp {} $R/$n/ \;
-            find $d -maxdepth 1 -name "dafoam_sens.npz" -size -90M -exec cp {} $R/$n/ \;   # fine-mesh sensitivities are larger
+          shopt -s nullglob
+          for d in /tmp/res/*/; do n=$(basename "$d"); mkdir -p "$R/$n"
+            find "$d" -maxdepth 1 \( -name "*.json" -o -name "*.log" -o -name "*.out" -o -name "*.npz" -o -name "*.md" -o -name "*.png" \) -size -5M -exec cp {} "$R/$n/" \;
+            find "$d" -maxdepth 1 \( -name "dafoam_sens.npz" -o -name "grad_metric.npz" \) -size -90M -exec cp {} "$R/$n/" \;   # fine-mesh sensitivities & level-set metrics are larger
           done
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add carhybrid/results
           git commit -m "carhybrid ${{ needs.init.outputs.batch }}: results (run ${{ github.run_id }})" || true
-          for i in 1 2 3 4 5; do git pull --rebase origin ${{ github.ref_name }} && git push origin HEAD:${{ github.ref_name }} && break; sleep $((i*10)); done
+          PUSHED=0
+          for i in 1 2 3 4 5; do
+            if git pull --rebase origin ${{ github.ref_name }} && git push origin HEAD:${{ github.ref_name }}; then PUSHED=1; break; fi
+            sleep $((i*10))
+          done
+          [ "$PUSHED" = 1 ] || { echo "::error::failed to push results after 5 attempts"; exit 1; }
       # the loop hook (batches named loop*): loop.py advance judges the stage from the committed results (it needs the
       # race model: search/layout/race.py of the vendored builder) and writes the next stage
       - uses: actions/setup-python@v5

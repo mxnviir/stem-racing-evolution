@@ -63,9 +63,11 @@ def t55_wall_fraction(body_half, rear_face_mm: float, depth_mm: float | None = N
     # between the points would pass.
     if body_half.is_volume:
         import trimesh
-        x0, x1 = (rear_face_mm - depth_mm + 2.0) / 1e3, (rear_face_mm - 2.0) / 1e3
+        # T5.5 (p.26): minimum 3.0 mm wall around the 45.0 mm minimum chamber depth (0.5 mm inset at mouth/end for bevel).
+        span = min(depth_mm, 45.0)
+        x0, x1 = (rear_face_mm - span + 0.5) / 1e3, (rear_face_mm - 0.5) / 1e3
         tube = trimesh.boolean.difference(
-            [_x_cylinder((bore_r_mm + 2.9) / 1e3, x0, x1, axis_z_mm / 1e3),
+            [_x_cylinder((bore_r_mm + 3.0) / 1e3, x0, x1, axis_z_mm / 1e3),
              _x_cylinder((bore_r_mm + 1.0) / 1e3, x0 - 1e-3, x1 + 1e-3, axis_z_mm / 1e3)], engine="manifold")
         if angle_deg:                                   # along a tilted bore, from its rim
             tube.apply_transform(trimesh.transformations.rotation_matrix(
@@ -73,12 +75,13 @@ def t55_wall_fraction(body_half, rear_face_mm: float, depth_mm: float | None = N
         right = trimesh.creation.box(bounds=[[x0 - 1e-3, 1e-5, 0.0], [x1 + 1e-3, 0.1, 0.1]])
         tube = trimesh.boolean.intersection([tube, right], engine="manifold")
         return _volume_in(body_half, tube) / abs(tube.volume)
-    xs = np.linspace(rear_face_mm - depth_mm + 2.0, rear_face_mm - 2.0, 12)
+    span = min(depth_mm, 45.0)
+    xs = np.linspace(rear_face_mm - span + 0.5, rear_face_mm - 0.5, 12)
     # From 1 mm outside the bore: the bore is a fixed air mask the optimiser
     # cannot touch, and on a 1 mm voxel STL its facets bulge ~0.5 mm at 45 deg
     # (every miss on the 2026-09-26 optimised car was r = 9.5 at 47/133 deg).
-    # The wall the optimiser CAN thin is the outside, probed to 2.9 mm.
-    rs = (bore_r_mm + 1.0, bore_r_mm + 2.0, bore_r_mm + 2.9)
+    # The wall the optimiser CAN thin is the outside, probed to 3.0 mm (T5.5 absolute min).
+    rs = (bore_r_mm + 1.0, bore_r_mm + 2.0, bore_r_mm + 3.0)
     # Right half, but NOT on the symmetry plane itself: a containment test on
     # the capped y=0 face is ambiguous and reported false misses at 0/180 deg.
     ang = np.linspace(0.08, math.pi - 0.08, 13)
@@ -286,26 +289,31 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
             hits = {k: _volume_in(m, ahead) for k, m in solids.items()}
             r["T7.11_front_wheel_seen_from_front"] = report({k: v for k, v in hits.items() if v > _ROUND_OFF_MM3})
 
-    # T8.8: nothing in front of the wing. A nose may split it (T8.6, T8.7's own figures),
-    # so only the wing outside the nose counts; it is one file with the nose, so the wing
-    # is taken from its own mesh and looks forward past the other parts.
+    # T8.8: nothing in front of the wing. Sample wing elements (not supports/endplates) and exempt only
+    # wing points buried inside the nose/foam-nose (not all y <= nose_y, so a 1-piece wing under a wider nose
+    # is still checked for front obstructions).
     if "fwing" in stl:
-        wing = half("fwing")
+        fw_half_88 = half("fwing")
+        el_88, _ = _wing_split(fw_half_88)
+        wing = trimesh.util.concatenate(el_88) if el_88 else fw_half_88
         ahead = dict(solids)
         ahead.pop("printed_front_assembly", None)
-        nose_y = half("nose").bounds[1, 1] if "nose" in stl else 0.0
-        nose_y = max(nose_y, _foam_nose_half_width(assembly, solids))      # evo_patches/nose_material.py
         if "nose" in stl:
             ahead["nose"] = half("nose")
         pts = trimesh.sample.sample_surface(wing, 3000, seed=2)[0]
-        pts = pts[pts[:, 1] > nose_y + 0.5]
+        for k_h in ("nose", "machined_body"):
+            if k_h in ahead and len(pts):
+                try:
+                    pts = pts[trimesh.proximity.signed_distance(ahead[k_h], pts) <= 0.05]
+                except Exception:  # noqa: BLE001
+                    pass
         if len(pts):
-            r["T8.8_front_wing_seen_from_front"] = _hidden_from_front(pts, ahead, "the wing outside the nose")
+            r["T8.8_front_wing_seen_from_front"] = _hidden_from_front(pts, ahead, "the front wing")
 
-    # T9.7: the same, for the rear wing. The pylon under it is not the wing.
+    # T9.7: the same, for the rear wing (all wing elements, not just the widest single vane).
     if "rwing" in stl:
         el, rest = _wing_split(half("rwing"), across_centre=True)
-        wing = max(el or rest, key=lambda s: s.extents[1])
+        wing = trimesh.util.concatenate(el) if el else max(rest, key=lambda s: s.extents[1])
         ahead = {k: m for k, m in solids.items() if k != "printed_rwing"}
         if "halo" in stl:
             ahead["halo"] = half("halo")
@@ -346,6 +354,8 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
         # Fixes test_legality_visibility (_foam_nose_half_width masked machined_body 2 mm behind fwing)
         # and catches 1-piece wings passing < 5 mm under a nose without touching it.
         worst_gap, worst_part = float(all_pts[:, 2].min()), "the track"
+        if not len(pts):
+            worst_gap, worst_part = 0.0, "embedded in nose/body"
         for k, m in others.items():
             q_pts = pts
             if k in ("nose", "machined_body"):
@@ -382,10 +392,10 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
     if "rwing" in stl:
         el, rest = _wing_split(half("rwing"), across_centre=True)
         pieces = el + rest
-        wing = max(el or pieces, key=lambda s: s.extents[1])
+        wing = trimesh.util.concatenate(el) if el else max(pieces, key=lambda s: s.extents[1])
         pts = trimesh.sample.sample_surface(wing, 3000, seed=3)[0]
         all_pts = pts
-        sups = [p for p in pieces if p is not wing]
+        sups = rest if el else [p for p in pieces if p is not wing]
         from scipy.spatial import cKDTree
         y_tip = float(wing.bounds[1, 1])
         inboard = []
@@ -406,6 +416,8 @@ def _visibility_checks(assembly: dict, solids: dict) -> dict:
             others["halo"] = half("halo")
         # Exempt points within 5.5 mm of a support's joint ONLY against that support (not against body/wheels!).
         worst_gap, worst_part = float(all_pts[:, 2].min()), "the track"
+        if not len(pts):
+            worst_gap, worst_part = 0.0, "embedded in nose/body"
         for k, m in others.items():
             d_k = _nearest_gap_m(m, pts)
             if d_k < worst_gap:
@@ -890,22 +902,28 @@ def _wheel_checks(assembly: dict, parts_mm: dict) -> dict:
             r[f"T7.2_{tag}_gap"] = _entry(gap - need, f"{gap:.2f} mm between the wheels")
             # T7.6: on the track (the CFD wheels sit 0.3 mm into it); 0.05 mm of round-off.
             r[f"T7.6_{tag}_on_track"] = _entry(0.05 - float(b[0, 2]), f"lowest point {b[0, 2]:+.2f} mm")
-    # T7.12.1: each wheel support only inside the cylinder through its axle's wheels.
+    # T7.12.1: each wheel support only inside the cylinder through its axle's wheels (bounded in Y by wheel outer face).
     if "supports" in parts_mm and {"wheelF", "wheelR"} <= set(parts_mm):
         axles = {}
         for tag, name in (("front", "wheelF"), ("rear", "wheelR")):
             b = parts_mm[name].bounds
-            axles[tag] = (float(b[:, 0].mean()), float(b[:, 2].mean()), float(b[1, 2] - b[0, 2]) / 2.0)
-        for p in parts_mm["supports"].split(only_watertight=False):
+            axles[tag] = (float(b[:, 0].mean()), float(b[:, 2].mean()),
+                          float(b[1, 2] - b[0, 2]) / 2.0, float(b[1, 1]))
+        sup_pieces = list(parts_mm["supports"].split(only_watertight=False))
+        for hk in ("hubcapF", "hubcapR"):
+            if hk in parts_mm:
+                sup_pieces.extend(parts_mm[hk].split(only_watertight=False))
+        for p in sup_pieces:
             xc = float(p.bounds[:, 0].mean())
             tag = min(axles, key=lambda t: abs(axles[t][0] - xc))
-            x0, z0, R = axles[tag]
+            x0, z0, R, y_out = axles[tag]
             v = p.vertices
             far = float(np.hypot(v[:, 0] - x0, v[:, 2] - z0).max())
+            y_max = float(np.abs(v[:, 1]).max())
             key = f"T7.12.1_{tag}_support_in_cylinder"
-            m = R - far
+            m = min(R - far, y_out - y_max)
             if key not in r or m < r[key]["margin"]:
-                r[key] = _entry(m, f"reaches {far:.2f} mm from the axle, wheel radius {R:.2f} mm")
+                r[key] = _entry(m, f"reaches r={far:.2f} mm (wheel R={R:.2f} mm), y={y_max:.2f} mm (wheel outer {y_out:.2f} mm)")
     return r
 
 
@@ -972,7 +990,9 @@ def chamber_measures(body_mm) -> dict | None:
         if len(loc):
             rims.append(float(loc[:, 0].max()))
     x_rim = min(rims) if rims else x_back
+    x_rim_max = max(rims) if rims else x_back
     depth = x_rim - x_end
+    depth_max = x_rim_max - x_end
     # T5.1 by plug gauges, as scrutineers check a bore: the 18.0 mm plug must go in all
     # through the minimum depth, the 18.5 mm one must go in nowhere. A plug sees the widest
     # circle that fits each section. Calipers would also catch a narrow notch: the milled
@@ -997,7 +1017,7 @@ def chamber_measures(body_mm) -> dict | None:
         cz.append((x, c.y))
     ang = (math.degrees(math.atan2(cz[-1][1] - cz[0][1], cz[-1][0] - cz[0][0]))
            if len(cz) >= 2 else 0.0)
-    return {"rim_x_mm": x_rim, "depth_mm": depth, "axis_z_mm": zc, "axis_y_mm": yc,
+    return {"rim_x_mm": x_rim, "depth_mm": depth, "depth_max_mm": depth_max, "axis_z_mm": zc, "axis_y_mm": yc,
             "diameter_min_mm": min(plug), "diameter_max_mm": max(plug),
             # the bore's own size: the median section (the mouth's rounded edge is wider)
             "diameter_area_mm": float(np.median(area_d)) if area_d else 0.0,
@@ -1007,16 +1027,16 @@ def chamber_measures(body_mm) -> dict | None:
 def _chamber_checks(ch: dict | None) -> dict:
     if ch is None:
         return {"T5_chamber_found": _entry(-1.0, "no chamber open at the back of the body")}
-    d0, d1, z, dep, a = (ch["diameter_min_mm"], ch["diameter_max_mm"], ch["axis_z_mm"],
-                         ch["depth_mm"], ch["angle_deg"])
+    d0, d1, z, dep, dep_max, a = (ch["diameter_min_mm"], ch["diameter_max_mm"], ch["axis_z_mm"],
+                                  ch["depth_mm"], ch.get("depth_max_mm", ch["depth_mm"]), ch["angle_deg"])
     return {
         "T5.1_diameter_min": _entry(d0 - 18.0, f"18.0 plug: the bore takes {d0:.3f} mm all through"),
         "T5.1_diameter_max": _entry(18.5 - d1, f"18.5 plug: widest {d1:.3f} mm fits; "
                                                f"widest across {ch['chamber_widest_across_mm']:.2f} mm"),
         "T5.2_height_min": _entry(z - 30.0, f"centre {z:.2f} mm above the track"),
         "T5.2_height_max": _entry(40.0 - z, f"centre {z:.2f} mm above the track"),
-        "T5.3_depth_min": _entry(dep - 45.0, f"{dep:.2f} mm deep"),
-        "T5.3_depth_max": _entry(58.0 - dep, f"{dep:.2f} mm deep"),
+        "T5.3_depth_min": _entry(dep - 45.0, f"{dep:.2f} mm min deep"),
+        "T5.3_depth_max": _entry(58.0 - dep_max, f"{dep_max:.2f} mm max deep"),
         "T5.4_angle": _entry(3.0 - abs(a), f"{a:+.2f} deg to the track"),
         "T5.6_protrusion": _entry(CARTRIDGE_LENGTH_MIN_MM - dep - 5.0,
                                   f"shortest cartridge sticks out {CARTRIDGE_LENGTH_MIN_MM - dep:.2f} mm"),
@@ -1390,6 +1410,8 @@ def manufactured_checks(assembly: dict, solids: dict | None = None) -> dict:
 
     pk = halo_pocket_mm(assembly)
     place = assembly.get("cargo_placement")
+    if "cargo_placement" in assembly and not place:
+        r["T4.2_cargo_inside_body"] = _entry(-1.0, "no virtual cargo placement")
     if place:
         x0, z0 = place["x_start_m"] * 1e3, place["z_base_m"] * 1e3
         L_, a, b = rc.CARGO_LENGTH_MM, rc.CARGO_WIDE_MM / 2.0, rc.CARGO_NARROW_MM / 2.0
@@ -1454,29 +1476,34 @@ def manufactured_checks(assembly: dict, solids: dict | None = None) -> dict:
     # parts it may meet. Run on search (as_drawn) and finalist builds alike.
     guides = assembly.get("info", {}).get("tethers", [])
     if len(guides) == 2:
-        x0, x1 = guides[0]["x_mm"], guides[1]["x_mm"]
-        z = guides[0]["bottom_mm"] + guides[0]["od_mm"] / 2.0
+        x0, x1 = float(guides[0]["x_mm"]), float(guides[1]["x_mm"])
+        z0 = float(guides[0]["bottom_mm"]) + float(guides[0]["od_mm"]) / 2.0
+        z1 = float(guides[1]["bottom_mm"]) + float(guides[1]["od_mm"]) / 2.0
         xs_lo = min(float(m.bounds[0, 0]) for m in solids.values()) - 5.0
-        o = np.array([(xs_lo, y, z + dz) for y, dz in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))], float)
-        dirs = np.tile([1.0, 0.0, 0.0], (len(o), 1))
+        dx_g = max(x1 - x0, 1e-6)
+        slope_z = (z1 - z0) / dx_g
+        z_start = z0 + slope_z * (xs_lo - x0)
+        d_vec = np.array([1.0, 0.0, slope_z], float)
+        d_vec /= np.linalg.norm(d_vec)
+        o = np.array([(xs_lo, y, z_start + dz) for y, dz in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))], float)
+        dirs = np.tile(d_vec, (len(o), 1))
         blocked, where = [], []
         for k, m in solids.items():
-            if k == "printed_tethers":
+            # Skip standalone tether-guide solids only (singular/plural/front/rear).
+            # Never exempt non-tether solids inside x0/x1 +- 1.5 mm (F04: a solid plug inside the guide must fail).
+            if k.startswith("printed_tether"):
                 continue
             loc, _, _ = m.ray.intersects_location(o, dirs)
             if not len(loc):
                 continue
             xh = loc[:, 0]
-            hit = (np.abs(xh - x0) > 1.5) & (np.abs(xh - x1) > 1.5)
-            if hit.any():
-                blocked.append(k)
-                xb = xh[hit]
-                side = ("ahead of the front guide" if xb.min() < x0 else
-                        "behind the rear guide" if xb.min() > x1 else "between the guides")
-                where.append(f"{k} at x {xb.min():.1f} mm ({side})")
+            blocked.append(k)
+            side = ("ahead of the front guide" if xh.min() < x0 else
+                    "behind the rear guide" if xh.min() > x1 else "between the guides")
+            where.append(f"{k} at x {xh.min():.1f} mm ({side})")
         r["T6.1_tether_line_clear"] = _entry(0.0 if not blocked else -1.0,
-                                             ("line at z %.2f mm blocked by " % z + "; ".join(where)) if blocked
-                                             else f"line at z {z:.2f} mm clear from nose to tail")
+                                             ("line at z %.2f..%.2f mm blocked by " % (z0, z1) + "; ".join(where)) if blocked
+                                             else f"line at z {z0:.2f} mm clear from nose to tail")
     if as_drawn:
         return r
     nose_row = assembly["joints"]["parts"].get("nose")
@@ -1538,12 +1565,18 @@ def check(body_half_stl: str, assembly: dict, mass_state: dict | None = None,
     ref_a, ref_b = xf - 16.0, xf + W + 16.0
     body = trimesh.load(str(body_half_stl), force="mesh")
     parts = {s["name"]: trimesh.load(s["stl"], force="mesh") for s in assembly["extra_surfaces"]}
+    # F12: include hubcaps (written to info["hubcap_stls"]) in T3.4/T3.5/T3.7/T7.12.1 checks.
+    hubcaps = {}
+    for hk, hp in ((assembly.get("info") or {}).get("hubcap_stls") or {}).items():
+        if hp and os.path.exists(hp):
+            tag = "hubcapF" if "front" in hk.lower() or hk.endswith("F") else "hubcapR"
+            hubcaps[tag] = trimesh.load(hp, force="mesh")
     # T3.3 / T1.1: only the listed components (the halo file carries the helmet).
     listed = {"wheelF", "wheelR", "supports", "halo", "fwing", "nose", "rwing", "tethers"}
     extra = sorted(set(parts) - listed)
     r_t33 = _entry(0.0 if not extra else -1.0, "other parts: " + ", ".join(extra) if extra else "listed parts only")
-    everything = [body] + list(parts.values())
-    non_wheel = [body] + [m for n, m in parts.items() if not n.startswith("wheel")]
+    everything = [body] + list(parts.values()) + list(hubcaps.values())
+    non_wheel = [body] + [m for n, m in parts.items() if not n.startswith("wheel")] + list(hubcaps.values())
     bb = lambda ms: np.vstack([m.bounds for m in ms]) * 1e3  # noqa: E731
     allb, nwb = bb(everything), bb(non_wheel)
     wheels_bb = bb([m for n, m in parts.items() if n.startswith("wheel")]) if any(
@@ -1557,6 +1590,7 @@ def check(body_half_stl: str, assembly: dict, mass_state: dict | None = None,
     r["T3.5_height"] = _entry(REGS["T3.5_height"] - top, f"{top:.1f} mm")
     lows = {"body": body.bounds[0, 2] * 1e3}
     lows.update({n: m.bounds[0, 2] * 1e3 for n, m in parts.items() if not n.startswith("wheel")})
+    lows.update({n: m.bounds[0, 2] * 1e3 for n, m in hubcaps.items()})
     low_part = min(lows, key=lows.get)
     clr = lows[low_part]
     r["T3.7_clearance"] = _entry(clr - REGS["T3.7_clearance"],
@@ -1589,8 +1623,9 @@ def check(body_half_stl: str, assembly: dict, mass_state: dict | None = None,
     wr =_wing_checks(assembly, mm(body), {n: mm(m) for n, m in parts.items()})
     pz, py = wr.pop("_nose_parts_zy")
     r.update(wr)
-    r.update(_wheel_checks(assembly, {n: mm(m) for n, m in parts.items()
-                                      if n.startswith("wheel") or n == "supports"}))
+    wheel_parts_mm = {n: mm(m) for n, m in parts.items() if n.startswith("wheel") or n == "supports"}
+    wheel_parts_mm.update({n: mm(m) for n, m in hubcaps.items()})
+    r.update(_wheel_checks(assembly, wheel_parts_mm))
     xF = float(parts["wheelF"].bounds[:, 0].mean()) * 1e3 if "wheelF" in parts else xf
     xR = float(parts["wheelR"].bounds[:, 0].mean()) * 1e3 if "wheelR" in parts else xf + W
     r.update(_tether_checks({n: mm(m) for n, m in parts.items() if n == "tethers"}, xF, xR))
@@ -1616,10 +1651,10 @@ def check(body_half_stl: str, assembly: dict, mass_state: dict | None = None,
     r["block_width"] = _entry(REGS["block_width"] - Wd, f"{Wd:.1f} mm")
     r["block_height"] = _entry(REGS["block_height"] - H, f"{H:.1f} mm")
 
-    # T4.1 one piece.
+    # T4.1 one piece (F03: never let pre-cut field_bodies=1 mask a severed multi-piece STL).
     n_mesh = len(body.split(only_watertight=False))
-    n = field_bodies if field_bodies is not None else n_mesh
-    r["T4.1_single_body"] = _entry(0.0 if n == 1 else -1.0, f"{n} bodies")
+    n = max(n_mesh, field_bodies) if field_bodies is not None else n_mesh
+    r["T4.1_single_body"] = _entry(0.0 if n == 1 else -1.0, f"{n} bodies (mesh {n_mesh})")
 
     # Every non-wheel part must touch the body. The mass term can carve the
     # printed nose away (seen 2026-09-26), leaving the front-wing mount in air.
@@ -1653,11 +1688,19 @@ def check(body_half_stl: str, assembly: dict, mass_state: dict | None = None,
     ch = chamber_measures(pm)
     r.update(_chamber_checks(ch))
     if ch is not None:
-        # T5.6: the protruding cartridge "visible in its entirety when viewed radially": no
-        # part of the car round it, behind the body, over the length that sticks out.
-        x0 = max(ch["rim_x_mm"], float(pm.bounds[1, 0])) + 0.1
-        x1 = ch["rim_x_mm"] + CARTRIDGE_LENGTH_MIN_MM - ch["depth_mm"]
-        if x1 > x0:
+        # F05: T5.6 (p.27) measures cartridge protrusion from the REAR OF THE CAR, not just the chamber rim,
+        # and radial visibility is checked unconditionally over the protruding length.
+        x_cart_rear = ch["rim_x_mm"] + CARTRIDGE_LENGTH_MIN_MM - ch["depth_mm"]
+        x_car_rear = float(allb[:, 0].max())
+        prot = x_cart_rear - x_car_rear
+        r["T5.6_protrusion"] = _entry(
+            prot - 5.0,
+            f"shortest cartridge protrudes {prot:.2f} mm past rear of car (x {x_car_rear:.1f} mm)")
+        x0 = ch["rim_x_mm"] + 0.1
+        x1 = x_cart_rear
+        if x1 <= x0:
+            r["T5.6_cartridge_seen_all_round"] = _entry(-1.0, "cartridge does not protrude past chamber rim")
+        else:
             slab = trimesh.creation.box(bounds=[[x0, -150.0, -10.0], [x1, 150.0, 150.0]])
             cart = _x_cylinder(ch["diameter_area_mm"] / 2.0, x0 - 1.0, x1 + 1.0, ch["axis_z_mm"])
             ring = trimesh.boolean.difference([slab, cart], engine="manifold")

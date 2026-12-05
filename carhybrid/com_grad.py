@@ -65,7 +65,8 @@ def mass_com_term(dm, dmz, rec, dT_dm, dT_dz):
     dm, dmz = np.asarray(dm, float), np.asarray(dmz, float)
     M, zc = float(m["race_mass_g"]), float(m["com_z_mm"])
     lead = float(m.get("lead_g") or 0.0)
-    if lead > 0:
+    lead_cap = float(m.get("lead_cap_g") or 1e9)
+    if lead > 0 and lead < lead_cap - 1e-6:
         dz = (dmz - lead_top_z(lead) * dm) / M
         return dT_dz * dz, dz
     dz = (dmz - zc * dm) / M

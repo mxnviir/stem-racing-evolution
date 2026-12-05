@@ -74,7 +74,14 @@ def main(evo, rec_p, sens_p, out_p, d20=None, l20=None):
     Vs, _, oks = speeds(L, cen, held)
     As = A[oks]
     ref_a = d["x_front"] - 16.0
-    rho = np.where(cen[oks][:, 0] >= ref_a, RHO_FOAM_G_MM3, RHO_NOSE_G_MM3)
+    x_foam = ref_a
+    ns_p = Path(rec_p).parent / "evo" / "nose_split.json"
+    if ns_p.exists():
+        try:
+            x_foam = float(json.loads(ns_p.read_text()).get("x_cut_mm", ref_a))
+        except Exception:  # noqa: BLE001
+            pass
+    rho = np.where(cen[oks][:, 0] >= x_foam, RHO_FOAM_G_MM3, RHO_NOSE_G_MM3)
     dm = 2.0 * (Vs.T @ (As * rho))
     dmz = 2.0 * (Vs.T @ (As * rho * cen[oks][:, 2]))                # its first moment in z (g mm): the COM's height
     active = np.unique(np.r_[Vs.nonzero()[1], V.nonzero()[1]])

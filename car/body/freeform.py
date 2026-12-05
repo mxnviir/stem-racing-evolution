@@ -108,7 +108,7 @@ def surfaces(ff: Freeform, X, Y, Z, x_tip, x_rear):
     v = np.abs(Y) / Y_MAX_MM
     w = Z / Z_MAX_MM
     pf = not getattr(ff, "bspline", False)
-    return _interp(T, u, v, pf), _interp(B, u, v, pf), _interp(S, u, w, pf)
+    return _interp(T, u, v, pf), _interp(B, u, v, pf), np.maximum(_interp(S, u, w, pf), 0.0)
 
 
 def halo_span(ref_a_mm, d_halo_mm):
@@ -370,7 +370,10 @@ def from_unit(seed: Freeform, u, amp_mm=(6.0, 6.0, 6.0), gu=5, gv=2, gw=3, gb=No
                                     mode="nearest").reshape(g.shape)
         out.append(g + amp * d)
     T2, B2, S2 = out
-    return dataclasses.replace(seed, top=tuple(T2.ravel()), bottom=tuple(B2.ravel()), side=tuple(np.maximum(S2, 0.0).ravel()))
+    # F08: never clamp cubic B-spline coefficients to >= 0 (valid fitted surfaces have negative S coefficients;
+    # clamping inflated u=0 bodies by +1.8..+3.7 mm and broke link_exact.py). Evaluated side is clamped in surfaces().
+    S_out = S2 if getattr(seed, "bspline", False) else np.maximum(S2, 0.0)
+    return dataclasses.replace(seed, top=tuple(T2.ravel()), bottom=tuple(B2.ravel()), side=tuple(S_out.ravel()))
 
 
 def dumps(ff: Freeform) -> str:

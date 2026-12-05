@@ -87,7 +87,12 @@ jobs:
         if: steps.cfg.outputs.ok == '1' && github.event.inputs.action == 'launch'
         env: { TYPE: "${{ vars.CARHYBRID_MACHINE_TYPES }}" }
         run: |
+          if [ -f carhybrid/DISPATCH_PAUSED ]; then
+            echo "carhybrid/DISPATCH_PAUSED is present — refusing cloud launch (F17)."
+            exit 0
+          fi
           [ -n "$TYPE" ] || unset TYPE
+          export FROZEN=head
           case "${{ github.event.inputs.batch }}" in evo_*) export STOP_ON_FAIL=0;; esac   # one failed gradient costs one elite its step
           case "$CLOUD" in aws) L=carhybrid/aws/launch.sh;; *) L=carhybrid/cloud/$CLOUD/launch.sh;; esac
           bash $L "${{ github.event.inputs.batch }}" | tee /tmp/launch.out
@@ -128,10 +133,11 @@ jobs:
             if [ "$ST" = gone ]; then
               sleep 60; store_exists "$P/DONE" && { echo "state=done" >> "$GITHUB_OUTPUT"; break; }
               if [ "$RES" -ge "$MAXR" ]; then echo "::error::run $RID ended without DONE $RES times: giving up"; echo "state=lost" >> "$GITHUB_OUTPUT"; break; fi
+              if [ -f carhybrid/DISPATCH_PAUSED ]; then echo "DISPATCH_PAUSED set; not relaunching"; echo "state=paused" >> "$GITHUB_OUTPUT"; break; fi
               RES=$((RES + 1)); echo "machine gone without DONE (an interruption?): RESUME $RES"
               BATCH=$(store_cp "$P/manifest.json" - | python3 -c "import json,sys; print(json.load(sys.stdin)['batch'])")
               case "$CLOUD" in aws) L=carhybrid/aws/launch.sh;; *) L=carhybrid/cloud/$CLOUD/launch.sh;; esac
-              RESUME=$RID bash $L "$BATCH" || echo "relaunch failed; trying again next round"
+              FROZEN=head RESUME=$RID bash $L "$BATCH" || echo "relaunch failed; trying again next round"
             fi
             if [ $(( $(date +%s) - T0 )) -gt 19800 ]; then echo "state=again" >> "$GITHUB_OUTPUT"; echo "resumes=$RES" >> "$GITHUB_OUTPUT"; break; fi
             sleep 300

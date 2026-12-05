@@ -312,10 +312,13 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
         import manifold3d as mf
         from geometry_contract import CHAMBER_AXIS_Z_MM, MIN_MACHINED_WALL_MM, MODEL_BLOCK_BORE_DIA_MM, \
             MODEL_BLOCK_BORE_DEPTH_MM
+        import joints as _jko
         face = rear_face_mm if rear_face_mm is not None else cc.ref_plane_B(x_front_mm, W_mm) + 40.0
-        rk = MODEL_BLOCK_BORE_DIA_MM / 2 + MIN_MACHINED_WALL_MM
-        x0 = face - MODEL_BLOCK_BORE_DEPTH_MM - MIN_MACHINED_WALL_MM
-        chamber = mf.Manifold.cylinder(face - x0, rk, rk, 96).rotate([0.0, 90.0, 0.0]).translate([x0, 0.0, CHAMBER_AXIS_Z_MM])
+        # F11: match joints.t55_keep_out radius (bore/2 + 3.0 + TOOL_R_MM + 0.5 = 15.75 mm) and x-span so
+        # finalist joint cutting never guillotines a support_engine saddle that passed here.
+        rk = MODEL_BLOCK_BORE_DIA_MM / 2 + MIN_MACHINED_WALL_MM + _jko.TOOL_R_MM + 0.5
+        x0 = face - MODEL_BLOCK_BORE_DEPTH_MM - 4.0
+        chamber = mf.Manifold.cylinder(face + 1.0 - x0, rk, rk, 96).rotate([0.0, 90.0, 0.0]).translate([x0, 0.0, CHAMBER_AXIS_Z_MM])
         # the axle at R: the car stands on its wheels (SINK_MM is the CFD's contact patch only, the wheel meshes and
         # their rotation origins above). At R - 0.3 the real car rode 0.3 mm higher than designed (T5.2, T4.4.4, the
         # COM: R12) and the supports sat 0.3 mm off Part 1's axle zones, which are at R
@@ -512,8 +515,8 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
         _export_half(trimesh.util.concatenate(tg), out / "tethers.stl")
         surfaces.append({"name": "tethers", "stl": str(out / "tethers.stl"), "rotating": None})
         parts_mass["tethers"] = _full_mass_com(tg, cc.DENSITY_G_CM3[PART_MATERIAL])
-        gates["T6.1_front_guide"] = cc.TETHER_FROM_AXLE_MAX - tether_offsets_mm[0]
-        gates["T6.1_rear_guide"] = cc.TETHER_FROM_AXLE_MAX - tether_offsets_mm[1]
+        gates["T6.1_front_guide"] = min(tether_offsets_mm[0], cc.TETHER_FROM_AXLE_MAX - tether_offsets_mm[0])
+        gates["T6.1_rear_guide"] = min(tether_offsets_mm[1], cc.TETHER_FROM_AXLE_MAX - tether_offsets_mm[1])
         gates["T6.2_id_min"] = cc.TETHER_GUIDE_ID - cc.TETHER_ID_MIN
         gates["T6.2_id_max"] = cc.TETHER_ID_MAX - cc.TETHER_GUIDE_ID
         gates["T3.7_tether_clearance"] = cc.TETHER_GUIDE_BOTTOM_Z - cc.TRACK_CLEARANCE_MIN

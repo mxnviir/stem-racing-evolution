@@ -217,6 +217,7 @@ def build(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clear_of
     why = (first["info"].get("supports_not_placed") or {}).get("refused_by") or {}
     if why.get("T3.4_width", 0) * 2 >= sum(why.values()) > 0:
         hs0 = float(first["info"].get("half_span_mm") or d.half_span_mm)
+        best_narrow = None
         for k in (1, 2, 3, 4):
             hs = hs0 - 1.5 * k
             if hs < cc.REAR_SPAN_MIN / 2 + 0.6:
@@ -225,7 +226,12 @@ def build(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clear_of
                           forward_parts)
             if r["info"].get("supported"):
                 r["info"]["narrowed_for_supports_mm"] = round(hs0 - hs, 2)
-                return r
+                if min(r["gates"].values()) >= 0:
+                    return r
+                if best_narrow is None or min(r["gates"].values()) > min(best_narrow["gates"].values()):
+                    best_narrow = r
+        if best_narrow is not None:
+            return best_narrow
     return first
 
 
@@ -307,7 +313,7 @@ def _build_at(d: RearWingDesign, body_half_m, x_front_mm, W_mm, wheel_rear, clea
         return [(hs - cc.CLEAR_AIR, hs + 99.0)]           # the joints with the side struts, at the tips
 
     # -- height: the lowest T9.6 (but at the joints) and T9.7 allow, then the search's lift --------------
-    cloud = np.vstack([m.sample(int(min(400000, max(20000, m.area * 8)))) for m in [body] + others])
+    cloud = np.vstack([m.sample(int(min(400000, max(20000, m.area * 8))), seed=1) for m in [body] + others])
     tree = cKDTree(cloud)
     import wing_strut as _ws0
     _top_max = cc.REAR_Z_MAX - MARGIN_MM - _ws0.FACE_GROW_MM - 0.05
@@ -519,7 +525,7 @@ def ws_allow():
 def _clear(m, wheel_rear, W_mm, x_front_mm) -> bool:
     """A support (mm) out of T7.9's zones and clear of the rear wheel."""
     import exact_zones as ez
-    P = m.sample(2000)
+    P = m.sample(2000, seed=1)
     if (ez.t79_zones(P[:, 0], np.abs(P[:, 1]), P[:, 2], W_mm, x_front_mm) > -MARGIN_MM).any():
         return False
     xa, y_in, R, wdt = wheel_rear
@@ -537,6 +543,7 @@ def measure(d, wing, sup, body, others, fwd, ref_b, wheel_rear, x_front_mm, W_mm
     g["T9.4.2_rw_overhang"] = cc.REAR_OVERHANG_MAX - (float(allb[1, 0]) - ref_b)
     g["T9.4.3_rw_height"] = cc.REAR_Z_MAX - float(allb[1, 2])
     g["T3.4_rw_width"] = HALF_WIDTH_MAX_MM - float(allb[1, 1])
+    g["T3.7_rw_clearance"] = float(allb[0, 2]) - 1.5
     # evo_patches W5: per section (a bent or swept wing's bounding box says nothing); T9.5.1 as the owner reads it
     ys = stations(d)
     secs = [section_at(d, y) for y in ys]
@@ -573,12 +580,12 @@ def measure(d, wing, sup, body, others, fwd, ref_b, wheel_rear, x_front_mm, W_mm
                                               for i in range(0, len(qs), 256)]).min()))
     g["T9.6_rw_clear_air"] = min(gaps + [float(pts[:, 2].min())]) - cc.CLEAR_AIR
     g["T9.7_rw_seen_from_front"] = float(b[0, 2]) - _front_view_top(wing, fwd)
-    Pw = wing.sample(3000)
+    Pw = wing.sample(3000, seed=1)
     zw = ez.t79_zones(Pw[:, 0], np.abs(Pw[:, 1]), Pw[:, 2], W_mm, x_front_mm)
     g["rw_T7.9_zones"] = -float(zw.max()) if (zw > 0).any() else 1.0
     g["rw_supported"] = 1.0 if placed else -1.0
     if sup is not None:
-        P = sup.sample(4000)
+        P = sup.sample(4000, seed=1)
         g["team_rw_no_centre_strut"] = float(np.abs(sup.vertices[:, 1]).min()) - (CENTRE_CLEAR_MM - 0.05)
         xa, y_in, R, wdt = wheel_rear
         r = np.hypot(P[:, 0] - xa, P[:, 2] - R)

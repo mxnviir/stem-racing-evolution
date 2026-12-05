@@ -439,7 +439,7 @@ def project_l1(C: Constraints, w_violation=200.0, S=None, w_smooth=4.0):
     c = np.r_[np.zeros(n), np.ones(n), np.full(ms, w_violation), np.full(k, w_smooth)]
     bounds = [(None, None)] * n + [(0, None)] * (n + ms + k)
     for meth in ("highs-ds", "highs-ipm", "highs"):          # HiGHS' simplex now and then ends "Not Set" on these
-        r = linprog(c, A_ub=A, b_ub=b, bounds=bounds, method=meth)
+        r = linprog(c, A_ub=A, b_ub=b, bounds=bounds, method=meth, options={"threads": 1, "random_seed": 0})
         if r.status == 0:
             break
     if r.status != 0:

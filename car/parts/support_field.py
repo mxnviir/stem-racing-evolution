@@ -39,8 +39,8 @@ CENTRE_CLEAR_MM = 2.5              # team rule: nothing on a rear wing's centre 
 MARGIN_MM = 0.3 + H_MM             # the voxel surface (marching cubes, smoothed) stands up to ~half a cell proud of the
                                    # last solid cell: measured 0.25 mm over T8.5.1's 15 / 25 mm with 0.3 (sfield1), so
                                    # the zone stops a further cell short of every rule plane
-TIP_BAND_MM = 1.5                  # owner 2026-11-29: a rear support touches the wing only at the ends of its tips:
-                                   # within this of the tip's end (y), the end face and its edge
+TIP_BAND_MM = 1.0                  # owner 2026-11-29: a rear support touches the wing only at the ends of its tips;
+                                   # 1.0 mm leaves room for marching-cubes bulge (~0.25) + referee tol (0.5) inside 2.0 mm
 CLEAR_AIR_MM = 5.0                 # T9.6: off the tip's joint, no support within this of the wing
 SEED_FAR_MM = 3.0                  # the seed's distance is clipped here: away from the engine's struts the field is this
                                    # far from solid everywhere, so a leg the numbers draw can appear ANYWHERE in the zone
@@ -240,9 +240,9 @@ def build_front(res, nose_m, body_m, x_front_mm, u, seed="engine"):
     hi = (ref_a, 15.0 - MARGIN_MM, 25.0 - MARGIN_MM)                           # T8.5.1
     # T8.6.1 (owner, DECISIONS R13): a support may break the front span only in the middle, contiguous with
     # the centreline / nose break, leaving >= 25 mm outboard.
+    # F11: do not clamp y_touch to nose_half_w + 0.5, which drops all wing contact cells on narrow-nose split wings.
     y_span_lim = float(wing_mm.bounds[1, 1]) - 25.0 - MARGIN_MM
-    nose_mm_only = mm(nose_m)
-    y_touch = min(y_span_lim, float(nose_mm_only.bounds[1, 1]) + 0.5) if len(getattr(nose_mm_only, "vertices", [])) else y_span_lim
+    y_touch = max(y_span_lim, 0.0)
     anchors = _anchors(wing_mm, base_mm, (lo[0], 0.0, cc.TRACK_CLEARANCE_MIN + MARGIN_MM),
                        (ref_a - MARGIN_MM, min(hi[1], max(y_touch, 0.0)), hi[2]), up_only=False)
     if not np.any(u):

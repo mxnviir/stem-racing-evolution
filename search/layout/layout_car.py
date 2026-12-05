@@ -133,26 +133,15 @@ BORE_BOX = ((-9.2, 9.2), (21.8, 40.2))   # |y|, z of the 18.15 mm bore round the
 
 
 def _grid_bore(key, S) -> bool:
-    """The 1 mm build grid draws the bore 0.6 mm small (T5.1, waived): its foam inside the bore also fails
-    T5.5_chamber_clear (only the body in the chamber) and block_body_inside_official_block (everything
-    outside the block inside the bore's own envelope). Waived only when that is all it is."""
+    """Only waive sub-1 mm3 free-form floor-graze specks on block_body_inside_official_block.
+    F06: exact_zones.cut_boxes now cuts T5.1's bore exactly, so T5.5_chamber_clear and unbounded
+    BORE_BOX waivers are removed (previously waived out-of-block foam at x=205 mm)."""
     import re
     c = S["legality"]["checks"].get(key) or {}
     note = c.get("note", "")
-    if key == "T5.5_chamber_clear":
-        # Cap the grid-bore waiver at < 50 mm^3 of machined_body (never waive an unbounded plugged bore!).
-        if not note or not all(part.strip().startswith("machined_body") for part in note.split(",")):
-            return False
-        m_v = re.search(r"machined_body\s+([\d.]+)\s+mm3", note)
-        return bool(m_v) and float(m_v.group(1)) < 50.0
     if key == "block_body_inside_official_block":
-        # each "<v> mm3 in [[x, y, z], [x, y, z]]": the bore's own envelope is waived, and so are specks under
-        # SPECK_MM3 anywhere (a free-form surface grazing the block's floor by a cell edge: 0.2 mm3, 2026-11-28)
         boxes = re.findall(r"([\d.]+) mm3 in \[\[([-\d.]+), ([-\d.]+), ([-\d.]+)\], \[([-\d.]+), ([-\d.]+), ([-\d.]+)\]\]", note)
-        (ylo, yhi), (zlo, zhi) = BORE_BOX
-        return bool(boxes) and all(float(b[0]) < BLOCK_SPECK_MM3 or
-                                   (ylo <= float(b[2]) and float(b[5]) <= yhi and zlo <= float(b[3]) and float(b[6]) <= zhi)
-                                   for b in boxes)
+        return bool(boxes) and all(float(b[0]) < BLOCK_SPECK_MM3 for b in boxes)
     return False
 
 
@@ -359,9 +348,9 @@ def export_cfd(out: Path, d, pitch_mm: float | None = None) -> dict:
                     xc = 0.5 * (x0 + x1)
                     piece += box(xc - 1.0, xc + 1.0, 1.5, z1 - 0.5, zt + 1.0)
                     rep.setdefault("stalks_mm", []).append(round(zt - z1, 2))
-                elif below.volume() > 0:                        # stands on the body: sink it in
+                elif below.volume() > 0:                        # stands on the body: sink it in (F20: translate, don't duplicate)
                     gap = z0 - below.bounding_box()[5]
-                    piece += piece.translate([0.0, 0.0, -(max(gap, 0.0) + 0.6)])
+                    piece = piece.translate([0.0, 0.0, -(max(gap, 0.0) + 0.6)])
                     rep.setdefault("sunk_mm", {})[n] = round(float(gap), 2)
             whole += piece
     pcs = sorted(whole.decompose(), key=lambda q: -q.volume())

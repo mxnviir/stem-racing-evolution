@@ -123,7 +123,12 @@ def latent(S, ids):
     Xc = X - X.mean(0)
     if len(ids) < 2 or not np.any(Xc):
         return np.zeros((len(ids), LATENT_DIM))
-    U, sv, _ = np.linalg.svd(Xc, full_matrices=False)
+    U, sv, Vt = np.linalg.svd(Xc, full_matrices=False)
+    # F15: canonicalize SVD column signs so latent coordinates are deterministic across BLAS/LAPACK builds.
+    for col in range(min(LATENT_DIM, U.shape[1])):
+        k = int(np.argmax(np.abs(Vt[col])))
+        if Vt[col, k] < 0:
+            U[:, col] *= -1.0
     Z = U[:, :LATENT_DIM] * sv[:LATENT_DIM]
     return np.pad(Z, ((0, 0), (0, LATENT_DIM - Z.shape[1])))
 
@@ -433,8 +438,9 @@ def next_batch(S):
                     gid = add_design(S, ch_, S["gen"], kind)
                     mine.append(score_case(S, batch, gid, int(sorted(S["designs"][gid_e]["frames"], key=int)[0]),
                                           screen=False))
-        # a gradient for the best elite, when its genome has none yet
-        if best and not S["designs"][best].get("grad") and S["gen"] >= S.get("adjoint_from", 1) and S.get("arch") != "A":
+        # a gradient for the best elite, when its genome has none yet (F17: never re-dispatch on grad_refused forever)
+        if (best and not S["designs"][best].get("grad") and not S["designs"][best].get("grad_refused")
+                and S["gen"] >= S.get("adjoint_from", 1) and S.get("arch") != "A"):
             mine.append(grad_case(S, batch, best))
         # architecture D: most of the new children are the gradient's best-predicted local moves (scored on a frame of
         # their parent: predicted and measured compare pairwise); a quarter stay unscreened (exploration)
@@ -507,7 +513,8 @@ def ingest(S, Rs, evo):
         if pg.exists() and S.get("inheritance", "lamarck") == "baldwin":
             # Q5 Baldwinian: the genome is kept as given (the car is still scored as built); the built one is kept apart
             r["built_genome"] = rel(D / "genome.json")
-        elif pg.exists():                                     # the projected genome: what was built (Lamarckian)
+        elif pg.exists() and not r["frames"] and cs["mode"] != "grad":
+            # F18: only write back projected genome on the car's initial build, not on 2nd-frame / grad re-runs
             GN.save(GN.load(pg), ROOT / r["genome"])
             (camp_dir(S["campaign"]) / "shapes" / f"{gid}.npy").unlink(missing_ok=True)   # its cached shape is stale
         rec = load(D / "rec.json")
@@ -535,6 +542,9 @@ def ingest(S, Rs, evo):
             r["status"] = "screened"; r["screen"] = res
             continue
         if rec is None or not r.get("legal"):
+            # F18: never expel an already-scored car if a 2nd-frame runner died before writing rec.json
+            if rec is None and r["frames"]:
+                continue
             r["status"] = "illegal" if rec is not None else "failed"
             continue
         T, se, info = LP.frame_score(R, name, evo)
@@ -556,7 +566,14 @@ def ingest(S, Rs, evo):
     # gave 0.56; audit)
     outcome = {}
     for gid, r in S["designs"].items():
-        if r.get("op", "").startswith("adjoint") and r.get("status") == "scored" and not r.get("judged"):
+        if r.get("op", "").startswith("adjoint") and not r.get("judged"):
+            if r.get("status") == "illegal":
+                # F18: illegal adjoint steps count as losses so trust-region radius shrinks
+                r["judged"] = {"delta_s": None, "se_s": None, "won": False, "illegal": True}
+                outcome.setdefault(r["parents"][0], []).append(False)
+                continue
+            if r.get("status") != "scored":
+                continue
             p = S["designs"][r["parents"][0]]
             ks = sorted(set(r["frames"]) & set(p["frames"]))
             if not ks:
@@ -645,7 +662,7 @@ def init(campaign, kinds=("surfaces", "levelset"), seeds=8, gens=12, jobs=20, se
 
 def find_campaign(results):
     b = Path(results).name
-    for p in EVO.glob("*/state.json"):
+    for p in sorted(EVO.glob("*/state.json")):
         S = load(p)
         P = S.get("pending") or {}
         if P.get("batch") == b or b in (P.get("parts") or {}):
