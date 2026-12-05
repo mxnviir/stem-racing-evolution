@@ -74,7 +74,8 @@ template() {   # <name> <SPOT|STANDARD>
 }
 running() {   # the group's machine is RUNNING
   gcloud compute instance-groups managed list-instances "$NAME" --region "$1" --project "$PROJECT" \
-    --format='value(status)' 2>/dev/null | grep -qx RUNNING
+    --format='value(instanceStatus)' 2>/dev/null | grep -qx RUNNING   # instanceStatus, not status (2026-12-05: the
+  # wrong field never read RUNNING, and two running machines were deleted as "no capacity")
 }
 try_regions() {   # <template> <market label> <regions>: sets STARTED to the first region with a RUNNING machine
   local tpl=$1 mk=$2 R Z t0
