@@ -98,6 +98,9 @@ def test_metric_direction_is_mm_and_scale_free():
     d = LP.direction(g, M, 100.0, np.zeros(6), lam=0)
     assert d @ M @ d / 100.0 == pytest.approx(1.0)
     assert np.allclose(d / np.linalg.norm(d), -np.linalg.solve(M, g) / np.linalg.norm(np.linalg.solve(M, g)))
+    S = np.diag([1, 10, 0.1, 3, 1, 2.0])                    # the same surface, the numbers rescaled: u = S v
+    dv = LP.direction(S @ g, S @ M @ S, 100.0, np.zeros(6), lam=0)
+    assert np.allclose(S @ dv, d)                           # the same surface step
 
 
 def test_zero_metric_and_box_damping():
@@ -114,9 +117,6 @@ def test_zero_metric_and_box_damping():
     d_damp = LP.direction(g_ill, M_ill, 200.0, np.zeros(2), max_inf=4.0)
     assert float(np.abs(d_damp).max()) <= 4.0 + 1e-6
     assert float(np.dot(d_damp, g_ill)) < 0.0
-    S = np.diag([1, 10, 0.1, 3, 1, 2.0])                    # the same surface, the numbers rescaled: u = S v
-    dv = LP.direction(S @ g, S @ M @ S, 100.0, np.zeros(6), lam=0)
-    assert np.allclose(S @ dv, d)                           # the same surface step
 
 
 def test_direction_active_set_and_fixed():
