@@ -1,0 +1,16 @@
+Campaign dispatch paused (owner, 2026-11-30) until the geometry engine builds legal again.
+
+Why: commit d803a53 (geometry engine Phase 1) made every build crash in the front wheel support
+(org_cand / org_cand_more: 0 of 18 seeds legal, 5 of 18 before). Generations dispatched on it would only
+record crashes.
+
+While this file exists, carhybrid/dispatch.sh commits each advance (the next batch is written) but dispatches
+nothing. Held batches are named in the advance commits ("carhybrid: advance after ..., next <batch>").
+
+To resume: delete this file, then for each held batch run
+  gh workflow run carhybrid.yml --ref claude/focused-turing-sk9uhe -f batch=<batch>
+
+Paused again on this campaign branch (owner, 2026-12-05): db1ea4c5 left most cars unbuildable (exact_zones.cut_boxes
+refuses the team body and 4 of 12 bo_1 cars) or illegal (T5.6 / T8.8 on most of the rest): bo_1 0 of 12 legal,
+evo_v1 g0 0 legal, loop grads 1-2 refused before CFD. Resume only after the engine is fixed and verified
+(docs/VERIFY_2026-12-05.md on claude/geo-verify-renders).
