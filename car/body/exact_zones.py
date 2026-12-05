@@ -506,6 +506,32 @@ def _seat_cut_at(x0, e):
     return c
 
 
+SLIVER_MM3 = 1e-3          # a piece under this (and under SLIVER_MM2) is a float32 artefact, not material
+SLIVER_MM2 = 1e-2
+
+
+def _without_slivers(out):
+    """The STL-reloaded cut without its zero-material pieces, or None when what is left is not one piece.
+
+    The cut is one solid inside manifold3d, but its STL's float32 can fold a hair-thin strip into a separate
+    two-triangle "pillow" of zero area: 0.000 mm3 and 0.000 mm2 at x 85.07-86.00, y 0-0.0002, z 23.19-24.00 on
+    bo_1's B011, the same on the team car, on all 46 offsets tried (geo_cut_diag 2026-12-05). The mesh is then
+    not a volume and the car was refused uncut. Only pieces with no volume AND no area are dropped; a real
+    second solid (F03, T4.1) still fails."""
+    import io
+    import trimesh
+    parts = out.split(only_watertight=False)
+    if len(parts) <= 1:
+        return out
+    real = [p for p in parts if abs(float(p.volume)) * 1e9 >= SLIVER_MM3 or float(p.area) * 1e6 >= SLIVER_MM2]
+    if len(real) != 1:
+        return None
+    # as delivered: through an STL and back again, so what is returned is what the file holds
+    kept = trimesh.load(io.BytesIO(real[0].export(file_type="stl")), file_type="stl", force="mesh")
+    kept.metadata["slivers_dropped"] = len(parts) - 1
+    return kept
+
+
 def cut_boxes(g, mesh):
     """The half body (metres) minus the box air zones, by an exact solid boolean: their edges
     come out sharp, where marching cubes cut across them (the block slot's top corners, 5.5
@@ -583,7 +609,8 @@ def cut_boxes(g, mesh):
         raw = trimesh.Trimesh(np.asarray(o.vert_properties)[:, :3].astype(np.float64), np.asarray(o.tri_verts),
                               process=False)
         out = trimesh.load(io.BytesIO(raw.export(file_type="stl")), file_type="stl", force="mesh")
-        if not out.is_volume:
+        out = _without_slivers(out)
+        if out is None or not out.is_volume:
             return None
         # F03: a severed 2-piece watertight mesh has is_volume == True; require a single connected solid (T4.1).
         if len(out.split(only_watertight=False)) != 1:
@@ -606,6 +633,7 @@ def cut_boxes(g, mesh):
                     # bore and caps stand; run_car refuses this fallback so uncut zones never slip through)
                     br["cut_exact_new_zones"] = new_zones
                     br["cut_exact_tol_e"] = [tol, e]
+                    br["cut_slivers_dropped"] = int(out.metadata.get("slivers_dropped", 0))
                 return out
     import warnings
     warnings.warn("cut_boxes: the boolean did not give a volume; mesh left uncut", RuntimeWarning, stacklevel=2)
