@@ -1,0 +1,43 @@
+{
+ "run_id": "fz_diag_snap_20261205T144603Z",
+ "batch": "fz_diag_snap",
+ "cases": [
+  {
+   "name": "fz_diag_snap_team_bg12.889_k0_fill0",
+   "type": "evo",
+   "mode": "grad",
+   "kind": "surfaces",
+   "genome": "carhybrid/results/support_field_test_2026-11-29/genomes2/team_u0_base.json",
+   "id": "team",
+   "fixture": "team",
+   "k": 0,
+   "bg_div": 12.889,
+   "grid": "24,9,12,9",
+   "pc_fill": 0,
+   "funcs": "D",
+   "gmres_iters": 2000,
+   "np": 32,
+   "seed_ckpt": "fz_f0_2m_20261201T063221Z/fz_f0_team_bg12.889_k0"
+  }
+ ],
+ "domain_m": [
+  [
+   -0.005,
+   0.0,
+   0.0
+  ],
+  [
+   0.285,
+   0.045,
+   0.066
+  ]
+ ],
+ "bg_div": 12.889,
+ "evo_sha": "vendored",
+ "adj_sha": "9ab9092debd0e0297b290d886bf45a765045448c",
+ "repo_sha": "6e25f03d20e2b0a17f3adafb089f7654800844c8",
+ "py_deps": "scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma",
+ "stop_on_fail": false,
+ "note": "owner 2026-12-01 (DECISIONS Z23): diagnostic, not a gate. Does the steady adjoint converge on the plain (un-averaged) flow? The 2.12 M team case's 1000-iteration snapshot (fz_f0_2m's checkpoints: state, DAFoam case, colouring), ILU fill 0, drag only, at most 2000 GMRES iterations. Compare with fz_mf_fill fill 0 on the averaged flow (-2.1 % in 6000).",
+ "aws_max_hours": 4
+}

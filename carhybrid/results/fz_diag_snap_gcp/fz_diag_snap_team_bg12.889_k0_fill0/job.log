@@ -1,0 +1,496 @@
+fixture team: 95957730922b, built at 011b7d9c6f
+[fine_adjoint 14:52:07] case fz_diag_snap_team_bg12.889_k0_fill0: layout team u zero k 0 bg_div 12.889 grid 24,9,12,9 ranks 32 (score 32) host 64 cores, 504 GB RAM, 0 GB swap, runner ec2-10127C77-749E-10AB-CF2B-AB7783568320 (aws-ec2)
+[fine_adjoint 14:52:07] phase build
+[fine_adjoint 14:52:07] phase score
+{"case": {"name": "fz_diag_snap_team_bg12.889_k0_fill0", "design": "folder:/opt/ch/car_fz_diag_snap_team_bg12.889_k0_fill0/cfd", "k": 0, "bg_div": 12.889, "np": 32, "keep_state": "/opt/ch/tmp/fine_adjoint/state", "timeout_s": 60000}, "drag_mN": 230.53383373554811, "drag_block_se_mN": 0.5823713589881928, "cells": 2114219, "y_plus_max": 58.88567348706282, "wall_s": 2970.9}
+=== result
+{
+ "case": {
+  "name": "fz_diag_snap_team_bg12.889_k0_fill0",
+  "design": "folder:/opt/ch/car_fz_diag_snap_team_bg12.889_k0_fill0/cfd",
+  "k": 0,
+  "bg_div": 12.889,
+  "np": 32,
+  "keep_state": "/opt/ch/tmp/fine_adjoint/state",
+  "timeout_s": 60000
+ },
+ "converged": true,
+ "adjoint_repo_sha": "",
+ "protocol": "fresh wall-resolved mesh, production linearUpwind, cold, 1000 its, score its 200-1000",
+ "wall_s": 2970.9,
+ "prodcheck": {
+  "D20_half_N": 0.2306456304330874,
+  "wall_s": 2968.8,
+  "converged": true,
+  "residual_p": 0.003093614984862516,
+  "force_osc": 0.06550329507519888,
+  "force_drift": 0.002740606689253114,
+  "run_dir": "",
+  "force_mean_stderr": 0.0035206608751354746,
+  "morph_fallback": false,
+  "folder": "/opt/ch/car_fz_diag_snap_team_bg12.889_k0_fill0/cfd",
+  "scheme": "production linearUpwind",
+  "mesh": "fresh",
+  "resolution": "resolved",
+  "iterations": 1000,
+  "n_proc": 32,
+  "y_plus_min": 0.07152217504636545,
+  "y_plus_max": 58.88567348706282,
+  "n_cells": 2114219,
+  "run_dir_kept": "/opt/ch/repo/out/fz_diag_snap_team_bg12.889_k0_fill0/state"
+ },
+ "cells": 2114219,
+ "y_plus_min": 0.07152217504636545,
+ "y_plus_max": 58.88567348706282,
+ "solver_converged": true,
+ "iterations_run": 1000,
+ "drag_mN": 230.53383373554811,
+ "drag_block_se_mN": 0.5823713589881928,
+ "drag_blocks_mN": [
+  231.7173431630694,
+  230.83953652258705,
+  228.93282482344884,
+  230.6456304330872
+ ],
+ "lift_mN": 91.82140156064115,
+ "steady_drag": {
+  "iterations": 500,
+  "block": 100,
+  "bloc
+[fine_adjoint 15:41:38] phase steady
+=== F2 steadiness: drag block means [230.833, 229.058, 228.808, 230.74, 230.551] span 2.025 mN -> FAIL | lift span 4.588 mN
+[fine_adjoint 15:41:38] phase make_case
+D1_functions_D_and_L: already applied
+D1b_function_list: already applied
+D2_gmres_record: already applied
+D3_totals_per_function: already applied
+D4_mesh_check_env: already applied
+R1_ranks_shm_env: already applied
+R1b_shm_funcs: already applied
+M1_layer_points_to_constant: already applied
+S1_steady_stop_is_complete: already applied
+MF1_meanflow_helpers: already applied
+MF2_meanflow_write_format: already applied
+MF3_meanflow_average: already applied
+case /opt/ch/tmp/fine_adjoint/daf from /opt/ch/tmp/fine_adjoint/state/1000; schemes kept:
+[fine_adjoint 15:41:38] checkpoint 1 written (437M)
+[fine_adjoint 15:41:38] phase dafoam
+[fine_adjoint 15:41:38] DAFoam: 32 ranks, functions D, primal only 0
+ERROR: Cannot check if the destination bucket is compatible for running parallel composite uploads as the user does not permission to perform GET operation on the bucket. The operation will be performed without parallel composite upload feature and hence might perform relatively slower.
+Copying file:///opt/ch/ckpt/fz_diag_snap_team_bg12.889_k0_fill0/ckpt_l1.tar to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/ckpt/fz_diag_snap_team_bg12.889_k0_fill0/ckpt_l1.tar
+  
+.....................
+
+Average throughput: 125.1MiB/s
+[ckpt 15:41:52] checkpoint 1 (score + case) stored
+ERROR: Cannot check if the destination bucket is compatible for running parallel composite uploads as the user does not permission to perform GET operation on the bucket. The operation will be performed without parallel composite upload feature and hence might perform relatively slower.
+Copying file:///opt/ch/ckpt/fz_diag_snap_team_bg12.889_k0_fill0/ckpt_l2.tar to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/ckpt/fz_diag_snap_team_bg12.889_k0_fill0/ckpt_l2.tar
+  
+..........................................................................................
+
+Average throughput: 63.2MiB/s
+[ckpt 17:10:15] checkpoint 2 (renumbered case + colouring dRdWColoring_32.bin dRdWColoring_32.bin.info ) stored, 1.0G
+[fine_adjoint 19:10:13] DAFoam exit code 0
+=== DAFoam key lines
+Global Adjoint States: 19276242
+maxSkewness: 1000
+maxAspectRatio: 1000000
+maxIncorrectlyOrientedFaces: 0
+Global Adjoint States: 19276242
+maxSkewness: 1000
+maxAspectRatio: 1000000
+maxIncorrectlyOrientedFaces: 0
+        maxAspectRatio  1000000;
+        maxSkewness     1000;
+        maxIncorrectlyOrientedFaces 0;
+    Max aspect ratio = 58.10331693317018 OK.
+    Mesh non-orthogonality Max: 74.96043357401554 average: 6.095529345813661
+    Non-orthogonality check OK.
+    Max skewness = 4.103280148117432 OK.
+Mesh OK.
+Total Residual Norm2: 511718901534.8373
+DAFOAM primal D_half = 0.228318 N  (327 s)
+Ncolors: 2477
+Calculating dRdW Coloring... Completed! 5186.07 s
+**Completed**! Total iterations: 2000. PetscConvergedReason: -3. 12380.68 s
+DAFOAM adjoint D: {"seconds": 12091.5, "error": "AnalysisError('Adjoint solution failed!')", "iterations": 2000, "reason": -3, "residual_norm": 0.007415337652048438, "converged": false, "gradient_kept_unconverged": true} (12123 s)
+DAFOAM adjoint done: 35829 surface points, gradients ['D'], 12123 s
+=== DAFoam GMRES (every 500th line)
+Main iteration 0 KSP Residual norm 7.623040398622e-03 6969.69 s. 
+Main iteration 500 KSP Residual norm 7.425289995243e-03 8359.39 s. 
+Main iteration 1000 KSP Residual norm 7.419026394492e-03 9724.39 s. 
+Main iteration 1500 KSP Residual norm 7.416571762109e-03 11017.92 s. 
+Main iteration 2000 KSP Residual norm 7.415337652048e-03 12380.68 s. 
+=== DAFoam tail
+Solver Type: gmres
+GMRES Restart: 200
+ASM Overlap: 1
+Global PC Iters: 0
+Local PC Iters: 1
+Mat ReOrdering: rcm
+ILU PC Fill Level: 0
+GMRES Max Iterations: 2000
+GMRES Relative Tolerance: 1e-06
+GMRES Absolute Tolerance: 1e-16
+Solving Linear Equation... 6967.15 s
+Main iteration 0 KSP Residual norm 7.623040398622e-03 6969.69 s. 
+Main iteration 100 KSP Residual norm 7.573100986084e-03 7237.10 s. 
+Main iteration 200 KSP Residual norm 7.437699335589e-03 7569.31 s. 
+Main iteration 300 KSP Residual norm 7.437520159006e-03 7814.86 s. 
+Main iteration 400 KSP Residual norm 7.425300242533e-03 8125.26 s. 
+Main iteration 500 KSP Residual norm 7.425289995243e-03 8359.39 s. 
+Main iteration 600 KSP Residual norm 7.422495404145e-03 8662.69 s. 
+Main iteration 700 KSP Residual norm 7.422495246345e-03 8893.26 s. 
+Main iteration 800 KSP Residual norm 7.421319908633e-03 9194.06 s. 
+Main iteration 900 KSP Residual norm 7.421319733449e-03 9424.22 s. 
+Main iteration 1000 KSP Residual norm 7.419026394492e-03 9724.39 s. 
+Main iteration 1100 KSP Residual norm 7.419010924104e-03 9955.57 s. 
+Main iteration 1200 KSP Residual norm 7.417370078017e-03 10256.13 s. 
+Main iteration 1300 KSP Residual norm 7.417369263445e-03 10486.56 s. 
+Main iteration 1400 KSP Residual norm 7.416573009790e-03 10787.39 s. 
+Main iteration 1500 KSP Residual norm 7.416571762109e-03 11017.92 s. 
+Main iteration 1600 KSP Residual norm 7.416005900017e-03 11320.07 s. 
+Main iteration 1700 KSP Residual norm 7.416005894472e-03 11551.43 s. 
+Main iteration 1800 KSP Residual norm 7.415717599019e-03 11851.44 s. 
+Main iteration 1900 KSP Residual norm 7.415717570249e-03 12082.76 s. 
+Main iteration 2000 KSP Residual norm 7.415337652048e-03 12380.68 s. 
+Main iteration 2000 KSP Residual norm 7.415337652048e-03 12380.68 s 
+**Completed**! Total iterations: 2000. PetscConvergedReason: -3. 12380.68 s
+Residual tolerance not satisfied, solution failed!
+Computing d[aero_residuals]/d[aero_vol_coords]^T * psi 12384.14 s
+DAFOAM adjoint D: {"seconds": 12091.5, "error": "AnalysisError('Adjoint solution failed!')", "iterations": 2000, "reason": -3, "residual_norm": 0.007415337652048438, "converged": false, "gradient_kept_unconverged": true} (12123 s)
+DAFOAM adjoint done: 35829 surface points, gradients ['D'], 12123 s
+Finalising parallel run
+Finalising parallel run
+[fine_adjoint 19:10:13] phase grad
+[fine_adjoint 19:10:13] grad.py --body /opt/ch/car_fz_diag_snap_team_bg12.889_k0_fill0/evo --d20 0.46106766747109623 --l20 0.1836428031212823 --grid 24,9,12,9 --smooth 10
+Copying file:///opt/ch/tmp/fine_adjoint/daf/dafoam_done_D.npz to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/ckpt/fz_diag_snap_team_bg12.889_k0_fill0/dafoam_done_D.npz
+  
+
+Copying file:///opt/ch/tmp/fine_adjoint/daf/dafoam_done_D.json to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/ckpt/fz_diag_snap_team_bg12.889_k0_fill0/dafoam_done_D.json
+  
+
+[ckpt 19:10:20] checkpoint 3: adjoint D solved and stored
+{"n": 720, "n_frames": 1, "n_points_on_body": 15551, "T0_s": 0.7655371533682528, "dT_dD_s_per_N": 0.18534881998633068, "dT_dL_s_per_N": 0.0, "dT_dm_s_per_g": 0.0, "norm_dT_du_s": 0.0017554535747628616, "largest_share": 0.17749581354079513, "run_s": 29.21}
+=== grad.json
+{
+ "grid": [
+  24,
+  9,
+  12,
+  9
+ ],
+ "n": 720,
+ "method": "lin",
+ "smooth_mm": 10.0,
+ "held_by_rules": true,
+ "hold_cells": 0.6,
+ "n_points_on_body": 15551,
+ "n_points_total": 35829,
+ "n_frames": 1,
+ "frames": [
+  {
+   "npz": "/opt/ch/repo/out/fz_diag_snap_team_bg12.889_k0_fill0/dafoam_sens.npz",
+   "n_points_on_body": 15551,
+   "n_points_total": 35829,
+   "D_half_N": 0.22831828437103915,
+   "L_half_N": null,
+   "has_lift": false,
+   "cos_dD_vs_mean": 1.0000000000000002
+  }
+ ],
+ "cos_dD_frames": [
+  [
+   1.0000000000000002
+  ]
+ ],
+ "u": [
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.
+[fine_adjoint 19:10:43] phase end
+=== fine_adjoint summary
+  name: "fz_diag_snap_team_bg12.889_k0_fill0"
+  cells: 2114219
+  y_plus_max: 58.88567348706282
+  pipeline_drag_mN: 230.53383373554811
+  pipeline_drag_se_mN: 0.5823713589881928
+  pipeline_lift_mN: 91.82140156064115
+  dafoam_D_mN: 228.31828437103914
+  dafoam_L_mN: null
+  F1_dafoam_vs_pipeline_drag: -0.009610517157540022
+  F1_pass: true
+  lift_dafoam_vs_pipeline: null
+  F2_span_mN: 2.025128718073489
+  F2_pass: false
+  F3_gmres_converged: {"D": false}
+  F3_pass: false
+  F3_lift_converged: null
+  lift_dropped: null
+  gmres: {"D": {"seconds": 12091.5, "error": "AnalysisError('Adjoint solution failed!')", "iterations": 2000, "reason": -3, "residual_norm": 0.007415337652048438, "converged": false, "gradient_kept_unconverged": true}}
+  gradients: ["D"]
+  primal_only: false
+  grad_json: true
+  norm_dT_du_s: 0.0017554535747628616
+=== resources
+{
+ "cells": 2114219,
+ "ranks": 32,
+ "score_ranks": 32,
+ "adjoint_states": 19276242,
+ "peak_GB_whole_machine": 368.36,
+ "peak_GB_score": 9.26,
+ "peak_GB_dafoam": 368.36,
+ "baseline_GB": 6.11,
+ "kB_per_cell_dafoam_peak": 182.7,
+ "estimate_GB_at_150kB_per_cell": 317.1,
+ "gmres_restart": 200,
+ "estimate_GB_krylov_basis": 31.0,
+ "wall_s": {
+  "build": 0,
+  "score": 2971,
+  "steady": 0,
+  "make_case": 0,
+  "dafoam": 12515,
+  "grad": 30
+ },
+ "score_wall_s": 2970.9,
+ "dafoam_primal_s": 326.93010663986206,
+ "dafoam_adjoint_s": 12123.141955852509,
+ "dafoam_adjoint_s_per_function": {
+  "D": 12123.13279747963
+ },
+ "job_wall_s": 15516,
+ "host_cores": 64,
+ "host_mem_GB": 503.9,
+ "host_swap_GB": 0.0,
+ "runner": "ec2-10127C77-749E-10AB-CF2B-AB7783568320",
+ "runner_environment": "aws-ec2",
+ "memory_samples": 1551,
+ "sample_interval_s": 10
+}
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/dafoam_gmres.json to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/dafoam_gmres.json
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/dafoam_sens.json to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/dafoam_sens.json
+  
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/fine_adjoint.json to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/fine_adjoint.json
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/genome.json to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/genome.json
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/genome_in.json to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/genome_in.json
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/grad.json to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/grad.json
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/prodcheck_fz_diag_snap_team_bg12.889_k0_fill0.json to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/prodcheck_fz_diag_snap_team_bg12.889_k0_fill0.json
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/rec.json to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/rec.json
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/resources.json to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/resources.json
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/result.json to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/result.json
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/steady.json to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/steady.json
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/dafoam.log to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/dafoam.log
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/prodcheck.log to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/prodcheck.log
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/dafoam_sens.npz to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/dafoam_sens.npz
+Copying file://out/fz_diag_snap_team_bg12.889_k0_fill0/grad_metric.npz to gs://carhybrid-gcp-9370ff64/runs/fz_diag_snap_20261205T144603Z/out/fz_diag_snap_team_bg12.889_k0_fill0/grad_metric.npz
+.
+
+Average throughput: 36.3MiB/s
+gradient stored before fd_check

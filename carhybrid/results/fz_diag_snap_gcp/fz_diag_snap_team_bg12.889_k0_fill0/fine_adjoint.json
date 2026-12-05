@@ -1,0 +1,74 @@
+{
+ "name": "fz_diag_snap_team_bg12.889_k0_fill0",
+ "cells": 2114219,
+ "y_plus_max": 58.88567348706282,
+ "pipeline_drag_mN": 230.53383373554811,
+ "pipeline_drag_se_mN": 0.5823713589881928,
+ "pipeline_lift_mN": 91.82140156064115,
+ "dafoam_D_mN": 228.31828437103914,
+ "dafoam_L_mN": null,
+ "F1_dafoam_vs_pipeline_drag": -0.009610517157540022,
+ "F1_pass": true,
+ "lift_dafoam_vs_pipeline": null,
+ "F2_span_mN": 2.025128718073489,
+ "F2_pass": false,
+ "F3_gmres_converged": {
+  "D": false
+ },
+ "F3_pass": false,
+ "F3_lift_converged": null,
+ "lift_dropped": null,
+ "gmres": {
+  "D": {
+   "seconds": 12091.5,
+   "error": "AnalysisError('Adjoint solution failed!')",
+   "iterations": 2000,
+   "reason": -3,
+   "residual_norm": 0.007415337652048438,
+   "converged": false,
+   "gradient_kept_unconverged": true
+  }
+ },
+ "gradients": [
+  "D"
+ ],
+ "primal_only": false,
+ "grad_json": true,
+ "norm_dT_du_s": 0.0017554535747628616,
+ "resources": {
+  "cells": 2114219,
+  "ranks": 32,
+  "score_ranks": 32,
+  "adjoint_states": 19276242,
+  "peak_GB_whole_machine": 368.36,
+  "peak_GB_score": 9.26,
+  "peak_GB_dafoam": 368.36,
+  "baseline_GB": 6.11,
+  "kB_per_cell_dafoam_peak": 182.7,
+  "estimate_GB_at_150kB_per_cell": 317.1,
+  "gmres_restart": 200,
+  "estimate_GB_krylov_basis": 31.0,
+  "wall_s": {
+   "build": 0,
+   "score": 2971,
+   "steady": 0,
+   "make_case": 0,
+   "dafoam": 12515,
+   "grad": 30
+  },
+  "score_wall_s": 2970.9,
+  "dafoam_primal_s": 326.93010663986206,
+  "dafoam_adjoint_s": 12123.141955852509,
+  "dafoam_adjoint_s_per_function": {
+   "D": 12123.13279747963
+  },
+  "job_wall_s": 15516,
+  "host_cores": 64,
+  "host_mem_GB": 503.9,
+  "host_swap_GB": 0.0,
+  "runner": "ec2-10127C77-749E-10AB-CF2B-AB7783568320",
+  "runner_environment": "aws-ec2",
+  "memory_samples": 1551,
+  "sample_interval_s": 10
+ }
+}
