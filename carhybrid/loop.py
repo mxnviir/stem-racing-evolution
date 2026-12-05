@@ -174,34 +174,59 @@ _race_eval_evo = race_eval
 
 
 # ------------------------------------------------------------------ the direction (metric steepest descent)
-def direction(g, M, area, x, lam=LAM, fixed=(), faces=None):
+def direction(g, M, area, x, lam=LAM, fixed=(), faces=None, max_inf=None):
     """delta: the steepest descent of g per unit of surface motion, -(M + lam I)^-1 g, with the components that would
     leave the box at an active face (x_j = +-1) held (active set, re-solved until no held face is pushed outward),
     scaled to 1 mm RMS of surface motion (sqrt(delta' M delta / area) = 1). None if no direction moves the surface.
     faces: {index: +1 | -1}, numbers the builder clips on that side (wing_grad's "clipped"): moving them further that
-    way changes nothing, so they are active faces like x_j = +-1."""
+    way changes nothing, so they are active faces like x_j = +-1.
+    max_inf: if set (e.g. 1 / (0.5 * r)), increase Tikhonov damping lam when high-frequency nullspace modes cause
+    ||d||_inf > max_inf so the shortest line-search step stays inside [-1, 1] along the computed direction."""
     g, M, x = np.asarray(g, float), np.asarray(M, float), np.asarray(x, float)
     n = len(g)
-    free = np.ones(n, bool)
-    free[list(fixed)] = False
+    free0 = np.ones(n, bool)
+    free0[list(fixed)] = False
+    # Zero-metric numbers move no surface at all (e.g. 207/720 off-car control points on 24,9,12,9):
+    # dividing tiny gradient noise by reg exploded them to +-1 (DECISIONS §7). Hold them fixed.
+    diag = np.diag(M)
+    mean_d = float(np.mean(diag[free0])) if free0.any() else 0.0
+    if mean_d > 0.0:
+        free0 &= diag > 1e-9 * mean_d
     up, down = np.zeros(n, bool), np.zeros(n, bool)
     for j, sd_ in (faces or {}).items():
         (up if sd_ > 0 else down)[int(j)] = True
-    reg = lam * max(float(np.mean(np.diag(M)[free])) if free.any() else 0.0, 1e-12)
-    for _ in range(n + 1):
-        d = np.zeros(n)
-        if not free.any():
+
+    def _solve(lam_val):
+        free = free0.copy()
+        reg = lam_val * max(float(np.mean(diag[free])) if free.any() else 0.0, 1e-12)
+        for _ in range(n + 1):
+            d = np.zeros(n)
+            if not free.any():
+                return None
+            Mf = M[np.ix_(free, free)] + reg * np.eye(int(free.sum()))
+            d[free] = -np.linalg.solve(Mf, g[free])
+            out = free & ((((x >= 1 - 1e-9) | up) & (d > 0)) | (((x <= -1 + 1e-9) | down) & (d < 0)))
+            if not out.any():
+                break
+            free &= ~out
+        q = float(d @ M @ d)
+        if not np.isfinite(q) or q <= 1e-18 * max(1.0, float(np.abs(M).max())):
             return None
-        Mf = M[np.ix_(free, free)] + reg * np.eye(int(free.sum()))
-        d[free] = -np.linalg.solve(Mf, g[free])
-        out = free & ((((x >= 1 - 1e-9) | up) & (d > 0)) | (((x <= -1 + 1e-9) | down) & (d < 0)))
-        if not out.any():
+        return d / np.sqrt(q / area)
+
+    d = _solve(lam)
+    if d is None or max_inf is None or lam <= 0:
+        return d
+    # Levenberg-Marquardt damping: if fine-grid nullspace oscillations make ||d||_inf > max_inf,
+    # smoothly increase lam toward steepest descent until the shortest step does not saturate the box.
+    lam_try = lam
+    while float(np.abs(d).max()) > max_inf and lam_try < 1e3:
+        lam_try *= 3.0
+        d2 = _solve(lam_try)
+        if d2 is None:
             break
-        free &= ~out
-    q = float(d @ M @ d)
-    if not np.isfinite(q) or q <= 1e-18 * max(1.0, float(np.abs(M).max())):
-        return None
-    return d / np.sqrt(q / area)
+        d = d2
+    return d
 
 
 def blockdiag(*Ms):
@@ -272,7 +297,8 @@ def write_stage(A, stage):
 
 def random_direction(A, M, area):
     rng = np.random.default_rng([int(A["seed"]), int(A["i"]), int(A.get("batch_seq", 0))])
-    return direction(rng.standard_normal(len(xvec(A))), M, area, xvec(A))
+    r = float(A.get("radius_mm") or R0_MM)
+    return direction(rng.standard_normal(len(xvec(A))), M, area, xvec(A), max_inf=1.0 / (0.5 * r))
 
 
 def after_line(A, action):
@@ -432,8 +458,10 @@ def line_from_gradients(A, note=None):
     gm = np.mean([np.asarray(v, float) for v in A["grads_at_x"]], 0)
     M, area = metric_of(A)
     # numbers at a wing topology boundary (no derivative either side) are not moved by the line
+    r = float(A.get("radius_mm") or R0_MM)
     d = direction(gm, M, area, xvec(A), fixed=A.get("held_numbers") or [],
-                  faces={int(j): v for j, v in (A.get("clipped_faces") or {}).items()})
+                  faces={int(j): v for j, v in (A.get("clipped_faces") or {}).items()},
+                  max_inf=1.0 / (0.5 * r))
     if d is None:
         return stop(A, f"iteration {A['i']}: no feasible descent direction in the box")
     A["direction"] = d.tolist()

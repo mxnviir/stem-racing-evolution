@@ -98,6 +98,22 @@ def test_metric_direction_is_mm_and_scale_free():
     d = LP.direction(g, M, 100.0, np.zeros(6), lam=0)
     assert d @ M @ d / 100.0 == pytest.approx(1.0)
     assert np.allclose(d / np.linalg.norm(d), -np.linalg.solve(M, g) / np.linalg.norm(np.linalg.solve(M, g)))
+
+
+def test_zero_metric_and_box_damping():
+    """Zero-metric components stay 0 (never blow up via reg), and max_inf damps ill-conditioned nullspace modes."""
+    M = np.diag([100.0, 100.0, 0.0, 0.0])
+    g = np.array([1.0, -0.5, 0.2, -0.3])
+    d = LP.direction(g, M, 200.0, np.zeros(4), max_inf=4.0)
+    assert d[2] == 0.0 and d[3] == 0.0
+    assert d @ M @ d / 200.0 == pytest.approx(1.0)
+    assert float(np.dot(d, g)) < 0.0
+    # Ill-conditioned 2x2 near-nullspace: tiny eigenvalue would blow ||d||_inf >> 4 without LM damping
+    M_ill = np.array([[100.0, 99.99], [99.99, 100.0]])
+    g_ill = np.array([1.0, -1.0])
+    d_damp = LP.direction(g_ill, M_ill, 200.0, np.zeros(2), max_inf=4.0)
+    assert float(np.abs(d_damp).max()) <= 4.0 + 1e-6
+    assert float(np.dot(d_damp, g_ill)) < 0.0
     S = np.diag([1, 10, 0.1, 3, 1, 2.0])                    # the same surface, the numbers rescaled: u = S v
     dv = LP.direction(S @ g, S @ M @ S, 100.0, np.zeros(6), lam=0)
     assert np.allclose(S @ dv, d)                           # the same surface step

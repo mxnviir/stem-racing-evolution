@@ -38,6 +38,7 @@ SUPPORT_BAND_MM = 15.0         # T8.5.1
 HIGH_OUTBOARD_MM = 20.0        # T8.5.2
 SEGMENT_MIN_MM = 25.0          # T8.6.1
 OVERHANG_MM = 40.0             # T8.2: the car's front no more than this ahead of Ref A
+HALF_WIDTH_MAX_MM = 42.5       # T3.4: car max width 85.0 mm / 2
 MARGIN_MM = 0.3                # kept off every limit
 JOINT_EXEMPT_MM = 5.5          # T8.7's fillet: the wing within this (3-D) of a part's joint with it (as the referee)
 TRACK_CLEAR_MM = 5.0            # T8.7: 5 mm over the track
