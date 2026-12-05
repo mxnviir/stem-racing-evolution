@@ -57,6 +57,14 @@ def build(tmp, W=130.0, **o):
         if ang:
             bore.apply_transform(trimesh.transformations.rotation_matrix(math.radians(ang), [0, 1, 0], [rear, 0, z]))
         body = trimesh.boolean.difference([body, bore], engine="manifold")
+        if "mouth_chamfer" in o:            # (dr, dx): the mouth's edge cut back, dr wider at the face, over dx deep:
+            dr, dx = o["mouth_chamfer"]     # the remeshed mouth's rounded edge (21 mm across 0.6 mm in, lab 2026-11-09)
+            x_apex = rear - dx - (d / 2.0) * dx / dr
+            h = rear + 1.0 - x_apex
+            cone = trimesh.creation.cone(radius=h * dr / dx, height=h, sections=96)
+            cone.apply_transform(trimesh.transformations.rotation_matrix(-math.pi / 2, [0, 1, 0]))
+            cone.apply_translation([rear + 1.0, 0.0, z])
+            body = trimesh.boolean.difference([body, cone], engine="manifold")
         if "bore_slit" in o:                # a groove along the bore's top, this wide (both halves)
             top_r = z + d / 2.0
             slit = _box((rear - depth + 1, 0, top_r - 0.5), (rear + 1, o["bore_slit"] / 2.0, top_r + 0.85))
@@ -289,6 +297,23 @@ def test_a_groove_in_the_bore_is_not_a_wider_bore_but_is_reported(tmp_path):
 def test_a_body_without_a_chamber_fails(tmp_path):
     bad, _ = fails(tmp_path, bore=False)
     assert bad == {"T5_chamber_found"}, bad
+
+
+def test_the_rear_face_round_a_rounded_mouth_is_not_round_the_cartridge(tmp_path):
+    """T5.6: the cartridge must be seen all round from where it leaves the car, the end of the chamber's wall. The rim
+    rays (1.5 mm out) land on the mouth's rounded edge, 0.24 mm in front of the face here; db1ea4c5 counted from them
+    and read the body's own flat rear face as "round the cartridge" (5.2-8.5 mm3 on 7 of 8 bo_1 cars)."""
+    bad, r = fails(tmp_path, mouth_chamfer=(2.5, 0.6))
+    assert not bad, {k: r[k] for k in bad}
+    assert "wall ending at 235.80" in r["T5.6_cartridge_seen_all_round"]["note"], r["T5.6_cartridge_seen_all_round"]
+
+
+def test_a_tail_reaching_back_over_the_cartridge_hides_it(tmp_path):
+    """T5.6: foam past the chamber's wall, above the cartridge (outside the 3 mm wall), still stands round it."""
+    rear = 50.0 + 130.0 + 16.0 + 37.0
+    bad, r = fails(tmp_path, rear=rear, extra=[((rear - 1.0, 0, 44.0), (rear + 2.0, 13.0, 50.0))])
+    c = r["T5.6_cartridge_seen_all_round"]
+    assert "T5.6_cartridge_seen_all_round" in bad and c["note"].startswith("body"), c
 
 
 def test_only_the_listed_parts(tmp_path):

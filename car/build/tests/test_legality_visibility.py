@@ -127,3 +127,47 @@ def test_a_dihedral_rear_wing_is_the_wing_not_the_strut_past_its_tip():
     strut = _box((5, 22, 30), (8, 36, 32))
     el, rest = legality._wing_split(trimesh.util.concatenate([wing, strut]), across_centre=True)
     assert len(el) == 1 and el[0].bounds[0, 1] < 0.5, [p.bounds.tolist() for p in el]
+
+
+def _stl_of(tmp, name, mesh_mm):
+    m = mesh_mm.copy()
+    m.apply_scale(1e-3)
+    p = tmp / f"{name}.stl"
+    m.export(str(p))
+    return {"name": name, "stl": str(p), "rotating": None}
+
+
+def _nose_over_wing(tmp, front_half_width):
+    """A one-piece front wing (y 0-38, z 6-9) with a nose sitting on it (y 0-10, touching its top) whose front hangs
+    down ahead of it to z 5, front_half_width wide: the nose hides the wing's middle from the front."""
+    a = _assembly(tmp)
+    a["extra_surfaces"] = [s for s in a["extra_surfaces"] if s["name"] not in ("fwing", "nose")]
+    nose = trimesh.boolean.union([_box((0, 0, 5), (18, front_half_width, 20)), _box((17, 0, 9), (40, 10, 20))],
+                                 engine="manifold")
+    a["extra_surfaces"] += [_stl(tmp, "fwing", (20, 0, 6), (28, 38, 9)), _stl_of(tmp, "nose", nose)]
+    return a
+
+
+def test_the_wing_under_the_nose_that_splits_it_need_not_be_seen(tmp_path):
+    """T8.8 with T8.6.1: where the nose intersects the span the wing is the two segments outboard of it (the rule's
+    figures show the nose over the wing's middle), so only they must be seen from the front. db1ea4c5 left out only the
+    wing buried in the nose, and its top and bottom under it read hidden (1.0-2.8 % on 5 of 8 bo_1 cars)."""
+    r = legality._visibility_checks(_nose_over_wing(tmp_path, 10.0), {"machined_body": _box((40, -18, 5), (200, 18, 23))})
+    c = r["T8.8_front_wing_seen_from_front"]
+    assert c["pass"] and "outboard of the centre break (y > 10" in c["note"], c
+
+
+def test_a_nose_wider_ahead_of_the_wing_than_where_it_splits_it_hides_the_wing(tmp_path):
+    r = legality._visibility_checks(_nose_over_wing(tmp_path, 16.0), {"machined_body": _box((40, -18, 5), (200, 18, 23))})
+    c = r["T8.8_front_wing_seen_from_front"]
+    assert not c["pass"], c
+
+
+def test_a_one_piece_wing_the_nose_does_not_touch_is_seen_whole(tmp_path):
+    # F12: the nose passes 3 mm over the wing without breaking its span; its front hangs down ahead of the wing.
+    a = _assembly(tmp_path)
+    a["extra_surfaces"] = [s for s in a["extra_surfaces"] if s["name"] not in ("fwing", "nose")]
+    nose = trimesh.boolean.union([_box((0, 0, 4), (18, 10, 20)), _box((17, 0, 10), (40, 10, 20))], engine="manifold")
+    a["extra_surfaces"] += [_stl(tmp_path, "fwing", (20, 0, 5), (28, 38, 7)), _stl_of(tmp_path, "nose", nose)]
+    c = legality._visibility_checks(a, {"machined_body": _box((40, -18, 5), (200, 18, 23))})["T8.8_front_wing_seen_from_front"]
+    assert not c["pass"] and "centre break" not in c["note"], c
