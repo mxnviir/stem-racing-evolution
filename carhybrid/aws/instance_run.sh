@@ -54,9 +54,11 @@ instance_id() {   # this machine's id on its cloud (heartbeat, self-termination)
   esac 2>/dev/null
 }
 end_group() {   # GCP managed group (DECISIONS Z29): delete the group (and with it this machine), so nothing is recreated
-  say "ending the managed instance group $GCP_MIG: $1"; push_status
-  gcloud compute instance-groups managed delete "$GCP_MIG" --region "$GCP_REGION" --quiet \
-    || gcloud compute instance-groups managed resize "$GCP_MIG" --region "$GCP_REGION" --size 0 --quiet
+  local rg=${GCP_REGION:-}                                # this machine's own region (the launcher may fall back across regions)
+  [ -n "$rg" ] || rg=$(curl -s -m 5 -H "Metadata-Flavor: Google" "${GCE_MD:-http://metadata.google.internal/computeMetadata/v1}/instance/zone" | awk -F/ '{print $NF}' | sed 's/-[a-z]$//')
+  say "ending the managed instance group $GCP_MIG in $rg: $1"; push_status
+  gcloud compute instance-groups managed delete "$GCP_MIG" --region "$rg" --quiet \
+    || gcloud compute instance-groups managed resize "$GCP_MIG" --region "$rg" --size 0 --quiet
 }
 self_terminate() {   # AWS: shutdown terminates (launch.sh's shutdown behaviour); GCP / OCI: the machine deletes itself
   case "$CLOUD" in
