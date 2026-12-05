@@ -11,7 +11,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$(git rev-parse --show-toplevel)"
 P=$STORE/runs/$RUN
 BATCH=$(store_cp "$P/manifest.json" - | python3 -c "import json,sys; print(json.load(sys.stdin)['batch'])")
-D=carhybrid/results/$BATCH
+D=${RESULTS_DIR:-carhybrid/results/$BATCH}   # RESULTS_DIR: another folder, e.g. not to overwrite another cloud's run of the same batch
 mkdir -p "$D/_cloud/$RUN"
 CASES=$(store_cp "$P/manifest.json" - | python3 -c "import json,sys; print(' '.join(c['name'] for c in json.load(sys.stdin)['cases']))")
 for C in $CASES; do

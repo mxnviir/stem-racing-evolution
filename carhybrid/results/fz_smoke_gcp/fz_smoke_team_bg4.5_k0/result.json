@@ -1,0 +1,125 @@
+{
+ "case": {
+  "name": "fz_smoke_team_bg4.5_k0",
+  "design": "folder:/opt/ch/car_fz_smoke_team_bg4.5_k0/cfd",
+  "k": 0,
+  "bg_div": 4.5,
+  "np": 32,
+  "keep_state": "/opt/ch/tmp/fine_adjoint/state",
+  "timeout_s": 60000
+ },
+ "converged": true,
+ "adjoint_repo_sha": "",
+ "protocol": "fresh wall-resolved mesh, production linearUpwind, cold, 1000 its, score its 200-1000",
+ "wall_s": 143.1,
+ "prodcheck": {
+  "D20_half_N": 0.21986403738394988,
+  "wall_s": 141.2,
+  "converged": true,
+  "residual_p": 0.00013562418400517808,
+  "force_osc": 0.00358204548814413,
+  "force_drift": 0.0003286724115387297,
+  "run_dir": "",
+  "force_mean_stderr": 0.00023092062859426122,
+  "morph_fallback": false,
+  "folder": "/opt/ch/car_fz_smoke_team_bg4.5_k0/cfd",
+  "scheme": "production linearUpwind",
+  "mesh": "fresh",
+  "resolution": "resolved",
+  "iterations": 1000,
+  "n_proc": 32,
+  "y_plus_min": 0.18261785541182107,
+  "y_plus_max": 141.73591083614005,
+  "n_cells": 129999,
+  "run_dir_kept": "/opt/ch/repo/out/fz_smoke_team_bg4.5_k0/state"
+ },
+ "cells": 129999,
+ "y_plus_min": 0.18261785541182107,
+ "y_plus_max": 141.73591083614005,
+ "solver_converged": true,
+ "iterations_run": 1000,
+ "drag_mN": 219.7967105976341,
+ "drag_block_se_mN": 0.0643237302503986,
+ "drag_blocks_mN": [
+  219.60523597380757,
+  219.8394359146896,
+  219.87813311808952,
+  219.86403738394975
+ ],
+ "lift_mN": 60.542712039870295,
+ "steady_drag": {
+  "iterations": 500,
+  "block": 100,
+  "block_means_mN": [
+   219.84307657238946,
+   219.91151453496838,
+   219.84475170121067,
+   219.87949188981005,
+   219.8485828780895
+  ],
+  "span_mN": 0.06843796257891199
+ },
+ "steady_lift": {
+  "iterations": 500,
+  "block": 100,
+  "block_means_mN": [
+   60.91648717087251,
+   60.93526891248604,
+   61.139341982831155,
+   60.98429045027923,
+   61.11413160320771
+  ],
+  "span_mN": 0.22285481195864776
+ },
+ "body_drag_mN": 83.12295728380315,
+ "wheels_drag_mN": 136.67375331383096,
+ "kept_state": {
+  "path": "/opt/ch/tmp/fine_adjoint/state",
+  "time": "1000",
+  "fields": [
+   "U",
+   "k",
+   "nut",
+   "omega",
+   "p",
+   "phi"
+  ],
+  "mesh_files_from_time_dirs": [],
+  "n_points_owner": 153705,
+  "n_points_file": 153705
+ },
+ "mesh": {
+  "mesh_np": 1,
+  "mesh_decompose": null,
+  "polymesh_sha256": null,
+  "polymesh_files": [],
+  "snappy_s": 86.11,
+  "layers": {
+   "car": {
+    "faces": 3981,
+    "target": 15,
+    "layers": 2.26,
+    "thickness_pct": 35.1
+   },
+   "wheelF": {
+    "faces": 2041,
+    "target": 15,
+    "layers": 4.77,
+    "thickness_pct": 68.8
+   },
+   "wheelR": {
+    "faces": 2361,
+    "target": 15,
+    "layers": 4.96,
+    "thickness_pct": 68.4
+   }
+  },
+  "layer_coverage_pct": 24.21,
+  "cells": 129999,
+  "points": 153705,
+  "faces": 412845,
+  "mesh_ok": false,
+  "max_skewness": 7.429916384094389,
+  "max_nonortho": 74.92425973633802
+ }
+}

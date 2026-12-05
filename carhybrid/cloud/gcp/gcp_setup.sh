@@ -29,7 +29,7 @@ gcloud iam service-accounts describe "$SA" > /dev/null 2>&1 || {
   gcloud iam service-accounts create carhybrid-dafoam --display-name "carhybrid DAFoam machines"; say "service account $SA created"; }
 gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member "serviceAccount:$SA" --role roles/storage.objectAdmin > /dev/null
 # a machine deletes itself, or (managed group of size 1, DECISIONS Z29) its own group when the run ends
-PERMS=compute.instances.delete,compute.instances.get,compute.zoneOperations.get,compute.instanceGroupManagers.get,compute.instanceGroupManagers.update,compute.instanceGroupManagers.delete,compute.regionOperations.get
+PERMS=compute.instances.delete,compute.instances.get,compute.zoneOperations.get,compute.instanceGroupManagers.get,compute.instanceGroupManagers.update,compute.instanceGroupManagers.delete,compute.instanceGroups.delete,compute.instanceGroups.get,compute.regionOperations.get
 if gcloud iam roles describe carhybridSelfDelete --project "$PROJECT" > /dev/null 2>&1; then
   gcloud iam roles update carhybridSelfDelete --project "$PROJECT" --permissions "$PERMS" --quiet > /dev/null
 else

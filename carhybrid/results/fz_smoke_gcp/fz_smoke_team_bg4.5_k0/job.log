@@ -1,0 +1,522 @@
+fixture team: 95957730922b, built at 011b7d9c6f
+[fine_adjoint 07:05:06] case fz_smoke_team_bg4.5_k0: layout team u zero k 0 bg_div 4.5 grid 24,9,12,9 ranks 32 (score 32) host 64 cores, 504 GB RAM, 0 GB swap, runner ec2-D91D8FCF-6BC0-3C4D-B71A-EF8F84E53854 (aws-ec2)
+[fine_adjoint 07:05:06] phase build
+[fine_adjoint 07:05:06] phase score
+{"case": {"name": "fz_smoke_team_bg4.5_k0", "design": "folder:/opt/ch/car_fz_smoke_team_bg4.5_k0/cfd", "k": 0, "bg_div": 4.5, "np": 32, "keep_state": "/opt/ch/tmp/fine_adjoint/state", "timeout_s": 60000}, "drag_mN": 219.7967105976341, "drag_block_se_mN": 0.0643237302503986, "cells": 129999, "y_plus_max": 141.73591083614005, "wall_s": 143.1}
+=== result
+{
+ "case": {
+  "name": "fz_smoke_team_bg4.5_k0",
+  "design": "folder:/opt/ch/car_fz_smoke_team_bg4.5_k0/cfd",
+  "k": 0,
+  "bg_div": 4.5,
+  "np": 32,
+  "keep_state": "/opt/ch/tmp/fine_adjoint/state",
+  "timeout_s": 60000
+ },
+ "converged": true,
+ "adjoint_repo_sha": "",
+ "protocol": "fresh wall-resolved mesh, production linearUpwind, cold, 1000 its, score its 200-1000",
+ "wall_s": 143.1,
+ "prodcheck": {
+  "D20_half_N": 0.21986403738394988,
+  "wall_s": 141.2,
+  "converged": true,
+  "residual_p": 0.00013562418400517808,
+  "force_osc": 0.00358204548814413,
+  "force_drift": 0.0003286724115387297,
+  "run_dir": "",
+  "force_mean_stderr": 0.00023092062859426122,
+  "morph_fallback": false,
+  "folder": "/opt/ch/car_fz_smoke_team_bg4.5_k0/cfd",
+  "scheme": "production linearUpwind",
+  "mesh": "fresh",
+  "resolution": "resolved",
+  "iterations": 1000,
+  "n_proc": 32,
+  "y_plus_min": 0.18261785541182107,
+  "y_plus_max": 141.73591083614005,
+  "n_cells": 129999,
+  "run_dir_kept": "/opt/ch/repo/out/fz_smoke_team_bg4.5_k0/state"
+ },
+ "cells": 129999,
+ "y_plus_min": 0.18261785541182107,
+ "y_plus_max": 141.73591083614005,
+ "solver_converged": true,
+ "iterations_run": 1000,
+ "drag_mN": 219.7967105976341,
+ "drag_block_se_mN": 0.0643237302503986,
+ "drag_blocks_mN": [
+  219.60523597380757,
+  219.8394359146896,
+  219.87813311808952,
+  219.86403738394975
+ ],
+ "lift_mN": 60.542712039870295,
+ "steady_drag": {
+  "iterations": 500,
+  "block": 100,
+  "block_means_mN": [
+   219.84307657238946,
+   219.911514
+[fine_adjoint 07:07:29] phase steady
+=== F2 steadiness: drag block means [219.843, 219.912, 219.845, 219.879, 219.849] span 0.068 mN -> PASS | lift span 0.223 mN
+[fine_adjoint 07:07:29] phase make_case
+D1_functions_D_and_L: already applied
+D1b_function_list: already applied
+D2_gmres_record: already applied
+D3_totals_per_function: already applied
+D4_mesh_check_env: already applied
+R1_ranks_shm_env: already applied
+R1b_shm_funcs: already applied
+M1_layer_points_to_constant: already applied
+S1_steady_stop_is_complete: already applied
+MF1_meanflow_helpers: already applied
+MF2_meanflow_write_format: already applied
+MF3_meanflow_average: already applied
+case /opt/ch/tmp/fine_adjoint/daf from /opt/ch/tmp/fine_adjoint/state/1000; schemes kept:
+[fine_adjoint 07:07:29] checkpoint 1 written (32M)
+[fine_adjoint 07:07:29] phase dafoam
+[fine_adjoint 07:07:29] DAFoam: 32 ranks, functions D,L, primal only 0
+Copying file:///opt/ch/ckpt/fz_smoke_team_bg4.5_k0/ckpt_l1.tar to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/ckpt/fz_smoke_team_bg4.5_k0/ckpt_l1.tar
+  
+..
+
+Average throughput: 96.1MiB/s
+[ckpt 07:07:37] checkpoint 1 (score + case) stored
+Copying file:///opt/ch/ckpt/fz_smoke_team_bg4.5_k0/ckpt_l2.tar to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/ckpt/fz_smoke_team_bg4.5_k0/ckpt_l2.tar
+  
+.....
+
+Average throughput: 87.7MiB/s
+[ckpt 07:14:40] checkpoint 2 (renumbered case + colouring dRdWColoring_32.bin dRdWColoring_32.bin.info ) stored, 64M
+Copying file:///opt/ch/tmp/fine_adjoint/daf/dafoam_done_D.npz to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/ckpt/fz_smoke_team_bg4.5_k0/dafoam_done_D.npz
+  
+
+Copying file:///opt/ch/tmp/fine_adjoint/daf/dafoam_done_D.json to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/ckpt/fz_smoke_team_bg4.5_k0/dafoam_done_D.json
+  
+
+[ckpt 07:30:34] checkpoint 3: adjoint D solved and stored
+[fine_adjoint 07:45:08] DAFoam exit code 0
+=== DAFoam key lines
+Global Adjoint States: 1206630
+maxSkewness: 1000
+maxAspectRatio: 1000000
+maxIncorrectlyOrientedFaces: 0
+Global Adjoint States: 1206630
+maxSkewness: 1000
+maxAspectRatio: 1000000
+maxIncorrectlyOrientedFaces: 0
+        maxAspectRatio  1000000;
+        maxSkewness     1000;
+        maxIncorrectlyOrientedFaces 0;
+    Max aspect ratio = 73.20076026207202 OK.
+    Mesh non-orthogonality Max: 74.92425973633614 average: 9.423370799914567
+    Non-orthogonality check OK.
+    Max skewness = 7.429916384094347 OK.
+Mesh OK.
+Total Residual Norm2: 18929012829.8567
+DAFOAM primal D_half = 0.219984 N  L_half = 0.061904 N  (19 s)
+Ncolors: 2184
+Calculating dRdW Coloring... Completed! 417.63 s
+**Completed**! Total iterations: 6000. PetscConvergedReason: -3. 1363.75 s
+DAFOAM adjoint D: {"seconds": 1347.4, "error": "AnalysisError('Adjoint solution failed!')", "iterations": 6000, "reason": -3, "residual_norm": 0.0157925259122242, "converged": false, "gradient_kept_unconverged": true} (1350 s)
+**Completed**! Total iterations: 6000. PetscConvergedReason: -3. 2246.37 s
+DAFOAM adjoint L: {"seconds": 880.7, "error": "AnalysisError('Adjoint solution failed!')", "iterations": 6000, "reason": -3, "residual_norm": 0.03633872579978124, "converged": false, "gradient_kept_unconverged": true} (882 s)
+DAFOAM adjoint done: 5031 surface points, gradients ['D', 'L'], 2232 s
+=== DAFoam GMRES (every 500th line)
+Main iteration 0 KSP Residual norm 2.085560806651e-02 483.79 s. 
+Main iteration 500 KSP Residual norm 1.582906345446e-02 556.10 s. 
+Main iteration 1000 KSP Residual norm 1.580007105325e-02 630.80 s. 
+Main iteration 1500 KSP Residual norm 1.579692234826e-02 702.79 s. 
+Main iteration 2000 KSP Residual norm 1.579596965831e-02 777.54 s. 
+Main iteration 2500 KSP Residual norm 1.579553019596e-02 849.58 s. 
+Main iteration 3000 KSP Residual norm 1.579513273247e-02 924.13 s. 
+Main iteration 3500 KSP Residual norm 1.579489770512e-02 995.89 s. 
+Main iteration 4000 KSP Residual norm 1.579456729667e-02 1071.01 s. 
+Main iteration 4500 KSP Residual norm 1.579451520503e-02 1142.77 s. 
+Main iteration 5000 KSP Residual norm 1.579283513605e-02 1217.42 s. 
+Main iteration 5500 KSP Residual norm 1.579261551093e-02 1289.29 s. 
+Main iteration 6000 KSP Residual norm 1.579252591222e-02 1363.75 s. 
+Main iteration 300 KSP Residual norm 3.746954351703e-02 1409.27 s. 
+Main iteration 800 KSP Residual norm 3.662821705896e-02 1484.20 s. 
+Main iteration 1300 KSP Residual norm 3.648240634152e-02 1556.09 s. 
+Main iteration 1800 KSP Residual norm 3.639765726116e-02 1630.60 s. 
+Main iteration 2300 KSP Residual norm 3.637263588808e-02 1702.44 s. 
+Main iteration 2800 KSP Residual norm 3.635505047415e-02 1777.08 s. 
+Main iteration 3300 KSP Residual norm 3.635291457930e-02 1848.96 s. 
+Main iteration 3800 KSP Residual norm 3.635131630936e-02 1924.02 s. 
+Main iteration 4300 KSP Residual norm 3.635030195642e-02 1995.96 s. 
+Main iteration 4800 KSP Residual norm 3.634688151249e-02 2070.52 s. 
+Main iteration 5300 KSP Residual norm 3.634212621285e-02 2142.52 s. 
+Main iteration 5800 KSP Residual norm 3.633889710201e-02 2217.34 s. 
+=== DAFoam tail
+Main iteration 2900 KSP Residual norm 3.635504817111e-02 1790.51 s. 
+Main iteration 3000 KSP Residual norm 3.635366736163e-02 1806.69 s. 
+Main iteration 3100 KSP Residual norm 3.635366356104e-02 1819.88 s. 
+Main iteration 3200 KSP Residual norm 3.635291498301e-02 1835.76 s. 
+Main iteration 3300 KSP Residual norm 3.635291457930e-02 1848.96 s. 
+Main iteration 3400 KSP Residual norm 3.635202254702e-02 1865.46 s. 
+Main iteration 3500 KSP Residual norm 3.635202153624e-02 1878.64 s. 
+Main iteration 3600 KSP Residual norm 3.635166979722e-02 1894.50 s. 
+Main iteration 3700 KSP Residual norm 3.635166971898e-02 1907.68 s. 
+Main iteration 3800 KSP Residual norm 3.635131630936e-02 1924.02 s. 
+Main iteration 3900 KSP Residual norm 3.635131555763e-02 1937.27 s. 
+Main iteration 4000 KSP Residual norm 3.635053111460e-02 1953.18 s. 
+Main iteration 4100 KSP Residual norm 3.635053092929e-02 1966.39 s. 
+Main iteration 4200 KSP Residual norm 3.635030249800e-02 1982.28 s. 
+Main iteration 4300 KSP Residual norm 3.635030195642e-02 1995.96 s. 
+Main iteration 4400 KSP Residual norm 3.634904957208e-02 2011.80 s. 
+Main iteration 4500 KSP Residual norm 3.634904114297e-02 2024.99 s. 
+Main iteration 4600 KSP Residual norm 3.634724522792e-02 2040.89 s. 
+Main iteration 4700 KSP Residual norm 3.634724464816e-02 2054.39 s. 
+Main iteration 4800 KSP Residual norm 3.634688151249e-02 2070.52 s. 
+Main iteration 4900 KSP Residual norm 3.634688093687e-02 2083.69 s. 
+Main iteration 5000 KSP Residual norm 3.634546331951e-02 2099.71 s. 
+Main iteration 5100 KSP Residual norm 3.634545795557e-02 2112.85 s. 
+Main iteration 5200 KSP Residual norm 3.634213854143e-02 2129.33 s. 
+Main iteration 5300 KSP Residual norm 3.634212621285e-02 2142.52 s. 
+Main iteration 5400 KSP Residual norm 3.634091970471e-02 2158.53 s. 
+Main iteration 5500 KSP Residual norm 3.634091930787e-02 2171.74 s. 
+Main iteration 5600 KSP Residual norm 3.633997847260e-02 2188.15 s. 
+Main iteration 5700 KSP Residual norm 3.633997499636e-02 2201.40 s. 
+Main iteration 5800 KSP Residual norm 3.633889710201e-02 2217.34 s. 
+Main iteration 5900 KSP Residual norm 3.633889698639e-02 2230.52 s. 
+Main iteration 6000 KSP Residual norm 3.633872579978e-02 2246.37 s. 
+Main iteration 6000 KSP Residual norm 3.633872579978e-02 2246.37 s 
+**Completed**! Total iterations: 6000. PetscConvergedReason: -3. 2246.37 s
+Residual tolerance not satisfied, solution failed!
+Computing d[aero_residuals]/d[aero_vol_coords]^T * psi 2246.55 s
+DAFOAM adjoint L: {"seconds": 880.7, "error": "AnalysisError('Adjoint solution failed!')", "iterations": 6000, "reason": -3, "residual_norm": 0.03633872579978124, "converged": false, "gradient_kept_unconverged": true} (882 s)
+DAFOAM adjoint done: 5031 surface points, gradients ['D', 'L'], 2232 s
+Finalising parallel run
+Finalising parallel run
+[fine_adjoint 07:45:08] phase grad
+[fine_adjoint 07:45:09] grad.py --body /opt/ch/car_fz_smoke_team_bg4.5_k0/evo --d20 0.43959342119526823 --l20 0.12108542407974059 --grid 24,9,12,9 --smooth 10
+Copying file:///opt/ch/tmp/fine_adjoint/daf/dafoam_done_L.npz to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/ckpt/fz_smoke_team_bg4.5_k0/dafoam_done_L.npz
+  
+
+Copying file:///opt/ch/tmp/fine_adjoint/daf/dafoam_done_L.json to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/ckpt/fz_smoke_team_bg4.5_k0/dafoam_done_L.json
+  
+
+[ckpt 07:45:17] checkpoint 3: adjoint L solved and stored
+{"n": 720, "n_frames": 1, "n_points_on_body": 2271, "T0_s": 0.7616991251823001, "dT_dD_s_per_N": 0.18383010903133545, "dT_dL_s_per_N": -0.0020037481285872794, "dT_dm_s_per_g": 0.0, "norm_dT_du_s": 0.0017695233558107015, "largest_share": 0.17019465984570958, "run_s": 27.9}
+=== grad.json
+{
+ "grid": [
+  24,
+  9,
+  12,
+  9
+ ],
+ "n": 720,
+ "method": "lin",
+ "smooth_mm": 10.0,
+ "held_by_rules": true,
+ "hold_cells": 0.6,
+ "n_points_on_body": 2271,
+ "n_points_total": 5031,
+ "n_frames": 1,
+ "frames": [
+  {
+   "npz": "/opt/ch/repo/out/fz_smoke_team_bg4.5_k0/dafoam_sens.npz",
+   "n_points_on_body": 2271,
+   "n_points_total": 5031,
+   "D_half_N": 0.21998418781422296,
+   "L_half_N": 0.06190399872104109,
+   "has_lift": true,
+   "cos_dD_vs_mean": 1.0000000000000004,
+   "cos_dL_vs_mean": 0.9999999999999998
+  }
+ ],
+ "cos_dD_frames": [
+  [
+   1.0000000000000004
+  ]
+ ],
+ "u": [
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+ 
+[fine_adjoint 07:45:37] phase end
+=== fine_adjoint summary
+  name: "fz_smoke_team_bg4.5_k0"
+  cells: 129999
+  y_plus_max: 141.73591083614005
+  pipeline_drag_mN: 219.7967105976341
+  pipeline_drag_se_mN: 0.0643237302503986
+  pipeline_lift_mN: 60.542712039870295
+  dafoam_D_mN: 219.98418781422296
+  dafoam_L_mN: 61.90399872104109
+  F1_dafoam_vs_pipeline_drag: 0.0008529573353446285
+  F1_pass: true
+  lift_dafoam_vs_pipeline: 0.022484732436074628
+  F2_span_mN: 0.06843796257891199
+  F2_pass: true
+  F3_gmres_converged: {"D": false, "L": false}
+  F3_pass: false
+  F3_lift_converged: false
+  lift_dropped: null
+  gmres: {"D": {"seconds": 1347.4, "error": "AnalysisError('Adjoint solution failed!')", "iterations": 6000, "reason": -3, "residual_norm": 0.0157925259122242, "converged": false, "gradient_kept_unconverged": true}, "L": {"seconds": 880.7, "error": "AnalysisError('Adjoint solution failed!')", "iterations": 6000, "reason": -3, "residual_norm": 0.03633872579978124, "converged": false, "gradient_kept_unconverged": true}}
+  gradients: ["D", "L"]
+  primal_only: false
+  grad_json: true
+  norm_dT_du_s: 0.0017695233558107015
+=== resources
+{
+ "cells": 129999,
+ "ranks": 32,
+ "score_ranks": 32,
+ "adjoint_states": 1206630,
+ "peak_GB_whole_machine": 34.72,
+ "peak_GB_score": 8.73,
+ "peak_GB_dafoam": 34.72,
+ "baseline_GB": 5.7,
+ "kB_per_cell_dafoam_peak": 280.1,
+ "estimate_GB_at_150kB_per_cell": 19.5,
+ "gmres_restart": 200,
+ "estimate_GB_krylov_basis": 1.94,
+ "wall_s": {
+  "build": 0,
+  "score": 143,
+  "steady": 0,
+  "make_case": 0,
+  "dafoam": 2259,
+  "grad": 29
+ },
+ "score_wall_s": 143.1,
+ "dafoam_primal_s": 18.762840270996094,
+ "dafoam_adjoint_s": 2231.9869718551636,
+ "dafoam_adjoint_s_per_function": {
+  "D": 1349.517071723938,
+  "L": 882.4669864177704
+ },
+ "job_wall_s": 2431,
+ "host_cores": 64,
+ "host_mem_GB": 503.9,
+ "host_swap_GB": 0.0,
+ "runner": "ec2-D91D8FCF-6BC0-3C4D-B71A-EF8F84E53854",
+ "runner_environment": "aws-ec2",
+ "memory_samples": 243,
+ "sample_interval_s": 10
+}
+Copying file://out/fz_smoke_team_bg4.5_k0/dafoam_gmres.json to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/dafoam_gmres.json
+Copying file://out/fz_smoke_team_bg4.5_k0/dafoam_sens.json to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/dafoam_sens.json
+  
+Copying file://out/fz_smoke_team_bg4.5_k0/fine_adjoint.json to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/fine_adjoint.json
+Copying file://out/fz_smoke_team_bg4.5_k0/genome.json to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/genome.json
+Copying file://out/fz_smoke_team_bg4.5_k0/genome_in.json to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/genome_in.json
+Copying file://out/fz_smoke_team_bg4.5_k0/grad.json to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/grad.json
+Copying file://out/fz_smoke_team_bg4.5_k0/prodcheck_fz_smoke_team_bg4.5_k0.json to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/prodcheck_fz_smoke_team_bg4.5_k0.json
+Copying file://out/fz_smoke_team_bg4.5_k0/rec.json to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/rec.json
+Copying file://out/fz_smoke_team_bg4.5_k0/resources.json to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/resources.json
+Copying file://out/fz_smoke_team_bg4.5_k0/result.json to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/result.json
+Copying file://out/fz_smoke_team_bg4.5_k0/steady.json to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/steady.json
+Copying file://out/fz_smoke_team_bg4.5_k0/dafoam.log to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/dafoam.log
+Copying file://out/fz_smoke_team_bg4.5_k0/prodcheck.log to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/prodcheck.log
+Copying file://out/fz_smoke_team_bg4.5_k0/dafoam_sens.npz to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/dafoam_sens.npz
+Copying file://out/fz_smoke_team_bg4.5_k0/grad_metric.npz to gs://carhybrid-gcp-9370ff64/runs/fz_smoke_20261205T065945Z/out/fz_smoke_team_bg4.5_k0/grad_metric.npz
+
+
+Average throughput: 25.9MiB/s
+gradient stored before fd_check
