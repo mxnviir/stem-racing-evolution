@@ -86,6 +86,9 @@ store_sync_results() {
           --include "*.out" --include "*.md" --include "*.png" --include "*.npz" ;;
     file) (cd "$dir" && find . -type f \( -name "*.json" -o -name "*.log" -o -name "*.out" -o -name "*.md" -o -name "*.png" \
              -o -name "*.npz" \) -print0) | while IFS= read -r -d '' f; do store_cp "$dir/${f#./}" "$dst/${f#./}"; done; true ;;
+    gs) local fl=(); for f in "$dir"/*.json "$dir"/*.log "$dir"/*.out "$dir"/*.md "$dir"/*.png "$dir"/*.npz; do
+          [ -f "$f" ] && fl+=("$f"); done         # one gcloud call for all (each call costs ~1-2 s to start; GCP's
+        [ ${#fl[@]} = 0 ] || gcloud storage cp --quiet "${fl[@]}" "${dst%/}/"; true ;;   # preemption notice is ~30 s)
     *) for f in "$dir"/*.json "$dir"/*.log "$dir"/*.out "$dir"/*.md "$dir"/*.png "$dir"/*.npz; do
          [ -f "$f" ] && store_cp "$f" "$dst/$(basename "$f")"
        done; true ;;

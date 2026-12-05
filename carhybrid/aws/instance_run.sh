@@ -127,18 +127,21 @@ s = json.load(open(p)); s.setdefault("cases", {}).setdefault(n, {}).update({"int
 s.setdefault("interruptions", []).append({"case": n, "time": ts})
 json.dump(s, open(p, "w"), indent=1)
 PY
-  push_status                                             # small and first: status, instance log, the job log
+  # order = what a resume needs most, first (GCP gives ~30 s, AWS 2 min): the INTERRUPTED flag, then any finished
+  # adjoint function not yet in storage (hours of GMRES each), then status and logs
   echo "$1" | store_cp - "$PREFIX/INTERRUPTED" 2>/dev/null
-  mkdir -p "$W/interrupted"; f=$W/interrupted
-  [ -f "$W/current_job.log" ] && cp "$W/current_job.log" "$f/job.log"
-  for x in phases.txt mem.tsv make_case.log; do [ -f "$wk/$x" ] && cp "$wk/$x" "$f/${x%.*}.log"; done
-  [ -f "$wk/dafoam.out" ] && tail -c 50000000 "$wk/dafoam.out" > "$f/dafoam_partial.log"
-  echo "$1" > "$f/spot_notice.json"
   for x in D L; do                                        # a finished adjoint function not yet in storage (checkpoint 3)
     [ -f "$wk/daf/dafoam_done_$x.json" ] && ! store_exists "$PREFIX/ckpt/$name/dafoam_done_$x.json" \
       && store_cp "$wk/daf/dafoam_done_$x.npz" "$PREFIX/ckpt/$name/dafoam_done_$x.npz" \
       && store_cp "$wk/daf/dafoam_done_$x.json" "$PREFIX/ckpt/$name/dafoam_done_$x.json" && say "flushed adjoint $x checkpoint"
   done
+  push_status                                             # status, instance log, the job log
+  mkdir -p "$W/interrupted"; f=$W/interrupted
+  [ -f "$W/current_job.log" ] && cp "$W/current_job.log" "$f/job.log"
+  for x in phases.txt mem.tsv make_case.log; do [ -f "$wk/$x" ] && cp "$wk/$x" "$f/${x%.*}.log"; done
+  # the tail of DAFoam's log: 50 MB on AWS (2 min), 5 MB on GCP (~30 s); SAVE_LOG_BYTES overrides
+  [ -f "$wk/dafoam.out" ] && tail -c "${SAVE_LOG_BYTES:-$([ "$CLOUD" = gcp ] && echo 5000000 || echo 50000000)}" "$wk/dafoam.out" > "$f/dafoam_partial.log"
+  echo "$1" > "$f/spot_notice.json"
   store_sync_results "$f" "$dst" 2>/dev/null
   [ -d "$o" ] && store_sync_results "$o" "$dst/out" 2>/dev/null   # the case's own partial results (json, logs, npz)
   [ -d "$o/fd" ] && store_sync_results "$o/fd" "$dst/out/fd" 2>/dev/null
@@ -160,8 +163,30 @@ spot_watch() {
     sleep "${SPOT_POLL_S:-5}"
   done
 }
+# GCP spot preemption (owner 2026-12-05: "if Google Cloud tells that they'll be terminating the instance, it backs up
+# everything"). GCP sets the metadata value instance/preempted to TRUE and sends an ACPI shutdown; about 30 s later the
+# machine is stopped hard (and deleted: --instance-termination-action=DELETE). Polled every GCP_POLL_S (2) s; on TRUE
+# the same save_interrupted as AWS runs, cut off after GCP_SAVE_S (25) s, then shutdown. Large state (checkpoints 1-3)
+# is uploaded as it is made, so the notice only has to move the flag, unsaved adjoint functions and logs. GCE_MD
+# (tests) the metadata endpoint.
+GCE_MD=${GCE_MD:-http://metadata.google.internal/computeMetadata/v1}
+gcp_watch() {
+  local v
+  while :; do
+    v=$(curl -s -m 3 -H "Metadata-Flavor: Google" "$GCE_MD/instance/preempted" 2>/dev/null)
+    if [ "$v" = TRUE ]; then
+      ( save_interrupted "{\"cloud\": \"gcp\", \"preempted\": \"$(date -u +%FT%TZ)\"}" ) & local sp=$! i
+      for i in $(seq "${GCP_SAVE_S:-25}"); do kill -0 $sp 2>/dev/null || break; sleep 1; done
+      kill $sp 2>/dev/null
+      [ "${NO_POWEROFF:-0}" = 1 ] || { sync; shutdown -h now; }
+      return
+    fi
+    sleep "${GCP_POLL_S:-2}"
+  done
+}
 WATCHER=
 if [ "$CLOUD" = aws ] && [ "${SPOT_WATCH:-1}" = 1 ]; then spot_watch & WATCHER=$!; fi   # its lines go to the instance log
+if [ "$CLOUD" = gcp ] && [ "${SPOT_WATCH:-1}" = 1 ]; then gcp_watch & WATCHER=$!; fi
 trap 'kill $PUSHER $WATCHER 2>/dev/null' EXIT
 say "run $RUN_ID on $(nproc) cores, $(awk '/MemTotal/{printf "%.0f", $2/1048576}' /proc/meminfo) GB RAM;" \
     "$(df -h / | awk 'NR==2{print $4}') disk free; hard stop after ${MAX_HOURS:-?} h"
