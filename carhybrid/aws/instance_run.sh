@@ -31,8 +31,18 @@ s.update({"phase": phase, "current": case or None, "updated": time.strftime("%Y-
 json.dump(s, open(p, "w"), indent=1)
 PY
 }
+progress() {   # live progress (owner 2026-12-05: "updates of which tests are running and how much their progress is done";
+  # GCP machines take no inbound connections, so nothing can be read from them live): the score's latest iteration and
+  # drag (force.dat), and DAFoam's latest stage and GMRES residual lines, from the last 2 MB of its log
+  local f d=$W/tmp/fine_adjoint/dafoam.out
+  f=$(ls -t "$R"/adj/part2-simulation/cfd_case_template/runs/run_*/postProcessing/forces/0/force.dat 2>/dev/null | head -1)
+  [ -n "$f" ] && tail -1 "$f" | awk '{printf "score: iteration %s, Fx %s N\n", $1, $2}' | tr -d '()'
+  [ -f "$d" ] && tail -c 2000000 "$d" | grep -E "Main iteration|ILU PC Fill Level|Coloring|olouring|DAFOAM adjoint|Total iterations|Solving|Primal" | tail -4
+  true
+}
 push_status() { store_cp "$W/instance.log" "$PREFIX/instance.log" 2>/dev/null
                 store_cp "$W/status.json" "$PREFIX/status.json" 2>/dev/null
+                progress > "$W/progress.txt" 2>/dev/null; [ -s "$W/progress.txt" ] && store_cp "$W/progress.txt" "$PREFIX/progress.txt" 2>/dev/null
                 [ -f "$W/current_job.log" ] && store_cp "$W/current_job.log" "$PREFIX/current_job.log" 2>/dev/null; true; }
 instance_id() {   # this machine's id on its cloud (heartbeat, self-termination)
   local tok
