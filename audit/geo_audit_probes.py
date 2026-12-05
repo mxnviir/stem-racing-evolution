@@ -50,13 +50,15 @@ def probe_2_forced_cuboids_and_t851_bug():
     import unified_phi as up
     import exact_zones as ez
     import layout_genes as LG
+    from bounding_volumes import RuleEnvelope
     from coarse import use_spacing
 
     d = LG.decode(LG.x_default())
     use_spacing(0.001)
+    re = RuleEnvelope(rearpod_max_length_m=d["rear"] / 1e3)
     geom = up.build_unified_geometry(
         W_mm=d["W"], x_front_mm=d["x_front"], d_halo_mm=d["d_halo"],
-        rear_len_mm=d["rear"], with_cargo=True, cargo_placement=d["cargo"],
+        rule_envelope=re, with_cargo=True, cargo_placement=d["cargo"],
     )
     reg = geom.region
     dx_mm = up.GRID_SPACING_M * 1e3
@@ -197,11 +199,13 @@ def probe_4_referee_and_engine_disagreements():
     except Exception as e:
         out["ballast_add_to_state_crash"] = {"crashed": True, "error": repr(e)}
 
-    # Build one team car (--no-joints) for referee / engine / determinism tests
-    d = LG.decode(LG.x_default())
+    # Build one fast team genome car (~4.5 min, --no-joints) for referee / engine / determinism tests
+    team_g_path = ROOT / "carhybrid/results/support_field_test_2026-11-29/genomes2/team_u0_base.json"
+    team_g = json.loads(team_g_path.read_text())
+    d = LG.decode(team_g["genes"], team_g.get("shape"))
     with tempfile.TemporaryDirectory() as td:
         car_dir = Path(td) / "team"
-        rec = LC.build(LG.x_default(), car_dir)
+        rec = LC.build(team_g["genes"], car_dir, freeform=team_g["body"], shape=team_g.get("shape"))
         asm = json.loads((car_dir / "parts/assembly.json").read_text())
         body_stl = str(car_dir / "body_half.stl")
 
