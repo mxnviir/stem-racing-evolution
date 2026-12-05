@@ -16,7 +16,10 @@
 #   DAF_PRIMAL_ONLY=1 (DAFoam primal only, no adjoint), DAF_FUNCS (default D,L), DAF_PRIMAL_ITERS (default 300),
 #   DAF_MAX_SKEW / DAF_MAX_NONORTH / DAF_MAX_ASPECT (DAFoam's mesh-quality limits; relaxed to 1000 / 89 / 1e6 here: the
 #   mesh is the one the score solved on), DAF_GMRES_TOL / DAF_GMRES_ITERS / DAF_GMRES_RESTART / DAF_PC_FILL / DAF_PC_LEVEL (adjoint settings; defaults 1e-6,
-#   6000, 200, 0, 1: coarse 105 k-cell solves needed 1,290 to > 2,000 iterations, seedhybrid run 46137619748).
+#   6000, 200, 0, 1: coarse 105 k-cell solves needed 1,290 to > 2,000 iterations, seedhybrid run 46137619748),
+#   FA_STATE (score | coarse; default score: the audit-protocol score's state. coarse: carhybrid/coarse_state.py's
+#   steady upwind state on Part 2's coarse mesh at BG_DIV, FA_STATE_ITERS iterations (default 3000): the hosted
+#   runners' gradient, DECISIONS §6h; F1 then compares DAFoam with that state's drag, not with a production score).
 # Outputs in OUT: result.json (score), steady.json (F2), dafoam_sens.npz/.json (or dafoam_primal.json), dafoam.log
 #   (DAFoam's output, condensed), resources.json (cells, ranks, peak memory, wall times), grad.json, fine_adjoint.json
 #   (the gates F1 F2 F3 and the key numbers in one place).
@@ -71,6 +74,15 @@ json.dump({"name": "$NAME", "design": "folder:$CAR/cfd", "k": int("$K"), "bg_div
           open(sys.argv[1], "w"))
 PY
 for TRY in 1 2 3 4; do
+  if [ "${FA_STATE:-score}" = coarse ]; then              # hosted gradients: the coarse steady upwind state (carhybrid/coarse_state.py)
+    $PY - "$WORK/case.json" "${FA_STATE_ITERS:-}" <<'PY'
+import json, sys
+c = json.load(open(sys.argv[1])); c["iters"] = int(sys.argv[2]) if sys.argv[2] else None
+json.dump(c, open(sys.argv[1], "w"))
+PY
+    $PY -W ignore carhybrid/coarse_state.py "$ADJ" "$WORK/case.json" "$OUT" | tail -1
+    break
+  fi
   $PY -W ignore audit/run_case.py "$ADJ" "$WORK/case.json" "$OUT" | tail -1
   # decomposePar of a coarse layered mesh dies with SIGFPE in boundBox now and then, on a decomposition that changes
   # from run to run (seen at bg_div 4 on the same car: passed, then failed); it fails in the first minutes, so retry.
@@ -356,7 +368,7 @@ d_daf = src.get("D_half_N"); l_daf = src.get("L_half_N")
 f1 = (d_daf * 1e3 / d_pipe - 1) if d_daf and d_pipe else None
 gm = sens.get("gmres") or {}
 f3 = {f: bool(v.get("converged")) for f, v in gm.items()} if gm else {f: v.get("converged") for f, v in (lg.get("gmres_log") or {}).items()}
-summ = {"name": (r.get("case") or {}).get("name"), "cells": cells, "y_plus_max": r.get("y_plus_max"),
+summ = {"name": (r.get("case") or {}).get("name"), "state_kind": r.get("state_kind", "score"), "cells": cells, "y_plus_max": r.get("y_plus_max"),
         "pipeline_drag_mN": d_pipe, "pipeline_drag_se_mN": r.get("drag_block_se_mN"), "pipeline_lift_mN": l_pipe,
         "dafoam_D_mN": d_daf * 1e3 if d_daf else None, "dafoam_L_mN": l_daf * 1e3 if l_daf else None,
         "F1_dafoam_vs_pipeline_drag": f1, "F1_pass": abs(f1) <= 0.02 if f1 is not None else None,

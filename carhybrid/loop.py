@@ -2,7 +2,8 @@
 GitHub workflow's collect step (or by hand after an AWS batch). Method and the reasons for every rule: LOOP.md.
 
     python carhybrid/loop.py init <layout> <grid> [--arm NAME] [--kind adjoint|random] [--radius-mm 0.5]
-                                  [--max-iter 20] [--grad-backend github|aws] [--grad-bg-div B] [--line-bg-div B]
+                                  [--max-iter 20] [--grad-backend github|aws] [--grad-state coarse|score]
+                                  [--grad-bg-div B] [--line-bg-div B]
                                   [--np N] [--seed S] [--wing default|rw_chord,...] [--evo <evolution checkout>] [--force]
     python carhybrid/loop.py advance <results dir> <run id> [--evo <evolution checkout>] [--arm NAME]
     python carhybrid/loop.py reissue <arm>
@@ -18,11 +19,16 @@ an AWS grad stage: launch it on AWS), 3 (the arm stopped) or 2 (refused / error;
 
 One iteration at the current numbers x = [u; s]:
   grad   (adjoint kind) one fine_adjoint case on frame k -> grad.json (dT/du), grad_metric.npz (the body's
-         surface-displacement metric M_u), wing_grad.json (dT/ds and M_s) with --wing. Gates F1/F2/F3 or a missing
-         product: the stage is re-run on the next frame, up to GATE_RETRIES times; then the arm goes on with the
-         gradients it already has at x, or stops if it has none.
+         surface-displacement metric M_u), wing_grad.json (dT/ds and M_s) with --wing. On GitHub (default) the
+         adjoint is taken on the coarse steady upwind state ("state": "coarse", carhybrid/coarse_state.py); on AWS on
+         the score's own state. Fail fast: a car that is not built legal, DAFoam killed for memory, or GMRES stalled
+         (residual above GMRES_STALL of its start) stops the arm at once (another frame can not change them); a
+         missed gate F1 / F3, a missing product or a lost job is re-run on the next frame, up to GATE_RETRIES times;
+         then the arm goes on with the gradients it already has at x, or stops if it has none.
   line   direction delta = -(M + lam I)^-1 g (the steepest descent per mm of surface motion; g = mean of the
-         gradients taken at x), box faces handled as an active set, scaled to 1 mm RMS of surface motion per unit.
+         gradients taken at x), box faces handled as an active set, scaled to 1 mm RMS of surface motion per unit;
+         the shortest step (0.5 r) is kept inside the box from the current x (direction(step_mm=...): damping, then
+         bounds; never a uniform rescale). Each step's clipped numbers and surface motion are logged ("box").
          Candidates x + a r delta, a = 0.5, 1, 2 (r = the trust radius in mm RMS), clipped to the box, each scored on
          a frame pair (0, 1 and 2, 3 in turn, one pair per direction); the base x is scored only on frames it has no score on
          (every score is cached by the numbers it was taken at).
@@ -50,10 +56,14 @@ STEPS = (("a05", 0.5), ("a1", 1.0), ("a2", 2.0))
 FRAMESETS = ((0, 1), (2, 3))
 N_SE, FLOOR_S = 3.0, 0.1e-3
 RADIUS0_MM, R_MIN_MM, R_MAX_MM = 0.5, 0.1, 4.0
-MAX_ITER, SEED, RELINES, GATE_RETRIES = 20, 20261128, 2, 2
+MAX_ITER, SEED, RELINES, GATE_RETRIES = 20, 20261128, 2, 1
+GMRES_STALL = 0.01                               # F3 missed with the residual still above 1 % of its start: stalled
 NOISE_PRIOR_S, NOISE_PRIOR_DOF = 0.46e-3, 6      # P1 (results/p1/p1_analysis.json): per-frame sd of paired Delta_k
 LAM = 1e-3                                       # metric regularisation, x mean diagonal (numbers moving no surface)
-BG_DIV_PROD, BG_DIV_HOSTED = 12.889, 4.2     # hosted: a plumbing test only. No hosted mesh gives a usable adjoint (DECISIONS O11)
+BG_DIV_PROD, BG_DIV_HOSTED = 12.889, 4.2     # the score state's adjoint: hosted only a plumbing test (DECISIONS O11)
+# hosted gradients (DECISIONS §6h): the coarse steady upwind state (carhybrid/coarse_state.py, the P0 / P1 route) at
+# this background divisor; its own mesh size, not the score's
+BG_DIV_HOSTED_COARSE, COARSE_ITERS = 10.0, 3000
 EXIT_NEXT, EXIT_REFUSED, EXIT_STOP, EXIT_AWS = 0, 2, 3, 4
 DEFAULT_WING = ("rw_chord", "rw_half_span", "rw_x_le", "rw_lift", "rw_rise", "rw_rise_p", "rw_sweep", "rw_sweep_p",
                 "rw_tip_chord_ratio",
@@ -174,20 +184,28 @@ _race_eval_evo = race_eval
 
 
 # ------------------------------------------------------------------ the direction (metric steepest descent)
-def direction(g, M, area, x, lam=LAM, fixed=(), faces=None, max_inf=None):
-    """delta: the steepest descent of g per unit of surface motion, -(M + lam I)^-1 g, with the components that would
-    leave the box at an active face (x_j = +-1) held (active set, re-solved until no held face is pushed outward),
-    scaled to 1 mm RMS of surface motion (sqrt(delta' M delta / area) = 1). None if no direction moves the surface.
+def direction(g, M, area, x, lam=LAM, fixed=(), faces=None, step_mm=None, max_inf=None, info=None):
+    """delta: the steepest descent of g per unit of surface motion, -(M + lam I)^-1 g, scaled to 1 mm RMS of surface
+    motion (sqrt(delta' M delta / area) = 1), inside the box. None if no direction moves the surface.
+    Held (delta_j = 0): `fixed`; numbers that move no surface (zero metric diagonal: dividing their gradient noise by
+    the regularisation blew them to +-1, DECISIONS §7); numbers at a face (x_j = +-1, or `faces`) pushed outward.
     faces: {index: +1 | -1}, numbers the builder clips on that side (wing_grad's "clipped"): moving them further that
     way changes nothing, so they are active faces like x_j = +-1.
-    max_inf: if set (e.g. 1 / (0.5 * r)), increase Tikhonov damping lam when high-frequency nullspace modes cause
-    ||d||_inf > max_inf so the shortest line-search step stays inside [-1, 1] along the computed direction."""
+    step_mm: the line's shortest step (a_min r, mm RMS). Every number must then stay in the box for that step FROM THIS
+    x: x_j + step_mm delta_j in [-1, 1] (a number 0.2 from its face has room 0.2, not 1). First the metric is damped
+    (Levenberg-Marquardt: lam x3, at most to 1e3, towards the Euclidean steepest descent: the fine grid's checkerboard
+    modes move little surface and are what overshoots, AUDIT_FIXES D01); a number still overshooting is then bounded
+    at the face it would reach (delta_j = its room / step_mm) and the free rest re-solved with that bound in place
+    (the descent per mm with those components given), at 1 mm RMS again. Never a uniform rescale: a unit of delta is
+    1 mm RMS of surface motion, so the step a r moves the surface a r mm RMS (longer steps can still meet a face, where
+    the line clips them; line_cases counts them).
+    max_inf: a scalar cap |delta_j| <= max_inf on top (whatever x).
+    info: a dict, filled with what was done (lam used, numbers bounded / held, mm RMS per unit: below 1 only when
+    every number that moves is bounded, i.e. the box itself does not allow 1 mm)."""
     g, M, x = np.asarray(g, float), np.asarray(M, float), np.asarray(x, float)
     n = len(g)
     free0 = np.ones(n, bool)
     free0[list(fixed)] = False
-    # Zero-metric numbers move no surface at all (e.g. 207/720 off-car control points on 24,9,12,9):
-    # dividing tiny gradient noise by reg exploded them to +-1 (DECISIONS §7). Hold them fixed.
     diag = np.diag(M)
     mean_d = float(np.mean(diag[free0])) if free0.any() else 0.0
     if mean_d > 0.0:
@@ -195,43 +213,109 @@ def direction(g, M, area, x, lam=LAM, fixed=(), faces=None, max_inf=None):
     up, down = np.zeros(n, bool), np.zeros(n, bool)
     for j, sd_ in (faces or {}).items():
         (up if sd_ > 0 else down)[int(j)] = True
+    up |= x >= 1 - 1e-9
+    down |= x <= -1 + 1e-9
+    # room for delta_j on each side (in units of the 1 mm RMS direction); 0 at an active face
+    hi, lo = np.full(n, np.inf), np.full(n, np.inf)
+    if step_mm:
+        hi = np.maximum(1.0 - x, 0.0) / float(step_mm)
+        lo = np.maximum(1.0 + x, 0.0) / float(step_mm)
+    if max_inf is not None:
+        hi, lo = np.minimum(hi, max_inf), np.minimum(lo, max_inf)
+    hi[up], lo[down] = 0.0, 0.0
+    tol = 1e-9
+    if info is not None:
+        info.update(lam=lam, n_bounded=0, n_held=0)
 
-    def _solve(lam_val):
+    def _solve(lam_val, bound):
+        """The 1 mm RMS descent with the components in `bound` ({j: value}) given; numbers at an active face pushed
+        outward are held (re-solved until none is). None if nothing can move the surface."""
         free = free0.copy()
-        reg = lam_val * max(float(np.mean(diag[free])) if free.any() else 0.0, 1e-12)
+        bnd = dict(bound)
+        free[list(bnd)] = False
+        reg = lam_val * max(mean_d, 1e-12)
+        A_ = M + reg * np.eye(n)
         for _ in range(n + 1):
-            d = np.zeros(n)
-            if not free.any():
-                return None
-            Mf = M[np.ix_(free, free)] + reg * np.eye(int(free.sum()))
-            d[free] = -np.linalg.solve(Mf, g[free])
-            out = free & ((((x >= 1 - 1e-9) | up) & (d > 0)) | (((x <= -1 + 1e-9) | down) & (d < 0)))
+            db = np.zeros(n)
+            for j, v in bnd.items():
+                db[j] = v
+            if free.any():
+                Af = A_[np.ix_(free, free)]
+                p = np.zeros(n)
+                p[free] = -np.linalg.solve(Af, g[free])
+                q = db.copy()
+                if bnd:
+                    q[free] = -np.linalg.solve(Af, A_[np.ix_(free, ~free)] @ db[~free])
+            else:
+                p, q = np.zeros(n), db
+            a2, b2, c2 = float(p @ M @ p), 2.0 * float(p @ M @ q), float(q @ M @ q) - area
+            if a2 <= 1e-18 * max(1.0, float(np.abs(M).max())):
+                if not bnd or c2 > 0:
+                    return None
+                al = 0.0
+            else:
+                disc = b2 * b2 - 4 * a2 * c2
+                if disc < 0:
+                    return None
+                al = (-b2 + np.sqrt(disc)) / (2 * a2)
+                if al <= 0:
+                    return None                              # the bounded part alone is already 1 mm RMS or more
+            d = al * p + q
+            out = free & ((up & (d > tol)) | (down & (d < -tol)))
             if not out.any():
-                break
+                qd = float(d @ M @ d)
+                return d if np.isfinite(qd) and qd > 1e-18 * max(1.0, float(np.abs(M).max())) else None
             free &= ~out
-        q = float(d @ M @ d)
-        if not np.isfinite(q) or q <= 1e-18 * max(1.0, float(np.abs(M).max())):
-            return None
-        return d / np.sqrt(q / area)
+            for j in np.flatnonzero(out):
+                bnd[int(j)] = 0.0
+        return None
 
-    d = _solve(lam)
-    if d is None or max_inf is None or lam <= 0:
+    def over(d):
+        return (d > hi * (1 + 1e-9) + tol) | (d < -lo * (1 + 1e-9) - tol)
+
+    d = _solve(lam, {})
+    if d is None or not (step_mm or max_inf is not None):
         return d
-    # Levenberg-Marquardt damping: if fine-grid nullspace oscillations make ||d||_inf > max_inf,
-    # smoothly increase lam toward steepest descent until the shortest step does not saturate the box.
     lam_try = lam
-    while float(np.abs(d).max()) > max_inf and lam_try < 1e3:
+    while over(d).any() and 0 < lam_try < 1e3:              # Levenberg-Marquardt damping first
         lam_try *= 3.0
-        d2 = _solve(lam_try)
+        d2 = _solve(lam_try, {})
         if d2 is None:
             break
         d = d2
-    # If g itself lies in a low-metric subspace where 1 mm RMS still exceeds max_inf, scale d uniformly
-    # so the shortest step stays inside [-1, 1] along the exact computed descent direction (no box clipping).
-    peak = float(np.abs(d).max())
-    if peak > max_inf:
-        d = d * (max_inf / peak)
+    bound = {}
+    for _ in range(n + 1):                                   # then bound the numbers that still overshoot
+        o = over(d)
+        if not o.any():
+            break
+        for j in np.flatnonzero(o):
+            bound[int(j)] = float(hi[j]) if d[j] > 0 else -float(lo[j])
+        d2 = _solve(lam_try, bound)
+        if d2 is None:                                       # the bounded numbers alone exceed 1 mm RMS: hold them
+            bound = {j: 0.0 for j in bound}
+            d2 = _solve(lam_try, bound)
+            if d2 is None:
+                return None
+        d = d2
+    if info is not None:                                     # rms < 1 only if every moving number is bounded
+        info.update(lam=lam_try, n_bounded=sum(1 for v in bound.values() if v != 0.0),
+                    n_held=sum(1 for v in bound.values() if v == 0.0),
+                    rms_mm_per_unit=float(np.sqrt(max(float(d @ M @ d), 0.0) / area)))
     return d
+
+
+def box_report(x, d, a, r, M=None, area=None):
+    """What the box did to the step x + a r d: how many numbers it clipped, and the surface motion actually made (mm
+    RMS, if the metric is given) against the a r intended."""
+    x, d = np.asarray(x, float), np.asarray(d, float)
+    raw = x + a * r * d
+    xc = np.clip(raw, -1.0, 1.0)
+    out = {"a": a, "intended_mm": a * r, "n_clipped": int(np.sum(np.abs(raw - xc) > 1e-9)),
+           "n_at_face": int(np.sum(np.abs(xc) >= 1 - 1e-9))}
+    if M is not None and area:
+        s = xc - x
+        out["moved_mm"] = float(np.sqrt(max(s @ M @ s, 0.0) / area))
+    return out
 
 
 def blockdiag(*Ms):
@@ -254,6 +338,8 @@ def grad_cases(A, batch):
     b = A["grad"]
     c = {"name": f"{batch}_g", "type": "fine_adjoint", "layout": A["layout"], "u": u_str(A["u"]), "k": A["grad_k"],
          "bg_div": b["bg_div"], "grid": A["grid"], "runner": "aws" if b["backend"] == "aws" else "hosted"}
+    if b.get("state") == "coarse":
+        c["state"], c["state_iters"] = "coarse", int(b.get("state_iters") or COARSE_ITERS)
     if b.get("np"):
         c["np"] = int(b["np"])
     if nw(A):
@@ -273,6 +359,11 @@ def line_cases(A, batch):
     for tag, a in STEPS:
         cands[tag] = np.clip(x + a * r * d, -1.0, 1.0)
     A["candidates"] = {tag: [round(float(v), 6) for v in xc] for tag, xc in cands.items()}
+    try:                                                     # what the box does to each step (counts, mm moved)
+        M, area = metric_of(A)
+    except Exception:                                        # noqa: BLE001  counts only
+        M, area = None, None
+    A["box"] = {tag: box_report(x, d, a, r, M, area) for tag, a in STEPS}
     A["frames"] = list(frames_now(A))
     cases = []
     for tag, xc in A["candidates"].items():
@@ -300,10 +391,14 @@ def write_stage(A, stage):
     return batch, cases
 
 
-def random_direction(A, M, area):
+def shortest_step_mm(A):
+    """The line's shortest step (mm RMS): the box must hold it from the current x (direction's step_mm)."""
+    return STEPS[0][1] * float(A.get("radius_mm") or A.get("radius0_mm") or RADIUS0_MM)
+
+
+def random_direction(A, M, area, info=None):
     rng = np.random.default_rng([int(A["seed"]), int(A["i"]), int(A.get("batch_seq", 0))])
-    r = float(A.get("radius_mm") or R0_MM)
-    return direction(rng.standard_normal(len(xvec(A))), M, area, xvec(A), max_inf=1.0 / (0.5 * r))
+    return direction(rng.standard_normal(len(xvec(A))), M, area, xvec(A), step_mm=shortest_step_mm(A), info=info)
 
 
 def after_line(A, action):
@@ -319,18 +414,22 @@ def after_line(A, action):
         A["gate_failures"] = 0
         return write_stage(A, "grad")
     M, area = metric_of(A)
-    d = random_direction(A, M, area)
+    box = {}
+    d = random_direction(A, M, area, info=box)
     if d is None:
         return stop(A, "no feasible direction (every component at a face of the box)")
-    A["direction"], A["direction_info"] = d.tolist(), {"kind": "random"}
+    A["direction"], A["direction_info"] = d.tolist(), {"kind": "random", "box": box}
     A["dir_seq"] = A.get("dir_seq", 0) + 1
     A["relines"] = 0
     return write_stage(A, "line")
 
 
-def stop(A, why):
+def stop(A, why, failed=False):
+    """failed: the arm stopped on a failure (an engine or adjoint problem), not by its own rules: advance says so
+    loudly (::error::) so it is not mistaken for a finished arm."""
     A["stage"], A["status"], A["stop_reason"], A["pending"], A["pending_cases"] = "stopped", "stopped", why, None, []
     A["next_is_aws"] = False
+    A["stopped_on_failure"] = bool(failed)
     return None, []
 
 
@@ -383,17 +482,36 @@ def gates_missed(D):
 
 
 def gate_problem(D, A):
-    """Why this grad case can not be used (None if it can): a gate known to be missed, or a missing product.
-    A None: the gates only (gates_missed)."""
+    """Why this grad case can not be used (None if it can): (kind, why). Kinds: "gate" (F1 / F3 missed, or a product
+    missing), "build" (the car at x was refused or illegal: no CFD ran), "memory" (DAFoam killed for memory), "stalled"
+    (GMRES made almost no progress: GMRES_STALL), "lost" (the job left no record at all), "fatal" (a wrong gradient).
+    A None: the gates only (gates_missed, evolve.py)."""
     g = load(D / "grad.json")
     st, ds = load(D / "steady.json"), load(D / "dafoam_sens.json")
     fa = load(D / "fine_adjoint.json") or {}
+    if A is not None:
+        rec = load(D / "rec.json")
+        if rec is None and not fa and g is None:
+            return "lost", "the job left no build record (runner lost or killed before the build finished)"
+        if rec is not None and (not rec.get("legal") or rec.get("failed")):
+            why = "; ".join(map(str, rec.get("failed") or [rec.get("why")]))[:300]
+            return "build", f"the car at x was not built legal, so no CFD ran ({why})"
+        log = (D / "dafoam.log").read_text(errors="replace") if (D / "dafoam.log").exists() else ""
+        if ds is None and any(w in log for w in ("Killed", "OOMKilled", "exit code 137", "signal 9")):
+            peak = ((fa.get("resources") or {}).get("peak_GB_dafoam"))
+            return "memory", f"DAFoam was killed for memory (peak {peak} GB): this mesh is too big for the runner"
     if fa.get("F1_pass") is False:
-        return "gate", f"F1 (DAFoam's primal vs the score's drag) missed: {fa.get('F1_dafoam_vs_pipeline_drag')}"
+        return "gate", f"F1 (DAFoam's primal vs the state's drag) missed: {fa.get('F1_dafoam_vs_pipeline_drag')}"
     # F2 (steadiness) is diagnostic on production 2.1M meshes (DECISIONS Z25), not a hard gate.
     gm = {f: v.get("converged") for f, v in ((ds or {}).get("gmres") or {}).items() if isinstance(v, dict)}
     # F3 is the drag solve (a lift-only miss is handled in fine_adjoint.sh: lift dropped from the gradient)
     if fa.get("F3_pass") is False or (gm.get("D", True) is False if "D" in gm else any(v is False for v in gm.values())):
+        sol = (fa.get("gmres") or {}).get("D") or {}
+        drop = sol.get("relative_drop")
+        if A is not None and drop is not None and drop > GMRES_STALL:
+            return "stalled", (f"F3 missed: the drag adjoint's GMRES stalled (residual down only to {drop:.3g} of its "
+                               f"start in {sol.get('iterations')} iterations); another frame of the same mesh "
+                               f"does not fix that (DECISIONS O11)")
         return "gate", f"F3 (adjoint convergence) missed: {fa.get('F3_gmres_converged') or gm}"
     if g is None:
         return "gate", "no grad.json (the fine_adjoint job or its map failed)"
@@ -418,21 +536,26 @@ def ingest_grad(A, R):
     rec = {"stage": "grad", "i": A["i"], "batch": A["pending"], "case": name, "k": A["grad_k"],
            "score": {k: (res or {}).get(k) for k in ("drag_mN", "drag_block_se_mN", "lift_mN")} if res else None,
            "gates": {k: fa.get(k) for k in ("F1_dafoam_vs_pipeline_drag", "F1_pass", "F2_span_mN", "F2_pass",
-                                            "F3_gmres_converged", "F3_pass")}}
+                                            "F3_gmres_converged", "F3_pass")},
+           "resources": {k: (fa.get("resources") or {}).get(k) for k in ("cells", "peak_GB_whole_machine",
+                                                                         "peak_GB_dafoam", "wall_s", "job_wall_s")}
+           if fa.get("resources") else None}
     prob = gate_problem(D, A)
     if prob is not None:
         kind, why = prob
-        rec["gate"] = why
+        rec["gate"], rec["gate_kind"] = why, kind
         A["history"].append(rec)
-        if kind == "fatal":
-            return stop(A, f"iteration {A['i']}: {why}")
+        # fail fast: what another frame can not change stops the arm at once, with the reason; only what a frame (its
+        # mesh) or a lost runner can change is tried again, GATE_RETRIES times (L12)
+        if kind in ("fatal", "build", "memory", "stalled"):
+            return stop(A, f"iteration {A['i']}: grad {kind}: {why}", failed=True)
         A["gate_failures"] = A.get("gate_failures", 0) + 1
-        if A["gate_failures"] <= GATE_RETRIES:               # a frame's mesh can fail where another does not
+        if A["gate_failures"] <= GATE_RETRIES:
             A["grad_k"] = (A["grad_k"] + 1) % 4
             return write_stage(A, "grad")
         if A.get("grads_at_x"):                              # go on with the gradients already taken at x
             return line_from_gradients(A, note=f"grad retries exhausted ({why}); using {len(A['grads_at_x'])} earlier")
-        return stop(A, f"iteration {A['i']}: {why} ({A['gate_failures']} frames)")
+        return stop(A, f"iteration {A['i']}: grad {kind}: {why} ({A['gate_failures']} frames)", failed=True)
     g = load(D / "grad.json")
     dT = np.asarray(g["dT_du_s"], float)
     rel = lambda p: str((Path(R) / name / p).resolve().relative_to(ROOT)) if Path(R).resolve().is_relative_to(ROOT) \
@@ -463,15 +586,15 @@ def line_from_gradients(A, note=None):
     gm = np.mean([np.asarray(v, float) for v in A["grads_at_x"]], 0)
     M, area = metric_of(A)
     # numbers at a wing topology boundary (no derivative either side) are not moved by the line
-    r = float(A.get("radius_mm") or R0_MM)
+    box = {}
     d = direction(gm, M, area, xvec(A), fixed=A.get("held_numbers") or [],
                   faces={int(j): v for j, v in (A.get("clipped_faces") or {}).items()},
-                  max_inf=1.0 / (0.5 * r))
+                  step_mm=shortest_step_mm(A), info=box)
     if d is None:
         return stop(A, f"iteration {A['i']}: no feasible descent direction in the box")
     A["direction"] = d.tolist()
     A["direction_info"] = {"kind": A["kind"], "n_averaged": len(A["grads_at_x"]), "g": gm.tolist(),
-                           "predicted_s_per_mm": float(gm @ d), "note": note}
+                           "predicted_s_per_mm": float(gm @ d), "note": note, "box": box}
     A["relines"] = 0
     A["dir_seq"] = A.get("dir_seq", 0) + 1
     return write_stage(A, "line")
@@ -542,7 +665,7 @@ def ingest_line(A, R, evo):
     log = {"stage": "line", "i": A["i"], "batch": batch, "frames": frames, "radius_mm": A["radius_mm"],
            "x": [round(v, 6) for v in xvec(A)],
            "direction_info": {k: v for k, v in (A.get("direction_info") or {}).items() if k != "g"},
-           "candidates": {}, "accepted": None}
+           "box": A.get("box"), "candidates": {}, "accepted": None}
     if not rows["base"]["ok"]:
         A["base_retries"] = A.get("base_retries", 0) + 1
         if A["base_retries"] <= 1 and not rows["base"]["illegal"]:
@@ -629,10 +752,13 @@ def ingest_line(A, R, evo):
 
 # ------------------------------------------------------------------ commands
 def init(layout, grid, arm=None, kind="adjoint", radius_mm=RADIUS0_MM, seed=SEED, max_iter=MAX_ITER,
-         grad_backend="github", grad_bg_div=None, line_bg_div=None, np_=None, force=False, wing=None, evo=None):
+         grad_backend="github", grad_bg_div=None, line_bg_div=None, np_=None, force=False, wing=None, evo=None,
+         grad_state=None):
     evo = evo or str(Path(__file__).resolve().parents[1])   # the builder is vendored: the repo root
     assert kind in ("adjoint", "random"), kind
     assert grad_backend in ("github", "aws"), grad_backend
+    grad_state = grad_state or ("coarse" if grad_backend == "github" else "score")
+    assert grad_state in ("coarse", "score"), grad_state
     arm = arm or kind
     if arm_path(arm).exists() and not force:
         print(f"arm {arm} exists ({load(arm_path(arm))['status']}); --force to start it again", file=sys.stderr)
@@ -641,14 +767,15 @@ def init(layout, grid, arm=None, kind="adjoint", radius_mm=RADIUS0_MM, seed=SEED
     A = {"arm": arm, "kind": kind, "layout": layout, "grid": str(grid), "n": n, "u": [0.0] * n,
          "radius_mm": float(radius_mm), "radius0_mm": float(radius_mm), "i": 0, "seed": int(seed),
          "max_iter": int(max_iter), "line_bg_div": float(line_bg_div) if line_bg_div else None,
-         "grad": {"backend": grad_backend,
-                  "bg_div": float(grad_bg_div or (BG_DIV_PROD if grad_backend == "aws" else BG_DIV_HOSTED)),
+         "grad": {"backend": grad_backend, "state": grad_state,
+                  "bg_div": float(grad_bg_div or (BG_DIV_PROD if grad_backend == "aws" else
+                                                  BG_DIV_HOSTED_COARSE if grad_state == "coarse" else BG_DIV_HOSTED)),
                   "np": np_},
          "grad_k": 0, "status": "active", "stage": None, "pending": None, "pending_cases": [], "grads_at_x": [],
          "noise": {"prior_s": NOISE_PRIOR_S, "prior_dof": NOISE_PRIOR_DOF, "ss": 0.0, "dof": 0},
          "meas": {}, "history": [], "runs": [], "accepted": []}
-    if A["grad"]["backend"] == "github" and A["grad"]["bg_div"] > 6:
-        raise SystemExit("a hosted runner has 16 GB: the github grad backend needs --grad-bg-div <= 6")
+    if A["grad"]["backend"] == "github" and grad_state == "score" and A["grad"]["bg_div"] > 6:
+        raise SystemExit("a hosted runner has 16 GB: the github grad backend's score state needs --grad-bg-div <= 6")
     if wing:
         if kind == "random":
             raise SystemExit("the random kind has no wing metric: run it on the body numbers only")
@@ -700,9 +827,15 @@ def advance(results, run_id, evo=None, arm=None):
     save(arm_path(a), A)
     if batch:
         print(f"{a}: iteration {A['i']} {A['stage']} -> {batch} ({len(cases)} cases); radius {A['radius_mm']:.3g} mm")
+        if A["stage"] == "line" and A.get("box"):
+            print(f"{a}: box: " + ", ".join(f"{tag} ({v['intended_mm']:.3g} mm) {v['n_clipped']} clipped"
+                                            + (f", moves {v['moved_mm']:.3g} mm" if v.get("moved_mm") is not None else "")
+                                            for tag, v in A["box"].items()))
         print(f"NEXT_BATCH={batch}")
         return EXIT_AWS if A["next_is_aws"] else EXIT_NEXT
     print(f"{a}: stopped ({A['stop_reason']}); accepted {len(A['accepted'])}")
+    if A.get("stopped_on_failure"):
+        print(f"::error::loop arm {a} stopped on a failure, not by its rules: {A['stop_reason']}"[:900])
     return EXIT_STOP
 
 
@@ -736,7 +869,8 @@ def main(argv):
                     radius_mm=float(opt("--radius-mm", RADIUS0_MM)), seed=int(opt("--seed", SEED)),
                     max_iter=int(opt("--max-iter", MAX_ITER)), grad_backend=opt("--grad-backend", "github"),
                     grad_bg_div=opt("--grad-bg-div"), line_bg_div=opt("--line-bg-div"),
-                    np_=int(opt("--np")) if opt("--np") else None, force="--force" in argv, wing=opt("--wing"), evo=evo)
+                    np_=int(opt("--np")) if opt("--np") else None, force="--force" in argv, wing=opt("--wing"), evo=evo,
+                    grad_state=opt("--grad-state"))
     if cmd == "advance":
         return advance(argv[1], argv[2], evo=evo, arm=opt("--arm"))
     if cmd == "reissue":

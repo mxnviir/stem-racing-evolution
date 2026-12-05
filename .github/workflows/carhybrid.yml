@@ -63,7 +63,8 @@ jobs:
                   skip = False
           # a batch of production-mesh fine_adjoint cases runs on AWS (carhybrid/aws/launch.sh), never here
           cs = r["batches"][b]
-          if cs and all(c.get("type") == "fine_adjoint" and float(c.get("bg_div") or r["bg_div"]) > 6 for c in cs):
+          if cs and all(c.get("type") == "fine_adjoint" and c.get("state") != "coarse"
+                        and float(c.get("bg_div") or r["bg_div"]) > 6 for c in cs):
               skip = True
           print("skip=" + ("true" if skip else "false"))
           print("cases=" + json.dumps(r["batches"][b] if not skip else [{"name": "none", "type": "none"}])); print("batch=" + b)
@@ -114,6 +115,8 @@ jobs:
         run: |
           mkdir -p out/${{ matrix.case.name }}
           rm -rf /tmp/car                                     # a self-hosted machine keeps /tmp between jobs
+          # the build in its own cgroup: past 13 GB it is killed and recorded, the runner survives (carhybrid/memcap.sh)
+          source carhybrid/memcap.sh; memcap_enter build 13 12 out/${{ matrix.case.name }}
           if [ -n "${{ matrix.case.fixture }}" ]; then        # frozen geometry (carhybrid/fixtures, DECISIONS Z1): nothing built
             FX=carhybrid/fixtures/${{ matrix.case.fixture }}.tgz
             python3 -c "import hashlib, json, sys; m = json.load(open('carhybrid/fixtures/manifest.json'))['cars']['${{ matrix.case.fixture }}']; sys.exit(0 if hashlib.sha256(open('$FX', 'rb').read()).hexdigest() == m['sha256'] and m['legal'] else 'fixture: sha256 or legality does not match the manifest')"
@@ -168,6 +171,7 @@ jobs:
         timeout-minutes: 300
         run: |
           if grep -q '"screened": true' out/${{ matrix.case.name }}/result.json 2>/dev/null; then echo "screened: not scored"; exit 0; fi
+          source carhybrid/memcap.sh; memcap_enter score 14 6 out/${{ matrix.case.name }}
           source /usr/lib/openfoam/openfoam2412/etc/bashrc || true
           export GATE_DOMAIN_JSON='${{ needs.init.outputs.domain }}'
           python3 -c "import json; print(json.dumps({'name': '${{ matrix.case.name }}', 'design': 'folder:/tmp/car/cfd', 'k': ${{ matrix.case.k || 0 }}, 'bg_div': ${{ matrix.case.bg_div || needs.init.outputs.bgdiv }}, 'iters': ${{ matrix.case.iters || 1000 }}, 'mesh_np': ${{ matrix.case.mesh_np || 1 }}, 'mesh_decompose': '${{ matrix.case.mesh_decompose || 'scotch' }}'}))" > /tmp/case.json
@@ -217,11 +221,15 @@ jobs:
           DAF_GMRES_RESTART: "${{ matrix.case.gmres_restart || 200 }}"
           DAF_PC_FILL: "${{ matrix.case.pc_fill || 0 }}"
           DAF_PC_LEVEL: "${{ matrix.case.pc_level || 1 }}"
+          FA_STATE: "${{ matrix.case.state || 'score' }}"            # coarse: carhybrid/coarse_state.py (hosted gradients)
+          FA_STATE_ITERS: "${{ matrix.case.state_iters || '' }}"
         run: |
-          # a hosted runner has 16 GB: only plumbing tests on a coarse mesh here; production meshes run on AWS
-          if python3 -c "import sys; sys.exit(0 if float('$BG_DIV') > 6 else 1)"; then
+          # a hosted runner has 16 GB: the score-state adjoint only as a plumbing test on a coarse background here
+          # (production meshes run on AWS); the coarse state's mesh is Part 2's coarse one at any bg_div
+          if [ "$FA_STATE" != coarse ] && python3 -c "import sys; sys.exit(0 if float('$BG_DIV') > 6 else 1)"; then
             echo "bg_div $BG_DIV is a production-size mesh: run this case on AWS (bash carhybrid/aws/launch.sh <batch>)"; exit 1
           fi
+          source carhybrid/memcap.sh; memcap_enter fa 13 12 out/$NAME   # DAFoam's container has its own 12 GB cap
           source /usr/lib/openfoam/openfoam2412/etc/bashrc || true
           [ -z "$NP" ] && unset NP                             # default: every core of the machine
           bash carhybrid/fine_adjoint.sh

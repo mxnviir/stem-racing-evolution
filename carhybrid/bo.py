@@ -13,7 +13,10 @@ its race time is the evolution race model at the car's own mass and layout, with
 (carhybrid/loop.py frame_score), so search and loop use one race time.
 
     python carhybrid/bo.py init [--budget 48] [--batch 8] [--initial 16] [--seed 1]
-    python carhybrid/bo.py advance <results folder> <run id> [--evo <builder checkout>]   (0 next, 3 done, 2 refused)
+    python carhybrid/bo.py advance <results folder> <run id> [--evo <builder checkout>]   (0 next, 3 done / halted,
+                                    2 refused)
+    python carhybrid/bo.py resume [--retry-failed]   (after a halt: the next batch; --retry-failed asks the cars the
+                                    engine failed on again, same numbers, new ids)
     python carhybrid/bo.py status
     python carhybrid/bo.py layouts <out.json> [--top 4]   (the confirm stage's best layouts, by their mean over its
                                     frames: the input of evolve.py init --layouts, placements BO-1 / BO-2, ARCHITECTURES §4b)
@@ -23,6 +26,15 @@ id, genes, batch, frame, legal, why, drag/lift, race time). Batches: bo_<n> ("se
 car number mod 4, so the GP's noise term sees the frame-to-frame scatter) and, once the budget is spent, bo_confirm
 (the three fastest layouts on frames 0-3, P3's mark). Each advance writes the next batch into carhybrid/request.json
 and sets "launch"; the workflow's collect hook dispatches it (as for loop batches).
+
+Failures (2026-12-05, bo_1 on claude/geo-run-bo: 0 of 12 cars usable, and the search went on to bo_2): every car is
+classified (row "outcome"): "timed"; "rule" (built and refereed illegal: design data, P(usable) learns it); "engine"
+(the builder crashed or refused the car, its CFD solid or adapt failed); "score" (legal, but the CFD score failed);
+"lost" (no build record: the job died, or the record is not this car's). Engine, score and lost failures are bugs or
+infrastructure, not facts about the layout: the model never sees them and they do not count against the budget. A
+search batch with no timed car, or with engine failures in half its cars or more, HALTS the campaign (status "halted",
+exit 3, an ::error:: line naming the failures and the referee rules most cars failed): fix the engine, then
+`bo.py resume`.
 """
 from __future__ import annotations
 
@@ -37,6 +49,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE / "bo"
 REQ = HERE / "request.json"
 EXIT_OK, EXIT_REFUSED, EXIT_DONE = 0, 2, 3
+ENGINE_OUTCOMES = ("engine", "score", "lost")      # not design data (module docstring)
+HALT_ENGINE_SHARE = 0.5                            # a batch with this share of engine failures or more halts
 CONFIRM_TOP, CONFIRM_FRAMES = 3, (0, 1, 2, 3)
 # re-run alongside the best layouts in the confirm stage, paired by frame (P3's mark: does the search's best beat the
 # layout P2 starts from by >= 3 SE): L0039 (P2's start, named_layouts.json) and the team car
@@ -53,13 +67,13 @@ def save(p, d):
     t = p.with_suffix(".tmp"); t.write_text(json.dumps(d, indent=1, default=float) + "\n"); t.replace(p)
 
 
-def rows(root=ROOT):
-    p = Path(root) / "designs.jsonl"
+def rows(root=None):
+    p = Path(root or ROOT) / "designs.jsonl"
     return [json.loads(l) for l in p.read_text().splitlines() if l.strip()] if p.exists() else []
 
 
-def append_rows(new, root=ROOT):
-    p = Path(root) / "designs.jsonl"; p.parent.mkdir(parents=True, exist_ok=True)
+def append_rows(new, root=None):
+    p = Path(root or ROOT) / "designs.jsonl"; p.parent.mkdir(parents=True, exist_ok=True)
     with open(p, "a") as f:
         for r in new:
             f.write(json.dumps(r, default=float) + "\n")
@@ -110,6 +124,42 @@ def car_mass_fields(rec):
             "com_x_car_mm": m.get("com_x_car_mm"), "com_z_mm": m.get("com_z_mm")}
 
 
+def classify(rec, res=None, genes=None):
+    """(outcome, why) of one car of a search batch from its build record and score (module docstring)."""
+    if rec is None:
+        return "lost", "no build record (job failed before the build finished)"
+    if genes is not None and rec.get("genes") is not None and \
+            np.max(np.abs(np.clip(np.asarray(genes, float), 0, 1) - np.asarray(rec["genes"], float))) > 1e-5:
+        return "lost", "stale build record: its genes are not this car's (DECISIONS R7)"
+    failed = [str(f) for f in (rec.get("failed") or [])]
+    if not rec.get("legal") or failed:
+        engine = [f for f in failed if f.startswith(("adapt.py failed", "CFD car is not one closed solid"))]
+        if not failed or engine:                             # no referee verdict: the build itself failed
+            return "engine", "; ".join(engine or [str(rec.get("why") or rec.get("cfd_error") or "build failed")])[:300]
+        return "rule", "; ".join(failed)[:300]
+    if "cfd" not in rec:
+        return "engine", f"legal, but no CFD solid: {str(rec.get('cfd_error'))[:250]}"
+    if res is None or res.get("error") or res.get("drag_mN") is None:
+        return "score", ("no score result" if res is None else f"score failed: {str(res.get('error'))[:250]}")
+    return "timed", None
+
+
+def row_outcome(r):
+    """A row's outcome; rows written before the field existed are classified from what they recorded."""
+    if r.get("outcome"):
+        return r["outcome"]
+    if r.get("T") is not None:
+        return "timed"
+    why = str(r.get("why") or "")
+    if r.get("legal") is None or why.startswith("no build record"):
+        return "lost"
+    if why.startswith("build failed") or "refused" in why or "adapt.py failed" in why or "not one closed solid" in why:
+        return "engine"
+    if r.get("legal"):
+        return "score"
+    return "rule"
+
+
 def lead_corrected(rec):
     """A record whose lead was placed at the container's mid-depth, 34 mm behind the pocket front (before 2026-11-29,
     DECISIONS V10 / R12): its race mass's COM moved to where the lead really sits (filled from the floor, 35 mm)."""
@@ -135,6 +185,8 @@ def model_rows(evo):
     out = []
     for r in rows():
         r = dict(r)
+        r["outcome"] = row_outcome(r)
+        r["engine_failure"] = r["outcome"] in ENGINE_OUTCOMES   # bo_model leaves these out of every GP
         if r.get("drag_mN") is not None:
             r["D20_N"], r["L20_N"] = 2 * r["drag_mN"] / 1e3, 2 * (r.get("lift_mN") or 0.0) / 1e3
         if r.get("car_g") is None and r.get("batch") and r.get("legal"):   # older rows: the exact mass from rec.json
@@ -247,6 +299,14 @@ def frame_T(results, name, evo):
     return loop.frame_score(results, name, evo)
 
 
+def resources(results, name):
+    """Wall time and peak memory of one case's build and score (carhybrid/memcap.sh; rec.json's build_s)."""
+    D = Path(results) / name
+    rb, rs, res = load(D / "resources_build.json") or {}, load(D / "resources_score.json") or {}, load(D / "result.json") or {}
+    return {"build_s": (load(D / "rec.json") or {}).get("build_s"), "build_peak_GB": rb.get("peak_GB"),
+            "build_oom_kill": rb.get("oom_kill"), "score_s": res.get("wall_s"), "score_peak_GB": rs.get("peak_GB")}
+
+
 def ingest_search(st, results, run_id, evo):
     P = st["pending"]
     new = []
@@ -255,34 +315,67 @@ def ingest_search(st, results, run_id, evo):
         rec = load(Path(results) / name / "rec.json")
         res = load(Path(results) / name / "result.json")
         row = {"id": c["id"], "genes": c["genes"], "batch": P["batch"], "k": c["k"], "run": str(run_id)}
-        if rec is None:
-            row.update(legal=None, why="no build record (job failed before the build finished)")
-        elif not rec.get("legal") or rec.get("failed"):
-            row.update(legal=False, why="; ".join(map(str, rec.get("failed") or [rec.get("why")]))[:300],
+        outcome, why = classify(rec, res, c["genes"])
+        if outcome in ("lost",):
+            row.update(legal=None, why=why)
+            rec = None
+        elif outcome in ("engine", "rule"):
+            row.update(legal=False, why=why,
                        decoded={k: rec.get("decoded", {}).get(k) for k in ("W", "rear", "halo_rear", "x_front")})
         else:
-            T, se, info = frame_T(results, name, evo)
             row.update(legal=True, decoded={k: rec.get("decoded", {}).get(k) for k in ("W", "rear", "halo_rear", "x_front")},
                        mass_g=(rec.get("mass") or {}).get("race_mass_g"), **car_mass_fields(rec))
+            T, se, info = frame_T(results, name, evo) if outcome == "timed" else (None, None, {"why": why})
             if T is None:
-                row.update(T=None, why=info.get("why"))
+                outcome = "score"
+                row.update(T=None, why=info.get("why") or why)
             else:
                 row.update(T=float(T), T_se=float(se), drag_mN=info.get("drag_mN"), lift_mN=info.get("lift_mN"),
                            drag_se_mN=info.get("se_mN"))
+        row["outcome"] = outcome
+        row["resources"] = resources(results, name)
         new.append(row)
     append_rows(new)
     return new
 
 
+def batch_failures(new):
+    """The failure summary of one search batch, and whether it halts the campaign (module docstring)."""
+    n = len(new)
+    by = {}
+    for r in new:
+        by.setdefault(r["outcome"], []).append(r["id"])
+    timed, engine = len(by.get("timed", [])), sum(len(by.get(o, [])) for o in ENGINE_OUTCOMES)
+    rules = {}
+    for r in new:
+        if r["outcome"] == "rule":
+            for f in str(r.get("why") or "").split("; "):
+                rules[f] = rules.get(f, 0) + 1
+    n_rule = len(by.get("rule", []))
+    common = {f: k for f, k in sorted(rules.items(), key=lambda kv: -kv[1]) if n_rule and k >= 0.75 * n_rule}
+    halt = []
+    if n >= 2 and timed == 0:
+        halt.append(f"no car of the batch was timed")
+    if n and engine >= HALT_ENGINE_SHARE * n:
+        halt.append(f"engine / score / lost failures in {engine} of {n} cars")
+    return {"n": n, "timed": timed, "engine_failures": engine, "by_outcome": by, "common_rules": common,
+            "halt": halt}
+
+
 def ingest_confirm(st, results, run_id, evo):
     out = {}
     for lay in st["pending"]["layouts"]:
-        Ts = {}
+        Ts, miss = {}, {}
         for k in CONFIRM_FRAMES:
-            T, se, info = frame_T(results, f"bo_confirm_{lay['id']}_k{k}", evo)
+            name = f"bo_confirm_{lay['id']}_k{k}"
+            T, se, info = frame_T(results, name, evo)
             if T is not None:
-                Ts[k] = {"T": float(T), "se": float(se), "drag_mN": info.get("drag_mN"), "lift_mN": info.get("lift_mN")}
-        out[lay["id"]] = {"genes": lay["genes"], "frames": Ts,
+                Ts[k] = {"T": float(T), "se": float(se), "drag_mN": info.get("drag_mN"), "lift_mN": info.get("lift_mN"),
+                         **resources(results, name)}
+            else:
+                miss[k] = "{}: {}".format(*classify(load(Path(results) / name / "rec.json"),
+                                                    load(Path(results) / name / "result.json")))[:200]
+        out[lay["id"]] = {"genes": lay["genes"], "frames": Ts, "missing": miss,
                           "T_mean": float(np.mean([v["T"] for v in Ts.values()])) if Ts else None}
     # P3's mark: the search's best (lowest mean over the frames it has) against each reference, paired by frame
     best = min((k for k in out if not k.startswith("REF_") and out[k]["T_mean"] is not None),
@@ -345,38 +438,86 @@ def advance(results, run_id, evo=None):
         st["pending"], st["status"] = None, "done"
         save(ROOT / "state.json", st)
         print("bo: confirm ingested: " + ", ".join(f"{k} {v['T_mean']}" for k, v in out.items()))
+        for k, v in out.items():
+            for f, why in v["missing"].items():
+                print(f"  {k} frame {f} not timed: {why}")
+        print("bo: marks " + json.dumps(st["confirm"]["marks"]))
         return EXIT_DONE
     new = ingest_search(st, results, run_id, evo)
     timed = [r for r in rows() if r.get("T") is not None]
-    print(f"bo: {P['batch']}: {sum(r.get('T') is not None for r in new)} timed, "
-          f"{sum(r.get('legal') is False for r in new)} illegal, {len(new)} cars; {len(timed)} timed in all")
+    F = batch_failures(new)
+    print(f"bo: {P['batch']}: {F['timed']} timed, {len(F['by_outcome'].get('rule', []))} illegal (referee), "
+          f"{F['engine_failures']} engine / score / lost failures, {len(new)} cars; {len(timed)} timed in all")
+    for o in ("rule", "engine", "score", "lost"):
+        for r in new:
+            if r["outcome"] == o:
+                print(f"  {r['id']} {o}: {str(r.get('why'))[:200]}")
+    st.setdefault("failures", []).append({"batch": P["batch"], **{k: F[k] for k in ("timed", "engine_failures",
+                                                                                   "common_rules", "halt")}})
+    st["engine_failures"] = st.get("engine_failures", 0) + F["engine_failures"]
     if st.get("paused"):                # owner, 2026-11-28: the search waits for the newer car; keep the data, ask nothing
         st["pending"], st["status"] = None, "paused"
         save(ROOT / "state.json", st)
         print(f"bo: paused ({st['paused']}); {P['batch']} ingested, no next batch")
         return EXIT_DONE
-    spent = st["n_cars"]
-    if spent >= st["budget"]:
+    if F["halt"]:
+        st["pending"], st["status"] = None, "halted"
+        st["halted"] = {"batch": P["batch"], "run": str(run_id), "why": F["halt"], "common_rules": F["common_rules"],
+                        "retry": [{"genes": r["genes"]} for r in new if r["outcome"] in ENGINE_OUTCOMES]}
+        save(ROOT / "state.json", st)
+        rules = ", ".join(f"{f} ({k})" for f, k in F["common_rules"].items())
+        print(f"::error::bo: HALTED after {P['batch']} (run {run_id}): {'; '.join(F['halt'])}"
+              + (f"; referee rules most illegal cars failed: {rules}" if rules else "")
+              + ". Nothing dispatched; fix the engine / referee, then python carhybrid/bo.py resume [--retry-failed]")
+        return EXIT_DONE
+    return next_search(st, evo)
+
+
+def spent(st):
+    """Cars counted against the budget: every car asked but those the engine failed on (not design data)."""
+    return st["n_cars"] - st.get("engine_failures", 0)
+
+
+def next_search(st, evo, retry=()):
+    """Write the next batch: bo_confirm once the budget is spent, else the next search batch (`retry`: gene vectors
+    asked again first)."""
+    if spent(st) >= st["budget"]:
         cases, lays = confirm_cases(st, evo)
         write_batch(st, "bo_confirm", cases, {"kind": "confirm", "layouts": lays})
         st["status"] = "confirm"
         save(ROOT / "state.json", st)
-        print(f"bo: budget spent ({spent} cars): bo_confirm, {len(lays)} layouts x {len(CONFIRM_FRAMES)} frames")
+        print(f"bo: budget spent ({spent(st)} cars): bo_confirm, {len(lays)} layouts x {len(CONFIRM_FRAMES)} frames")
         return EXIT_OK
-    n = min(st["batch"], st["budget"] - spent)
-    picks, info = ask_next(st, evo, n)
+    n = min(st["batch"], st["budget"] - spent(st))
+    retry = [list(g) for g in retry][:n]
+    picks, info = ask_next(st, evo, n - len(retry)) if n > len(retry) else ([], {"mode": "retry"})
     st["n_batches"] += 1
     name = f"bo_{st['n_batches']}"
-    cases, ids = search_cases(st, picks)
-    meta = {"kind": "search", "mode": info.get("mode"), "cars": ids}
+    cases, ids = search_cases(st, retry + list(picks))
+    meta = {"kind": "search", "mode": info.get("mode"), "cars": ids, "retried": len(retry)}
     for k in ("why", "partials", "picks", "n_fit", "noise_D_mN", "model_best_T", "length_scales_D"):
         if k in info:
             meta[k] = info[k]
+    st["status"] = "search"
     write_batch(st, name, cases, meta)
     save(ROOT / "state.json", st)
     print(f"bo: next {name} ({len(cases)} cars, {info.get('mode')}"
+          + (f", {len(retry)} retried" if retry else "")
           + (f", model best {info['model_best_T']:.4f} s, noise {info.get('noise_D_mN')} mN of D20" if "model_best_T" in info else "") + ")")
     return EXIT_OK
+
+
+def resume(evo=None, retry_failed=False):
+    """After a halt: the next batch (with --retry-failed, the halted batch's engine failures first)."""
+    evo = evo or str(Path(__file__).resolve().parents[1])
+    st = load(ROOT / "state.json")
+    if not st or st.get("status") != "halted":
+        print(f"bo: not halted ({(st or {}).get('status')})", file=sys.stderr)
+        return EXIT_REFUSED
+    retry = [r["genes"] for r in (st["halted"].get("retry") or [])] if retry_failed else []
+    st.setdefault("resumed", []).append({"after": st["halted"]["batch"], "retried": len(retry)})
+    st["halted"] = None
+    return next_search(st, evo, retry)
 
 
 def status():
@@ -385,8 +526,14 @@ def status():
         print("bo: not initialised"); return EXIT_OK
     R = rows()
     timed = sorted((r for r in R if r.get("T") is not None), key=lambda r: r["T"])
-    print(f"bo: {st['status']}; {st['n_cars']}/{st['budget']} cars asked, {len(R)} back, {len(timed)} timed, "
-          f"{sum(r.get('legal') is False for r in R)} illegal; pending {(st.get('pending') or {}).get('batch')}")
+    out = {}
+    for r in R:
+        o = row_outcome(r)
+        out[o] = out.get(o, 0) + 1
+    print(f"bo: {st['status']}; {st['n_cars']} cars asked ({spent(st)}/{st['budget']} of the budget), {len(R)} back, "
+          f"{len(timed)} timed, outcomes {out}; pending {(st.get('pending') or {}).get('batch')}")
+    if st.get("status") == "halted":
+        print(f"bo: halted after {st['halted']['batch']}: {'; '.join(st['halted']['why'])}")
     for r in timed[:5]:
         print(f"  {r['id']} T {r['T']:.5f} s (k{r['k']}), drag {r.get('drag_mN')} mN, layout {r.get('decoded')}")
     return EXIT_OK
@@ -416,6 +563,8 @@ def main(argv):
                     evo, force="--force" in argv)
     if argv[0] == "advance":
         return advance(argv[1], argv[2], evo)
+    if argv[0] == "resume":
+        return resume(evo, retry_failed="--retry-failed" in argv)
     if argv[0] == "status":
         return status()
     if argv[0] == "layouts":
