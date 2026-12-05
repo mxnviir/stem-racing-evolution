@@ -1,0 +1,2229 @@
+{
+ "case": "OS5",
+ "what": "rule CSG -> make_car.py --genome (--no-joints) -> genome.py fitback (carhybrid.yml evo)",
+ "kind": "surfaces",
+ "csg": {
+  "rc": 0,
+  "out": "{\"mode\": \"csg\", \"solid_cells\": 3025, \"air_cells\": 22193}\n"
+ },
+ "build": {
+  "rc": 0,
+  "build_s": 716,
+  "legal": true,
+  "failed": [],
+  "failed_all": [],
+  "why": null,
+  "mass": {
+   "nose_split": {
+    "x_cut_mm": 39.4,
+    "foam_len_mm": 0.0,
+    "decided_by": "thin",
+    "foam_g": 0.0,
+    "printed_g": 12.902936317270953
+   },
+   "car_g": 57.10288816367741,
+   "foam_g": 22.380639632576212,
+   "lead_g": 0.0,
+   "lead_cap_g": 16.90690571467978,
+   "race_mass_g": 78.25288816367741,
+   "com_x_car_mm": 141.89081779416261,
+   "com_z_mm": 21.14571607214352,
+   "items": {
+    "foam": [
+     22.381,
+     143.681,
+     18.196
+    ],
+    "printed": [
+     19.756,
+     56.241,
+     19.037
+    ],
+    "wheels_front": [
+     7.386,
+     55.4,
+     12.226
+    ],
+    "wheels_rear": [
+     6.51,
+     193.4,
+     13.597
+    ],
+    "halo": [
+     1.07,
+     87.5,
+     34.5
+    ],
+    "lead": [
+     0.0,
+     97.5,
+     17.65
+    ],
+    "cartridge": [
+     21.15,
+     237.1,
+     31.0
+    ]
+   }
+  },
+  "cfd": {
+   "body_specks_mm3": 0,
+   "pocket_fill_mm3": 1728.7,
+   "halo_back_slot_mm3": 35.0,
+   "supports_mm3": 5498.2,
+   "floating_mm3": 0,
+   "cavity_mm3": 0.14,
+   "wrap_pitch_mm": 0.3,
+   "cartridge": "official",
+   "cfd_faces": 1112856,
+   "car_volume_mm3": 181271,
+   "merged_volume_mm3": 180696,
+   "wrap_p99_mm": 0.131,
+   "wrap_max_mm": 0.205,
+   "one_piece": true,
+   "watertight": true
+  },
+  "support": {
+   "design": {
+    "chord_mm": 9.844059,
+    "t_mm": 1.952639,
+    "taper": 1.258243,
+    "fillet_mm": 1.616313,
+    "saddle_h_mm": 3.0,
+    "disc_r_mm": 12.0,
+    "disc_recess_mm": 1.0,
+    "hubcap": true,
+    "material_g_cm3": 1.04
+   },
+   "front": {
+    "t_mm": 1.952639,
+    "saddle_h_mm": 3.0,
+    "chord_used_mm": 9.844059,
+    "net_g_each": 2.5151204496792543,
+    "arm_span_mm": 2.4517975378949792,
+    "sag_mm": 0.11531414522802494,
+    "sizing_iterations": 0.0
+   },
+   "rear": {
+    "t_mm": 1.952639,
+    "saddle_h_mm": 3.0,
+    "chord_used_mm": 8.35,
+    "net_g_each": 1.9328372679522001,
+    "arm_span_mm": 2.184119348227977,
+    "sag_mm": 0.09784262551270687,
+    "sizing_iterations": 0.0
+   }
+  },
+  "summary": {
+   "n_checks": 192,
+   "n_failed": 0,
+   "failed": []
+  },
+  "checks": {
+   "T8.6.1_front_span": {
+    "margin": 0.5906606784038004,
+    "pass": true,
+    "note": "two segments of 25.59 mm (centre break to y 14.35)"
+   },
+   "T8.6.2_front_chord_min": {
+    "margin": 8.516389846801758,
+    "pass": true,
+    "note": "shortest 23.52 mm"
+   },
+   "T8.6.2_front_chord_max": {
+    "margin": 1.4836101531982422,
+    "pass": true,
+    "note": "longest 23.52 mm"
+   },
+   "T8.6.3_front_thickness_min": {
+    "margin": 1.5257278129026357,
+    "pass": true,
+    "note": "thinnest 3.53 mm"
+   },
+   "T8.6.3_front_thickness_max": {
+    "margin": 2.4742721870973625,
+    "pass": true,
+    "note": "thickest 3.53 mm"
+   },
+   "T8.6.2_front_vanes_overlap": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "1 element(s); one element"
+   },
+   "T9.5.1_rear_span": {
+    "margin": 1.1446453516522226,
+    "pass": true,
+    "note": "51.14 mm unbroken (its own supports do not break it; other parts break it at y [])"
+   },
+   "T9.5.2_rear_chord_min": {
+    "margin": 0.3448062530930258,
+    "pass": true,
+    "note": "shortest 15.34 mm"
+   },
+   "T9.5.2_rear_chord_max": {
+    "margin": 7.654806214419665,
+    "pass": true,
+    "note": "longest 17.35 mm"
+   },
+   "T9.5.3_rear_thickness_min": {
+    "margin": 0.30441788445947227,
+    "pass": true,
+    "note": "thinnest 2.30 mm"
+   },
+   "T9.5.3_rear_thickness_max": {
+    "margin": 3.395681212546695,
+    "pass": true,
+    "note": "thickest 2.60 mm"
+   },
+   "T9.5.2_rear_vanes_overlap": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "1 element(s); one element"
+   },
+   "T9.5.4_rear_height_deviation": {
+    "margin": 11.368474505662697,
+    "pass": true,
+    "note": "top surface varies 3.63 mm"
+   },
+   "T7.12.1_front_support_in_cylinder": {
+    "margin": 5.364418029785156e-07,
+    "pass": true,
+    "note": "reaches r=12.00 mm (wheel R=14.12 mm), y=36.50 mm (wheel outer 36.50 mm)"
+   },
+   "T7.12.1_rear_support_in_cylinder": {
+    "margin": -8.344650268554688e-07,
+    "pass": true,
+    "note": "reaches r=12.00 mm (wheel R=14.12 mm), y=33.50 mm (wheel outer 33.50 mm)"
+   },
+   "T6.1_two_guides": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "2 guide(s)"
+   },
+   "T6.1_front_guide_position": {
+    "margin": 4.999998092651367,
+    "pass": true,
+    "note": "+5.00 mm ahead of the front axle"
+   },
+   "T6.1_rear_guide_position": {
+    "margin": 4.999992370605469,
+    "pass": true,
+    "note": "+5.00 mm behind the rear axle"
+   },
+   "T4.4.1_halo_unchanged": {
+    "margin": 0.0999984472656216,
+    "pass": true,
+    "note": "length, width, height [50.0, 25.0, 15.19] mm (y 0.00 to 12.50); official [50.0, 25.0, 15.19] mm (file y -12.50 to 0.00)"
+   },
+   "nose_has_tenon": {
+    "margin": 4.0,
+    "pass": true,
+    "note": "tenon 8.00 mm into the foam, in a pocket from the bottom"
+   },
+   "T4.1_single_body": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "1 bodies (mesh 1)"
+   },
+   "T5.6_protrusion": {
+    "margin": 7.7371978759765625,
+    "pass": true,
+    "note": "shortest cartridge protrudes 12.74 mm past rear of car (x 256.8 mm)"
+   },
+   "T5.6_cartridge_seen_all_round": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing round the cartridge"
+   },
+   "T5.5_wall": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "100.0% of the 3 mm annulus is solid"
+   },
+   "T3.6_mass": {
+    "margin": 8.914421121403386,
+    "pass": true,
+    "note": "56.91 g incl. 0.00 g ballast (as manufactured)"
+   },
+   "T7.13_front_claw_clearance": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0 of 564 claw points blocked"
+   },
+   "T7.13_rear_claw_clearance": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0 of 564 claw points blocked"
+   },
+   "T7.9.1_zone_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the zone"
+   },
+   "T7.9.2_zone_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the zone"
+   },
+   "T7.9.3_zone_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the zone"
+   },
+   "T7.9.4_zone_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the zone"
+   },
+   "block_body_inside_official_block": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0.0 mm3 outside the block"
+   },
+   "T5.5_chamber_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the chamber"
+   },
+   "T4.2_cargo_inside_body": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0.3 mm3 missing"
+   },
+   "T4.2_cargo_between_axles": {
+    "margin": 39.00000038146973,
+    "pass": true,
+    "note": "39.0 mm behind the front axle, 39.0 mm ahead of the rear"
+   },
+   "T4.4.4_pocket_floor": {
+    "margin": 0.16224013440101714,
+    "pass": true,
+    "note": "within 0.338 mm of 24.0 mm; tops [24.34, 24.0, 24.0, 24.34, 24.12, 24.12, 24.12, 24.12] at x 70.5/110.5, pocket x 62.5-112.5"
+   },
+   "T4.4.4_halo_fits_pocket": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0.0 mm3 of one half of the halo in the foam"
+   },
+   "T4.4.2_halo_seen_from_front": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "clear"
+   },
+   "T4.4.2_halo_seen_from_side": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "clear"
+   },
+   "T4.4.3_halo_seen_from_top": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "clear"
+   },
+   "T8.7_front_wing_clear_air_all_parts": {
+    "margin": 0.2952236765956977,
+    "pass": true,
+    "note": "5.30 mm to nose"
+   },
+   "T9.6_rear_wing_clear_air_all_parts": {
+    "margin": 0.45769942987745527,
+    "pass": true,
+    "note": "5.46 mm to machined_body"
+   },
+   "T4.6_logo_decal_room": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "30 x 15 mm decal fits on the side"
+   },
+   "T4.7_team_number_room": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "8 mm number fits ahead of the halo"
+   },
+   "T6.1_tether_line_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "line at z 6.00 mm clear from nose to tail"
+   }
+  },
+  "body_build": {
+   "tool_r_mm": 3.175,
+   "cells_added": 6003,
+   "cells_removed": 8739,
+   "zone_cells_grown_for_cutter": 8765,
+   "zone_corner_mm3": 1222.0,
+   "legal_air_violated": 0,
+   "legal_air_unmachinable_mm3": 169.5,
+   "mill_spacing_mm": 0.5,
+   "islands_removed_mm3": 0.0,
+   "pinch_cells_filled": 2,
+   "bore_cells_stamped": 36076,
+   "zone_cells_stamped": 10530,
+   "islands_after_stamp_mm3": 0.0,
+   "pinch_cells_after_stamp": 0,
+   "wall_held_in_build": true,
+   "skin_offset_mm": 0.0,
+   "join_rounds": 0,
+   "min_machined_wall_mm": 0.059287550608132754,
+   "skin_lo_mm": -8.0,
+   "cut_exact_new_zones": true,
+   "cut_failed": false,
+   "cut_failures": 0
+  },
+  "field_bodies": 1,
+  "rear_wing": {
+   "z_chord_mm": 51.7705078125,
+   "x_le_mm": 222.155441,
+   "half_span_mm": 25.6,
+   "chord_mm": 15.3,
+   "supported": true,
+   "narrowed_for_supports_mm": null,
+   "moved_forward_for_supports_mm": null
+  },
+  "rw_support_wheel_clear": [
+   23.5814206547566
+  ],
+  "front_wing": {
+   "x_le_root_mm": 9.8836117,
+   "front_x_mm": 9.8836117,
+   "te_gap_used_mm": 5.9999993,
+   "z_mm": 9.0000025,
+   "nose_cut_y_mm": 14.370184621718217,
+   "nose_cut_min_y_mm": 0.0,
+   "nose_half_width_mm": 14.799999237060547,
+   "tip_y_mm": 39.97018462171821,
+   "held_by_nose": true,
+   "root_in_nose": false,
+   "supported": true,
+   "fw_nose_clear_mm": 5.279399472729503
+  }
+ },
+ "fitback": {
+  "rc": 0,
+  "s": 1,
+  "out": "fitback: /home/runner/work/stem-racing-evolution/stem-racing-evolution/out/OS5/genome.json\n"
+ },
+ "built_halves": {
+  "body": {
+   "volume_mm3": 68652.26881158346,
+   "watertight": true,
+   "pieces": 1
+  },
+  "nose": {
+   "volume_mm3": 6090.389968073422,
+   "watertight": true,
+   "pieces": 1
+  }
+ },
+ "fitback_mirror_union": {
+  "body_nose_union": "ok",
+  "m_volume_mm3": 74664.8713415959,
+  "as_in_fitback (apply_scale + invert)": {
+   "mirror_volume_after_apply_scale_mm3": 74664.8713415959,
+   "mirror_volume_used_mm3": -74664.8713415959,
+   "union": "raised ValueError('Not all meshes are volumes!') -> fitback falls back to the capped half (m_full = m)",
+   "m_full_volume_mm3": 74664.8713415959,
+   "m_full_over_m": 1.0
+  },
+  "apply_scale only": {
+   "mirror_volume_after_apply_scale_mm3": 74664.8713415959,
+   "mirror_volume_used_mm3": 74664.8713415959,
+   "union": "ok",
+   "m_full_volume_mm3": 149329.74272249357,
+   "m_full_over_m": 2.0000000005263754
+  },
+  "trimesh_version": "5.2.0"
+ },
+ "timing_s": {
+  "fitback_union": 0,
+  "fitback_error": 22,
+  "centre_plane": 2,
+  "freedom": 0,
+  "fitback_png": 1
+ },
+ "fitback_error": {
+  "seed": {
+   "abs_phi_on_built_mm": {
+    "n": 24000,
+    "median": 2.9902899323841936,
+    "p90": 12.798498736831517,
+    "p99": 20.938085814917105,
+    "max": 27.23467346562635,
+    "mean": 4.977625874781805
+   },
+   "built_to_genome_mm": {
+    "n": 24000,
+    "median": 6.491910498344889,
+    "p90": 16.125074928648388,
+    "p99": 26.510606405438715,
+    "max": 30.568636575161346,
+    "mean": 7.4827737039419375
+   },
+   "genome_to_built_mm": {
+    "n": 24000,
+    "median": 0.9022363825154651,
+    "p90": 5.161715321344139,
+    "p99": 11.051305376354847,
+    "max": 13.738305833549978,
+    "mean": 1.9515448280388792
+   },
+   "genome_surface_points_on_centre_plane_inside_car": 497,
+   "genome_surface_points_sampled": 24000,
+   "by_region": {
+    "nose (ahead of Ref A)": {
+     "abs_phi": {
+      "n": 1752,
+      "median": 1.8978906984083737,
+      "p90": 4.936625261553591,
+      "p99": 6.665105621602657,
+      "max": 7.77708636448214,
+      "mean": 2.2624819182233726
+     },
+     "dist": {
+      "n": 1752,
+      "median": 2.734557416840323,
+      "p90": 13.961093574053328,
+      "p99": 17.042765811668158,
+      "max": 18.451574228652685,
+      "mean": 5.049083128798753
+     }
+    },
+    "front axle +-15": {
+     "abs_phi": {
+      "n": 2819,
+      "median": 1.9441230911328269,
+      "p90": 8.747429778205886,
+      "p99": 12.479601630156061,
+      "max": 13.155702869757079,
+      "mean": 3.4235462727979433
+     },
+     "dist": {
+      "n": 2819,
+      "median": 6.044566356024348,
+      "p90": 18.23964523606308,
+      "p99": 20.945423553288332,
+      "max": 21.9639731507704,
+      "mean": 7.297567034365487
+     }
+    },
+    "Ref A..front axle": {
+     "abs_phi": {
+      "n": 910,
+      "median": 6.622782986792865,
+      "p90": 11.432044577187911,
+      "p99": 13.197681653612701,
+      "max": 13.362381102897213,
+      "mean": 6.806806228386563
+     },
+     "dist": {
+      "n": 910,
+      "median": 7.904495077020129,
+      "p90": 14.181907902175636,
+      "p99": 18.279353471848044,
+      "max": 19.713750142396933,
+      "mean": 8.241633822711869
+     }
+    },
+    "between axles": {
+     "abs_phi": {
+      "n": 10399,
+      "median": 2.2900739257287865,
+      "p90": 13.717160222249662,
+      "p99": 22.534403728201813,
+      "max": 27.23467346562635,
+      "mean": 5.000946725449809
+     },
+     "dist": {
+      "n": 10399,
+      "median": 6.204622515979164,
+      "p90": 20.594225800308905,
+      "p99": 28.528994612478932,
+      "max": 30.568636575161346,
+      "mean": 8.288824754267242
+     }
+    },
+    "rear axle +-15": {
+     "abs_phi": {
+      "n": 2585,
+      "median": 3.2208335173112204,
+      "p90": 11.655343085502608,
+      "p99": 18.38346892834462,
+      "max": 20.38013767068549,
+      "mean": 4.736225865999005
+     },
+     "dist": {
+      "n": 2585,
+      "median": 6.220780627384197,
+      "p90": 14.073926603107294,
+      "p99": 18.758254554537555,
+      "max": 20.181296467188265,
+      "mean": 6.8203853913359405
+     }
+    },
+    "tail (behind rear axle)": {
+     "abs_phi": {
+      "n": 5535,
+      "median": 5.543452296396367,
+      "p90": 14.118055973651536,
+      "p99": 21.06921891754182,
+      "max": 22.497915221492313,
+      "mean": 6.396746739227972
+     },
+     "dist": {
+      "n": 5535,
+      "median": 7.508819464899999,
+      "p90": 12.74308499352029,
+      "p99": 14.659403804580691,
+      "max": 15.589860597002671,
+      "mean": 7.017644471215627
+     }
+    },
+    "top (nz > 0.7)": {
+     "abs_phi": {
+      "n": 6161,
+      "median": 2.5057526504711767,
+      "p90": 14.209386784561943,
+      "p99": 22.624404701793658,
+      "max": 26.933876826704577,
+      "mean": 5.308061831134732
+     },
+     "dist": {
+      "n": 6161,
+      "median": 5.875955813943557,
+      "p90": 14.903575958321209,
+      "p99": 23.912687795337074,
+      "max": 27.635461864572736,
+      "mean": 6.98722945544213
+     }
+    },
+    "bottom (nz < -0.7)": {
+     "abs_phi": {
+      "n": 5622,
+      "median": 1.510032015430999,
+      "p90": 8.559268594192405,
+      "p99": 15.656557244791927,
+      "max": 18.314696356150296,
+      "mean": 3.1587502271455765
+     },
+     "dist": {
+      "n": 5622,
+      "median": 4.894958598597837,
+      "p90": 13.406598039398705,
+      "p99": 23.625052409367072,
+      "max": 27.68635515137592,
+      "mean": 5.930150925004728
+     }
+    },
+    "side": {
+     "abs_phi": {
+      "n": 12217,
+      "median": 4.474739588391554,
+      "p90": 12.74244279441761,
+      "p99": 21.18092322704743,
+      "max": 27.23467346562635,
+      "mean": 5.647995275119082
+     },
+     "dist": {
+      "n": 12217,
+      "median": 7.480179487578261,
+      "p90": 18.34808538634643,
+      "p99": 28.177717118085,
+      "max": 30.568636575161346,
+      "mean": 8.44715885399451
+     }
+    }
+   },
+   "worst_built_points_mm": [
+    [
+     153.1,
+     -28.6,
+     14.4,
+     30.57
+    ],
+    [
+     153.5,
+     -28.6,
+     14.6,
+     30.52
+    ],
+    [
+     154.7,
+     -28.3,
+     13.6,
+     30.5
+    ],
+    [
+     151.1,
+     -28.7,
+     14.2,
+     30.46
+    ],
+    [
+     154.0,
+     -28.6,
+     14.9,
+     30.42
+    ],
+    [
+     151.7,
+     -28.5,
+     13.0,
+     30.41
+    ],
+    [
+     155.5,
+     -28.2,
+     13.7,
+     30.4
+    ],
+    [
+     156.0,
+     -28.1,
+     14.3,
+     30.38
+    ],
+    [
+     151.0,
+     -28.6,
+     13.1,
+     30.35
+    ],
+    [
+     150.6,
+     -28.5,
+     13.1,
+     30.25
+    ],
+    [
+     149.1,
+     -28.5,
+     13.5,
+     30.13
+    ],
+    [
+     152.0,
+     -28.8,
+     15.8,
+     30.11
+    ]
+   ]
+  },
+  "csg_input": {
+   "abs_phi_on_built_mm": {
+    "n": 24000,
+    "median": 0.526388152030675,
+    "p90": 6.974980643497248,
+    "p99": 11.760930802312615,
+    "max": 16.875189255903123,
+    "mean": 2.331960217311634
+   },
+   "built_to_genome_mm": {
+    "n": 24000,
+    "median": 4.198751872131533,
+    "p90": 17.303083677144187,
+    "p99": 26.5745215478229,
+    "max": 30.352422922783095,
+    "mean": 6.522576659768821
+   },
+   "genome_to_built_mm": {
+    "n": 24000,
+    "median": 0.19305981226058255,
+    "p90": 2.6974867805266878,
+    "p99": 10.300899505615233,
+    "max": 14.09998566419001,
+    "mean": 0.9177849379207694
+   },
+   "genome_surface_points_on_centre_plane_inside_car": 372,
+   "genome_surface_points_sampled": 24000,
+   "by_region": {
+    "nose (ahead of Ref A)": {
+     "abs_phi": {
+      "n": 1752,
+      "median": 0.009596098527003605,
+      "p90": 1.117977804851352,
+      "p99": 5.567461309611068,
+      "max": 7.280567188702186,
+      "mean": 0.3635458791443793
+     },
+     "dist": {
+      "n": 1752,
+      "median": 1.1549414830734182,
+      "p90": 13.71977964271176,
+      "p99": 16.465907877469427,
+      "max": 17.754202106832707,
+      "mean": 4.269113073844644
+     }
+    },
+    "front axle +-15": {
+     "abs_phi": {
+      "n": 2819,
+      "median": 0.4147208022823108,
+      "p90": 6.566583442418928,
+      "p99": 11.242937621770846,
+      "max": 11.454679616289118,
+      "mean": 1.8181512599194982
+     },
+     "dist": {
+      "n": 2819,
+      "median": 5.042313193290872,
+      "p90": 18.248041527746533,
+      "p99": 20.84339037148255,
+      "max": 21.812437994168857,
+      "mean": 6.564275917767157
+     }
+    },
+    "Ref A..front axle": {
+     "abs_phi": {
+      "n": 910,
+      "median": 4.209636984272748,
+      "p90": 8.55671204302536,
+      "p99": 10.826197964724633,
+      "max": 11.394503227371386,
+      "mean": 4.392563740191613
+     },
+     "dist": {
+      "n": 910,
+      "median": 6.44268946684446,
+      "p90": 13.696394392217641,
+      "p99": 17.98339639765767,
+      "max": 19.474476694149505,
+      "mean": 7.0347975305312485
+     }
+    },
+    "between axles": {
+     "abs_phi": {
+      "n": 10399,
+      "median": 0.523138264040071,
+      "p90": 7.940856938966798,
+      "p99": 12.750243374596675,
+      "max": 16.875189255903123,
+      "mean": 2.3522753913623573
+     },
+     "dist": {
+      "n": 10399,
+      "median": 4.4245511646553854,
+      "p90": 20.50707453371367,
+      "p99": 28.373434303778804,
+      "max": 30.352422922783095,
+      "mean": 7.31138055154829
+     }
+    },
+    "rear axle +-15": {
+     "abs_phi": {
+      "n": 2585,
+      "median": 0.401994582029193,
+      "p90": 6.879347300348498,
+      "p99": 12.161416374102927,
+      "max": 14.510330703430604,
+      "mean": 2.2648638360999165
+     },
+     "dist": {
+      "n": 2585,
+      "median": 4.3267331759906975,
+      "p90": 15.348321779760441,
+      "p99": 18.721628939981123,
+      "max": 20.3224901164569,
+      "mean": 5.891357358852215
+     }
+    },
+    "tail (behind rear axle)": {
+     "abs_phi": {
+      "n": 5535,
+      "median": 2.1328316535436898,
+      "p90": 6.47465783234842,
+      "p99": 11.115335359297646,
+      "max": 14.112820798357017,
+      "mean": 2.871097853448128
+     },
+     "dist": {
+      "n": 5535,
+      "median": 3.9197733776880597,
+      "p90": 15.634309856572377,
+      "p99": 20.379516007754074,
+      "max": 21.676713723291634,
+      "mean": 5.9432319848099695
+     }
+    },
+    "top (nz > 0.7)": {
+     "abs_phi": {
+      "n": 6161,
+      "median": 0.28866317420776966,
+      "p90": 8.710299671301684,
+      "p99": 12.232638948001158,
+      "max": 16.73540643920607,
+      "mean": 2.295699861768675
+     },
+     "dist": {
+      "n": 6161,
+      "median": 2.994897111089436,
+      "p90": 14.64070740211905,
+      "p99": 23.81937148306553,
+      "max": 27.572270790234104,
+      "mean": 5.38389294762516
+     }
+    },
+    "bottom (nz < -0.7)": {
+     "abs_phi": {
+      "n": 5622,
+      "median": 0.26453474825924844,
+      "p90": 5.3558491106626125,
+      "p99": 7.975843060859125,
+      "max": 11.454679616289118,
+      "mean": 1.4095054004512115
+     },
+     "dist": {
+      "n": 5622,
+      "median": 3.8821303648005383,
+      "p90": 13.162721060282069,
+      "p99": 23.556857695005853,
+      "max": 27.211791528485058,
+      "mean": 5.047867535779903
+     }
+    },
+    "side": {
+     "abs_phi": {
+      "n": 12217,
+      "median": 1.286183535931532,
+      "p90": 7.270867028622204,
+      "p99": 12.268302274001986,
+      "max": 16.875189255903123,
+      "mean": 2.7747400348519022
+     },
+     "dist": {
+      "n": 12217,
+      "median": 5.120807926569244,
+      "p90": 18.961510886566888,
+      "p99": 28.078094632094352,
+      "max": 30.352422922783095,
+      "mean": 7.775441114674511
+     }
+    }
+   },
+   "worst_built_points_mm": [
+    [
+     153.1,
+     -28.6,
+     14.4,
+     30.35
+    ],
+    [
+     151.1,
+     -28.7,
+     14.2,
+     30.3
+    ],
+    [
+     153.5,
+     -28.6,
+     14.6,
+     30.29
+    ],
+    [
+     154.0,
+     -28.6,
+     14.9,
+     30.18
+    ],
+    [
+     156.0,
+     -28.1,
+     14.3,
+     30.07
+    ],
+    [
+     154.7,
+     -28.3,
+     13.6,
+     29.97
+    ],
+    [
+     148.9,
+     -28.5,
+     14.3,
+     29.96
+    ],
+    [
+     150.9,
+     -28.8,
+     15.3,
+     29.95
+    ],
+    [
+     152.0,
+     -28.8,
+     15.8,
+     29.94
+    ],
+    [
+     155.6,
+     -28.3,
+     15.3,
+     29.93
+    ],
+    [
+     149.1,
+     -28.5,
+     13.5,
+     29.9
+    ],
+    [
+     151.0,
+     -28.6,
+     13.1,
+     29.9
+    ]
+   ]
+  },
+  "fitted": {
+   "abs_phi_on_built_mm": {
+    "n": 24000,
+    "median": 0.5387816410518314,
+    "p90": 4.31181992196738,
+    "p99": 9.319296705540294,
+    "max": 12.929888806489906,
+    "mean": 1.450304551356326
+   },
+   "built_to_genome_mm": {
+    "n": 24000,
+    "median": 3.19368332260661,
+    "p90": 16.864980882966684,
+    "p99": 26.096405488748882,
+    "max": 29.630844339183216,
+    "mean": 6.113055700349271
+   },
+   "genome_to_built_mm": {
+    "n": 24000,
+    "median": 0.30261943588311585,
+    "p90": 1.210938982560376,
+    "p99": 2.9433174332334175,
+    "max": 8.862287663419472,
+    "mean": 0.510289538614174
+   },
+   "genome_surface_points_on_centre_plane_inside_car": 59,
+   "genome_surface_points_sampled": 24000,
+   "by_region": {
+    "nose (ahead of Ref A)": {
+     "abs_phi": {
+      "n": 1752,
+      "median": 0.3660580825410559,
+      "p90": 1.603268374545708,
+      "p99": 3.3585604179637105,
+      "max": 4.625651931389215,
+      "mean": 0.6449814412108719
+     },
+     "dist": {
+      "n": 1752,
+      "median": 1.2786855922323332,
+      "p90": 13.494404639350723,
+      "p99": 15.624803246396915,
+      "max": 16.158530342196467,
+      "mean": 4.318881833950775
+     }
+    },
+    "front axle +-15": {
+     "abs_phi": {
+      "n": 2819,
+      "median": 0.353730203591649,
+      "p90": 2.971490411258419,
+      "p99": 8.461661590828744,
+      "max": 9.10139195502018,
+      "mean": 1.1224933272252737
+     },
+     "dist": {
+      "n": 2819,
+      "median": 2.495158006272601,
+      "p90": 17.43929539460968,
+      "p99": 20.214768749612904,
+      "max": 20.8450660124132,
+      "mean": 5.640037435772182
+     }
+    },
+    "Ref A..front axle": {
+     "abs_phi": {
+      "n": 910,
+      "median": 3.77534232814127,
+      "p90": 8.257938095283809,
+      "p99": 10.111100446728871,
+      "max": 10.400999008955287,
+      "mean": 4.10320306824675
+     },
+     "dist": {
+      "n": 910,
+      "median": 5.8339327013895685,
+      "p90": 12.306936497010833,
+      "p99": 17.358708228387627,
+      "max": 17.904806616553916,
+      "mean": 6.222587631402205
+     }
+    },
+    "between axles": {
+     "abs_phi": {
+      "n": 10399,
+      "median": 0.5321816653351519,
+      "p90": 3.0700136271650904,
+      "p99": 9.038066722286173,
+      "max": 9.981332325978737,
+      "mean": 1.2044131833612326
+     },
+     "dist": {
+      "n": 10399,
+      "median": 2.1420390824346653,
+      "p90": 19.966929068020143,
+      "p99": 27.656183948031927,
+      "max": 29.630844339183216,
+      "mean": 6.799140833924401
+     }
+    },
+    "rear axle +-15": {
+     "abs_phi": {
+      "n": 2585,
+      "median": 0.5260093881756251,
+      "p90": 4.723011150540431,
+      "p99": 10.678926234052014,
+      "max": 12.929888806489906,
+      "mean": 1.452761393646491
+     },
+     "dist": {
+      "n": 2585,
+      "median": 2.383307893128376,
+      "p90": 14.58554624937753,
+      "p99": 17.896154382343244,
+      "max": 20.313584425972994,
+      "mean": 5.401704742697441
+     }
+    },
+    "tail (behind rear axle)": {
+     "abs_phi": {
+      "n": 5535,
+      "median": 0.6102342554556565,
+      "p90": 4.861262308272467,
+      "p99": 9.574125372535114,
+      "max": 11.160415721161824,
+      "mean": 1.8968378264946981
+     },
+     "dist": {
+      "n": 5535,
+      "median": 3.7861348548226426,
+      "p90": 15.648397162136389,
+      "p99": 20.286019797810237,
+      "max": 21.490679828964453,
+      "mean": 5.947093634585406
+     }
+    },
+    "top (nz > 0.7)": {
+     "abs_phi": {
+      "n": 6161,
+      "median": 0.32806221367684785,
+      "p90": 5.343683590696412,
+      "p99": 9.708533239933617,
+      "max": 11.160415721161824,
+      "mean": 1.3781132646916068
+     },
+     "dist": {
+      "n": 6161,
+      "median": 2.037993648161357,
+      "p90": 14.928689586146659,
+      "p99": 24.12249120755568,
+      "max": 27.56557935189613,
+      "mean": 5.2382099453316915
+     }
+    },
+    "bottom (nz < -0.7)": {
+     "abs_phi": {
+      "n": 5622,
+      "median": 0.39820998782707107,
+      "p90": 3.9955687292794613,
+      "p99": 6.239591278773593,
+      "max": 8.984350282355946,
+      "mean": 1.0437065970510089
+     },
+     "dist": {
+      "n": 5622,
+      "median": 1.5648481215786778,
+      "p90": 12.87819623707996,
+      "p99": 22.966977171736612,
+      "max": 26.16370379404904,
+      "mean": 4.489563491562098
+     }
+    },
+    "side": {
+     "abs_phi": {
+      "n": 12217,
+      "median": 0.7761859210089748,
+      "p90": 4.432915261193516,
+      "p99": 9.20666833105971,
+      "max": 12.929888806489906,
+      "mean": 1.6738180339007993
+     },
+     "dist": {
+      "n": 12217,
+      "median": 3.8494947508631743,
+      "p90": 18.38710851726381,
+      "p99": 27.351094185574972,
+      "max": 29.630844339183216,
+      "mean": 7.3013341561456855
+     }
+    }
+   },
+   "worst_built_points_mm": [
+    [
+     153.1,
+     -29.1,
+     17.6,
+     29.63
+    ],
+    [
+     151.6,
+     -29.0,
+     16.8,
+     29.53
+    ],
+    [
+     152.9,
+     -28.9,
+     16.7,
+     29.47
+    ],
+    [
+     152.5,
+     -29.3,
+     18.6,
+     29.47
+    ],
+    [
+     153.0,
+     -28.9,
+     16.6,
+     29.43
+    ],
+    [
+     151.4,
+     -29.3,
+     18.6,
+     29.41
+    ],
+    [
+     155.1,
+     -29.3,
+     19.7,
+     29.33
+    ],
+    [
+     156.1,
+     -28.5,
+     17.7,
+     29.32
+    ],
+    [
+     155.0,
+     -28.7,
+     16.8,
+     29.27
+    ],
+    [
+     152.8,
+     -28.9,
+     16.2,
+     29.27
+    ],
+    [
+     150.9,
+     -29.4,
+     19.5,
+     29.27
+    ],
+    [
+     149.3,
+     -29.0,
+     17.6,
+     29.27
+    ]
+   ]
+  }
+ },
+ "centre_plane_y0": {
+  "interior_points_y0": 17924,
+  "deep_points_y0 (>= 1 mm inside)": 14801,
+  "seed": {
+   "phi_y0": {
+    "n": 14801,
+    "median": -6.7918557227096015,
+    "p90": -0.18093166828301221,
+    "p99": 14.372116437005424,
+    "max": 15.867334072078386,
+    "mean": -5.953718470413864
+   },
+   "frac_phi_y0_ge_0": 0.09688534558475778,
+   "n_phi_y0_ge_0": 1434,
+   "phi_y2": {
+    "n": 14801,
+    "median": -6.379122160995755,
+    "p90": -0.19069076395062723,
+    "p99": 13.080233766846224,
+    "max": 14.6068283689129,
+    "mean": -5.660384480317453
+   },
+   "frac_phi_y2_ge_0": 0.09614215255725965,
+   "where_phi_y0_ge_0_x_range": [
+    60.03247261047363,
+    255.03247261047363
+   ]
+  },
+  "csg_input": {
+   "phi_y0": {
+    "n": 14801,
+    "median": -7.41719193458416,
+    "p90": -2.4572259286616926,
+    "p99": -0.7123421158210093,
+    "max": 9.01263669668359,
+    "mean": -7.290944607768889
+   },
+   "frac_phi_y0_ge_0": 0.003986217147490034,
+   "n_phi_y0_ge_0": 59,
+   "phi_y2": {
+    "n": 14801,
+    "median": -6.614537194229801,
+    "p90": -1.8262733050832516,
+    "p99": -0.04059194380931075,
+    "max": 8.990209808040088,
+    "mean": -6.42088399395225
+   },
+   "frac_phi_y2_ge_0": 0.007702182284980745,
+   "where_phi_y0_ge_0_x_range": [
+    60.53247261047363,
+    255.03247261047363
+   ]
+  },
+  "fitted": {
+   "phi_y0": {
+    "n": 14801,
+    "median": -4.9842191194790395,
+    "p90": -1.7742610780239723,
+    "p99": -0.9485130508563273,
+    "max": 8.144567068636988,
+    "mean": -5.34482785947134
+   },
+   "frac_phi_y0_ge_0": 0.0032430241199918925,
+   "n_phi_y0_ge_0": 48,
+   "phi_y2": {
+    "n": 14801,
+    "median": -5.428306085847047,
+    "p90": -1.8442250322653229,
+    "p99": -0.1919523371133991,
+    "max": 8.055789830517451,
+    "mean": -5.473357724428887
+   },
+   "frac_phi_y2_ge_0": 0.006080670224984798,
+   "where_phi_y0_ge_0_x_range": [
+    60.53247261047363,
+    118.03247261047363
+   ]
+  }
+ },
+ "freedom": {
+  "grid_mm": 1.0,
+  "built_volume_mm3": 148738.0,
+  "builder_added (built, not in the CSG genome)": {
+   "total_mm3": 9554.0,
+   "n_components": 297,
+   "components": [
+    {
+     "mm3": 6210.0,
+     "x_mm": [
+      57.0,
+      136.0
+     ],
+     "y_mm (right half)": [
+      0.0,
+      28.0
+     ],
+     "z_mm": [
+      13.0,
+      34.0
+     ],
+     "fill_of_bbox": 0.06684319297339189
+    },
+    {
+     "mm3": 2072.0,
+     "x_mm": [
+      200.0,
+      256.0
+     ],
+     "y_mm (right half)": [
+      0.0,
+      13.0
+     ],
+     "z_mm": [
+      19.0,
+      44.0
+     ],
+     "fill_of_bbox": 0.05692307692307692
+    },
+    {
+     "mm3": 84.0,
+     "x_mm": [
+      207.0,
+      219.0
+     ],
+     "y_mm (right half)": [
+      8.0,
+      9.0
+     ],
+     "z_mm": [
+      15.0,
+      20.0
+     ],
+     "fill_of_bbox": 0.7
+    },
+    {
+     "mm3": 74.0,
+     "x_mm": [
+      104.0,
+      127.0
+     ],
+     "y_mm (right half)": [
+      4.0,
+      10.0
+     ],
+     "z_mm": [
+      11.0,
+      12.0
+     ],
+     "fill_of_bbox": 0.26811594202898553
+    },
+    {
+     "mm3": 32.0,
+     "x_mm": [
+      220.0,
+      236.0
+     ],
+     "y_mm (right half)": [
+      3.0,
+      4.0
+     ],
+     "z_mm": [
+      43.0,
+      44.0
+     ],
+     "fill_of_bbox": 1.0
+    },
+    {
+     "mm3": 32.0,
+     "x_mm": [
+      85.0,
+      90.0
+     ],
+     "y_mm (right half)": [
+      9.0,
+      11.0
+     ],
+     "z_mm": [
+      17.0,
+      20.0
+     ],
+     "fill_of_bbox": 0.5333333333333333
+    }
+   ]
+  },
+  "builder_removed (CSG genome, not built)": {
+   "total_mm3": 27144.0,
+   "n_components": 312,
+   "components": [
+    {
+     "mm3": 13066.0,
+     "x_mm": [
+      205.0,
+      257.0
+     ],
+     "y_mm (right half)": [
+      0.0,
+      9.0
+     ],
+     "z_mm": [
+      19.0,
+      40.0
+     ],
+     "fill_of_bbox": 0.6647334147334147
+    },
+    {
+     "mm3": 4914.0,
+     "x_mm": [
+      168.0,
+      194.0
+     ],
+     "y_mm (right half)": [
+      10.0,
+      29.0
+     ],
+     "z_mm": [
+      5.0,
+      30.0
+     ],
+     "fill_of_bbox": 0.19894736842105262
+    },
+    {
+     "mm3": 3278.0,
+     "x_mm": [
+      116.0,
+      256.0
+     ],
+     "y_mm (right half)": [
+      0.0,
+      6.0
+     ],
+     "z_mm": [
+      1.0,
+      9.0
+     ],
+     "fill_of_bbox": 0.24389880952380952
+    },
+    {
+     "mm3": 2190.0,
+     "x_mm": [
+      23.0,
+      98.0
+     ],
+     "y_mm (right half)": [
+      0.0,
+      5.0
+     ],
+     "z_mm": [
+      1.0,
+      8.0
+     ],
+     "fill_of_bbox": 0.41714285714285715
+    },
+    {
+     "mm3": 1350.0,
+     "x_mm": [
+      86.0,
+      111.0
+     ],
+     "y_mm (right half)": [
+      0.0,
+      11.0
+     ],
+     "z_mm": [
+      18.0,
+      25.0
+     ],
+     "fill_of_bbox": 0.35064935064935066
+    },
+    {
+     "mm3": 522.0,
+     "x_mm": [
+      22.0,
+      41.0
+     ],
+     "y_mm (right half)": [
+      14.0,
+      18.0
+     ],
+     "z_mm": [
+      6.0,
+      24.0
+     ],
+     "fill_of_bbox": 0.19078947368421054
+    }
+   ]
+  },
+  "rule_csg_added (CSG genome, not in the seed)": {
+   "total_mm3": 26572.0,
+   "n_components": 92,
+   "components": [
+    {
+     "mm3": 17062.0,
+     "x_mm": [
+      191.0,
+      256.0
+     ],
+     "y_mm (right half)": [
+      0.0,
+      13.0
+     ],
+     "z_mm": [
+      19.0,
+      46.0
+     ],
+     "fill_of_bbox": 0.3739206662283585
+    },
+    {
+     "mm3": 9030.0,
+     "x_mm": [
+      56.0,
+      132.0
+     ],
+     "y_mm (right half)": [
+      0.0,
+      28.0
+     ],
+     "z_mm": [
+      12.0,
+      26.0
+     ],
+     "fill_of_bbox": 0.15155075187969924
+    },
+    {
+     "mm3": 56.0,
+     "x_mm": [
+      170.0,
+      179.0
+     ],
+     "y_mm (right half)": [
+      9.0,
+      13.0
+     ],
+     "z_mm": [
+      29.0,
+      30.0
+     ],
+     "fill_of_bbox": 0.7777777777777778
+    },
+    {
+     "mm3": 46.0,
+     "x_mm": [
+      236.0,
+      246.0
+     ],
+     "y_mm (right half)": [
+      2.0,
+      6.0
+     ],
+     "z_mm": [
+      7.0,
+      8.0
+     ],
+     "fill_of_bbox": 0.575
+    },
+    {
+     "mm3": 22.0,
+     "x_mm": [
+      134.0,
+      136.0
+     ],
+     "y_mm (right half)": [
+      0.0,
+      6.0
+     ],
+     "z_mm": [
+      23.0,
+      24.0
+     ],
+     "fill_of_bbox": 0.9166666666666666
+    },
+    {
+     "mm3": 18.0,
+     "x_mm": [
+      45.0,
+      54.0
+     ],
+     "y_mm (right half)": [
+      18.0,
+      19.0
+     ],
+     "z_mm": [
+      5.0,
+      6.0
+     ],
+     "fill_of_bbox": 1.0
+    }
+   ]
+  },
+  "rule_csg_removed (seed, not in the CSG genome)": {
+   "total_mm3": 21770.0,
+   "n_components": 450,
+   "components": [
+    {
+     "mm3": 7826.0,
+     "x_mm": [
+      146.0,
+      194.0
+     ],
+     "y_mm (right half)": [
+      0.0,
+      30.0
+     ],
+     "z_mm": [
+      6.0,
+      32.0
+     ],
+     "fill_of_bbox": 0.10451388888888889
+    },
+    {
+     "mm3": 4146.0,
+     "x_mm": [
+      22.0,
+      80.0
+     ],
+     "y_mm (right half)": [
+      0.0,
+      20.0
+     ],
+     "z_mm": [
+      1.0,
+      23.0
+     ],
+     "fill_of_bbox": 0.08123040752351098
+    },
+    {
+     "mm3": 3800.0,
+     "x_mm": [
+      244.0,
+      257.0
+     ],
+     "y_mm (right half)": [
+      0.0,
+      16.0
+     ],
+     "z_mm": [
+      6.0,
+      38.0
+     ],
+     "fill_of_bbox": 0.2854567307692308
+    },
+    {
+     "mm3": 1590.0,
+     "x_mm": [
+      147.0,
+      199.0
+     ],
+     "y_mm (right half)": [
+      0.0,
+      13.0
+     ],
+     "z_mm": [
+      1.0,
+      5.0
+     ],
+     "fill_of_bbox": 0.29400887573964496
+    },
+    {
+     "mm3": 1242.0,
+     "x_mm": [
+      7.0,
+      57.0
+     ],
+     "y_mm (right half)": [
+      0.0,
+      15.0
+     ],
+     "z_mm": [
+      18.0,
+      27.0
+     ],
+     "fill_of_bbox": 0.092
+    },
+    {
+     "mm3": 346.0,
+     "x_mm": [
+      78.0,
+      91.0
+     ],
+     "y_mm (right half)": [
+      9.0,
+      15.0
+     ],
+     "z_mm": [
+      11.0,
+      20.0
+     ],
+     "fill_of_bbox": 0.24643874643874644
+    }
+   ]
+  },
+  "old_brick_zones": {
+   "Ref A .. halo pocket front (old T4.6/T4.7 marking room)": {
+    "built_mm3": 16726.0,
+    "builder_added_mm3": 176.0,
+    "asked_mm3": 18058.0
+   },
+   "under the halo pocket, z 13..20.5 (old under-halo block, below F01's 3.5 mm floor)": {
+    "built_mm3": 7416.0,
+    "builder_added_mm3": 46.0,
+    "asked_mm3": 7796.0
+   }
+  },
+  "under_ballast_container": {
+   "foam_mm3_z14_17.65": 2448.0,
+   "body_bottom_under_pocket_z_mm": {
+    "n": 306,
+    "median": 8.0,
+    "p90": 11.0,
+    "p99": 11.0,
+    "max": 11.0,
+    "mean": 7.911764705882353
+   },
+   "pocket_x_mm": [
+    62.5,
+    112.5
+   ]
+  }
+ },
+ "png": {
+  "fitback": "/home/runner/work/stem-racing-evolution/stem-racing-evolution/out/OS5/OS5_fitback.png",
+  "render": "/home/runner/work/stem-racing-evolution/stem-racing-evolution/out/OS5/OS5_render.png",
+  "supports": "/home/runner/work/stem-racing-evolution/stem-racing-evolution/out/OS5/OS5_supports.png"
+ },
+ "build2": {
+  "rc": 0,
+  "build_s": 714,
+  "legal": true,
+  "failed": [],
+  "failed_all": [],
+  "why": null,
+  "mass": {
+   "nose_split": {
+    "x_cut_mm": 39.4,
+    "foam_len_mm": 0.0,
+    "decided_by": "thin",
+    "foam_g": 0.0,
+    "printed_g": 12.902936317270953
+   },
+   "car_g": 57.10288816367741,
+   "foam_g": 22.380639632576212,
+   "lead_g": 0.0,
+   "lead_cap_g": 16.90690571467978,
+   "race_mass_g": 78.25288816367741,
+   "com_x_car_mm": 141.89081779416261,
+   "com_z_mm": 21.14571607214352,
+   "items": {
+    "foam": [
+     22.381,
+     143.681,
+     18.196
+    ],
+    "printed": [
+     19.756,
+     56.241,
+     19.037
+    ],
+    "wheels_front": [
+     7.386,
+     55.4,
+     12.226
+    ],
+    "wheels_rear": [
+     6.51,
+     193.4,
+     13.597
+    ],
+    "halo": [
+     1.07,
+     87.5,
+     34.5
+    ],
+    "lead": [
+     0.0,
+     97.5,
+     17.65
+    ],
+    "cartridge": [
+     21.15,
+     237.1,
+     31.0
+    ]
+   }
+  },
+  "cfd": {
+   "body_specks_mm3": 0,
+   "pocket_fill_mm3": 1728.7,
+   "halo_back_slot_mm3": 35.0,
+   "supports_mm3": 5498.2,
+   "floating_mm3": 0,
+   "cavity_mm3": 0.14,
+   "wrap_pitch_mm": 0.3,
+   "cartridge": "official",
+   "cfd_faces": 1112856,
+   "car_volume_mm3": 181271,
+   "merged_volume_mm3": 180696,
+   "wrap_p99_mm": 0.131,
+   "wrap_max_mm": 0.205,
+   "one_piece": true,
+   "watertight": true
+  },
+  "support": {
+   "design": {
+    "chord_mm": 9.844059,
+    "t_mm": 1.952639,
+    "taper": 1.258243,
+    "fillet_mm": 1.616313,
+    "saddle_h_mm": 3.0,
+    "disc_r_mm": 12.0,
+    "disc_recess_mm": 1.0,
+    "hubcap": true,
+    "material_g_cm3": 1.04
+   },
+   "front": {
+    "t_mm": 1.952639,
+    "saddle_h_mm": 3.0,
+    "chord_used_mm": 9.844059,
+    "net_g_each": 2.5151204496792543,
+    "arm_span_mm": 2.4517975378949792,
+    "sag_mm": 0.11531414522802494,
+    "sizing_iterations": 0.0
+   },
+   "rear": {
+    "t_mm": 1.952639,
+    "saddle_h_mm": 3.0,
+    "chord_used_mm": 8.35,
+    "net_g_each": 1.9328372679522001,
+    "arm_span_mm": 2.184119348227977,
+    "sag_mm": 0.09784262551270687,
+    "sizing_iterations": 0.0
+   }
+  },
+  "summary": {
+   "n_checks": 192,
+   "n_failed": 0,
+   "failed": []
+  },
+  "checks": {
+   "T8.6.1_front_span": {
+    "margin": 0.5906606784038004,
+    "pass": true,
+    "note": "two segments of 25.59 mm (centre break to y 14.35)"
+   },
+   "T8.6.2_front_chord_min": {
+    "margin": 8.516389846801758,
+    "pass": true,
+    "note": "shortest 23.52 mm"
+   },
+   "T8.6.2_front_chord_max": {
+    "margin": 1.4836101531982422,
+    "pass": true,
+    "note": "longest 23.52 mm"
+   },
+   "T8.6.3_front_thickness_min": {
+    "margin": 1.5257278129026357,
+    "pass": true,
+    "note": "thinnest 3.53 mm"
+   },
+   "T8.6.3_front_thickness_max": {
+    "margin": 2.4742721870973625,
+    "pass": true,
+    "note": "thickest 3.53 mm"
+   },
+   "T8.6.2_front_vanes_overlap": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "1 element(s); one element"
+   },
+   "T9.5.1_rear_span": {
+    "margin": 1.1446453516522226,
+    "pass": true,
+    "note": "51.14 mm unbroken (its own supports do not break it; other parts break it at y [])"
+   },
+   "T9.5.2_rear_chord_min": {
+    "margin": 0.3448062530930258,
+    "pass": true,
+    "note": "shortest 15.34 mm"
+   },
+   "T9.5.2_rear_chord_max": {
+    "margin": 7.654806214419665,
+    "pass": true,
+    "note": "longest 17.35 mm"
+   },
+   "T9.5.3_rear_thickness_min": {
+    "margin": 0.30441788445947227,
+    "pass": true,
+    "note": "thinnest 2.30 mm"
+   },
+   "T9.5.3_rear_thickness_max": {
+    "margin": 3.395681212546695,
+    "pass": true,
+    "note": "thickest 2.60 mm"
+   },
+   "T9.5.2_rear_vanes_overlap": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "1 element(s); one element"
+   },
+   "T9.5.4_rear_height_deviation": {
+    "margin": 11.368474505662697,
+    "pass": true,
+    "note": "top surface varies 3.63 mm"
+   },
+   "T7.12.1_front_support_in_cylinder": {
+    "margin": 5.364418029785156e-07,
+    "pass": true,
+    "note": "reaches r=12.00 mm (wheel R=14.12 mm), y=36.50 mm (wheel outer 36.50 mm)"
+   },
+   "T7.12.1_rear_support_in_cylinder": {
+    "margin": -8.344650268554688e-07,
+    "pass": true,
+    "note": "reaches r=12.00 mm (wheel R=14.12 mm), y=33.50 mm (wheel outer 33.50 mm)"
+   },
+   "T6.1_two_guides": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "2 guide(s)"
+   },
+   "T6.1_front_guide_position": {
+    "margin": 4.999998092651367,
+    "pass": true,
+    "note": "+5.00 mm ahead of the front axle"
+   },
+   "T6.1_rear_guide_position": {
+    "margin": 4.999992370605469,
+    "pass": true,
+    "note": "+5.00 mm behind the rear axle"
+   },
+   "T4.4.1_halo_unchanged": {
+    "margin": 0.0999984472656216,
+    "pass": true,
+    "note": "length, width, height [50.0, 25.0, 15.19] mm (y 0.00 to 12.50); official [50.0, 25.0, 15.19] mm (file y -12.50 to 0.00)"
+   },
+   "nose_has_tenon": {
+    "margin": 4.0,
+    "pass": true,
+    "note": "tenon 8.00 mm into the foam, in a pocket from the bottom"
+   },
+   "T4.1_single_body": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "1 bodies (mesh 1)"
+   },
+   "T5.6_protrusion": {
+    "margin": 7.7371978759765625,
+    "pass": true,
+    "note": "shortest cartridge protrudes 12.74 mm past rear of car (x 256.8 mm)"
+   },
+   "T5.6_cartridge_seen_all_round": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing round the cartridge"
+   },
+   "T5.5_wall": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "100.0% of the 3 mm annulus is solid"
+   },
+   "T3.6_mass": {
+    "margin": 8.914421121403386,
+    "pass": true,
+    "note": "56.91 g incl. 0.00 g ballast (as manufactured)"
+   },
+   "T7.13_front_claw_clearance": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0 of 564 claw points blocked"
+   },
+   "T7.13_rear_claw_clearance": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0 of 564 claw points blocked"
+   },
+   "T7.9.1_zone_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the zone"
+   },
+   "T7.9.2_zone_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the zone"
+   },
+   "T7.9.3_zone_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the zone"
+   },
+   "T7.9.4_zone_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the zone"
+   },
+   "block_body_inside_official_block": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0.0 mm3 outside the block"
+   },
+   "T5.5_chamber_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the chamber"
+   },
+   "T4.2_cargo_inside_body": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0.3 mm3 missing"
+   },
+   "T4.2_cargo_between_axles": {
+    "margin": 39.00000038146973,
+    "pass": true,
+    "note": "39.0 mm behind the front axle, 39.0 mm ahead of the rear"
+   },
+   "T4.4.4_pocket_floor": {
+    "margin": 0.16224013440101714,
+    "pass": true,
+    "note": "within 0.338 mm of 24.0 mm; tops [24.34, 24.0, 24.0, 24.34, 24.12, 24.12, 24.12, 24.12] at x 70.5/110.5, pocket x 62.5-112.5"
+   },
+   "T4.4.4_halo_fits_pocket": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0.0 mm3 of one half of the halo in the foam"
+   },
+   "T4.4.2_halo_seen_from_front": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "clear"
+   },
+   "T4.4.2_halo_seen_from_side": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "clear"
+   },
+   "T4.4.3_halo_seen_from_top": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "clear"
+   },
+   "T8.7_front_wing_clear_air_all_parts": {
+    "margin": 0.2952236765956977,
+    "pass": true,
+    "note": "5.30 mm to nose"
+   },
+   "T9.6_rear_wing_clear_air_all_parts": {
+    "margin": 0.45769942987745527,
+    "pass": true,
+    "note": "5.46 mm to machined_body"
+   },
+   "T4.6_logo_decal_room": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "30 x 15 mm decal fits on the side"
+   },
+   "T4.7_team_number_room": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "8 mm number fits ahead of the halo"
+   },
+   "T6.1_tether_line_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "line at z 6.00 mm clear from nose to tail"
+   }
+  },
+  "body_build": {
+   "tool_r_mm": 3.175,
+   "cells_added": 6003,
+   "cells_removed": 8739,
+   "zone_cells_grown_for_cutter": 8765,
+   "zone_corner_mm3": 1222.0,
+   "legal_air_violated": 0,
+   "legal_air_unmachinable_mm3": 169.5,
+   "mill_spacing_mm": 0.5,
+   "islands_removed_mm3": 0.0,
+   "pinch_cells_filled": 2,
+   "bore_cells_stamped": 36076,
+   "zone_cells_stamped": 10530,
+   "islands_after_stamp_mm3": 0.0,
+   "pinch_cells_after_stamp": 0,
+   "wall_held_in_build": true,
+   "skin_offset_mm": 0.0,
+   "join_rounds": 0,
+   "min_machined_wall_mm": 0.059287550608132754,
+   "skin_lo_mm": -8.0,
+   "cut_exact_new_zones": true,
+   "cut_failed": false,
+   "cut_failures": 0
+  },
+  "field_bodies": 1,
+  "rear_wing": {
+   "z_chord_mm": 51.7705078125,
+   "x_le_mm": 222.155441,
+   "half_span_mm": 25.6,
+   "chord_mm": 15.3,
+   "supported": true,
+   "narrowed_for_supports_mm": null,
+   "moved_forward_for_supports_mm": null
+  },
+  "rw_support_wheel_clear": [
+   23.5814206547566
+  ],
+  "front_wing": {
+   "x_le_root_mm": 9.8836117,
+   "front_x_mm": 9.8836117,
+   "te_gap_used_mm": 5.9999993,
+   "z_mm": 9.0000025,
+   "nose_cut_y_mm": 14.370184621718217,
+   "nose_cut_min_y_mm": 0.0,
+   "nose_half_width_mm": 14.799999237060547,
+   "tip_y_mm": 39.97018462171821,
+   "held_by_nose": true,
+   "root_in_nose": false,
+   "supported": true,
+   "fw_nose_clear_mm": 5.279399472729503
+  }
+ },
+ "determinism": {
+  "legal": [
+   true,
+   true
+  ],
+  "failed_equal": true,
+  "mass_diff_mg": {
+   "mass.lead_g": 0.0,
+   "mass.race_mass_g": 0.0,
+   "mass.foam_g": 0.0,
+   "mass.lead_cap_g": 0.0,
+   "mass.car_g": 0.0,
+   "summary_mass.manufactured_mass_g": 0.0,
+   "summary_mass.total_g": 0.0,
+   "summary_mass.competition_mass_g": 0.0
+  },
+  "mass_diff_mg_max": 0.0,
+  "com_diff_mm": {
+   "mass.com_x_car_mm": 0.0,
+   "mass.com_z_mm": 0.0,
+   "summary_mass.com_x_mm": 0.0,
+   "summary_mass.com_z_mm": 0.0,
+   "summary_mass.competition_mass_g": 0.0
+  },
+  "wing_z_chord_mm": [
+   51.7705078125,
+   51.7705078125
+  ],
+  "wing_z_diff_mm": 0.0,
+  "rw_support_wheel_clear": [
+   [
+    23.5814206547566
+   ],
+   [
+    23.5814206547566
+   ]
+  ],
+  "rw_support_wheel_clear_diff_mm": 0.0,
+  "check_margin_diff_max": 0.0,
+  "check_margins_that_differ": {},
+  "checks_only_in_one": [],
+  "files_identical": {
+   "body_full.stl": true,
+   "body_half.stl": true,
+   "body_wrap_mm.stl": true,
+   "nose_tenon_half.stl": true,
+   "parts/fwing.stl": true,
+   "parts/halo.stl": true,
+   "parts/hubcap_front.stl": true,
+   "parts/hubcap_rear.stl": true,
+   "parts/nose.stl": true,
+   "parts/nose_bare.stl": true,
+   "parts/rwing.stl": true,
+   "parts/support_front_arm.stl": true,
+   "parts/support_front_saddle.stl": true,
+   "parts/support_front_slot.stl": true,
+   "parts/support_rear_arm.stl": true,
+   "parts/support_rear_saddle.stl": true,
+   "parts/support_rear_slot.stl": true,
+   "parts/supports.stl": true,
+   "parts/tethers.stl": true,
+   "parts/wheelF.stl": true,
+   "parts/wheelF_cfd.stl": true,
+   "parts/wheelR.stl": true,
+   "parts/wheelR_cfd.stl": true,
+   "wheelF.stl": true,
+   "wheelR.stl": true
+  },
+  "all_files_identical": true
+ }
+}
