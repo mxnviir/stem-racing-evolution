@@ -167,6 +167,14 @@
    "half_span_mm": 27.455712,
    "x_le_mm": 3.6898199999999997,
    "lift_mm": 6.093255,
+   "camber": 0.0,
+   "camber_pos": 0.4,
+   "rise_mm": 0.0,
+   "rise_p": 2.0,
+   "sweep_mm": 0.0,
+   "sweep_p": 1.0,
+   "tip_chord_ratio": 1.0,
+   "tip_t_ratio": 1.0,
    "support": {
     "aim_out_deg": 0.0,
     "aim_fwd_deg": 0.0,
@@ -936,13 +944,108 @@
    ],
    "blend_mm": 1.5,
    "x_tip_mm": 0.0,
-   "x_rear_mm": 261.8
+   "x_rear_mm": 261.8,
+   "bspline": false
   }
  },
  "legal": false,
  "lattice": null,
- "build_s": 230,
- "why": "build failed (1): ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/runner/work/stem-racing-evolution/stem-racing-evolution/evo/car/build/legality.py\", line 191, in nose_joint_checks\n    cz, cy = float(np.abs(z - zc).max()), float(np.abs(y).max())\n                   ^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/numpy/_core/_methods.py\", line 41, in _amax\n    return umr_maximum(a, axis, None, out, keepdims, initial, where)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: zero-size array to reduction operation maximum which has no identity\n",
+ "shape": {},
+ "build_s": 247,
+ "failed_all": [
+  "T3.6_mass",
+  "T5.6_cartridge_seen_all_round",
+  "T8.8_front_wing_seen_from_front"
+ ],
+ "failed": [
+  "T5.6_cartridge_seen_all_round",
+  "T8.8_front_wing_seen_from_front"
+ ],
+ "mass": {
+  "nose_split": {
+   "x_cut_mm": 39.4,
+   "foam_len_mm": 0.0,
+   "decided_by": "block",
+   "foam_g": 0.0,
+   "printed_g": 1.8038556276792481
+  },
+  "car_g": 47.33652955698986,
+  "foam_g": 22.909295267809544,
+  "lead_g": 0.8634704430101436,
+  "lead_cap_g": 16.90690571467978,
+  "race_mass_g": 69.35,
+  "com_x_car_mm": 168.00155512278369,
+  "com_z_mm": 24.357444044976422,
+  "items": {
+   "foam": [
+    22.909,
+    148.589,
+    20.426
+   ],
+   "printed": [
+    9.776,
+    135.666,
+    34.862
+   ],
+   "wheels_front": [
+    7.101,
+    55.4,
+    12.432
+   ],
+   "wheels_rear": [
+    6.48,
+    176.6,
+    12.977
+   ],
+   "halo": [
+    1.07,
+    134.5,
+    34.5
+   ],
+   "lead": [
+    0.863,
+    144.5,
+    17.928
+   ],
+   "cartridge": [
+    21.15,
+    241.8,
+    31.0
+   ]
+  }
+ },
+ "support": {
+  "design": {
+   "chord_mm": 12.0,
+   "t_mm": 2.0,
+   "taper": 1.0,
+   "fillet_mm": 2.5,
+   "saddle_h_mm": 3.0,
+   "disc_r_mm": 12.0,
+   "disc_recess_mm": 1.0,
+   "hubcap": true,
+   "material_g_cm3": 1.04
+  },
+  "front": {
+   "t_mm": 3.04825569066312,
+   "saddle_h_mm": 3.0,
+   "chord_used_mm": 12.0,
+   "net_g_each": 2.3726188892513815,
+   "arm_span_mm": 10.188029025495052,
+   "sag_mm": 0.1362527910079543,
+   "sizing_iterations": 2.0
+  },
+  "rear": {
+   "t_mm": 2.0,
+   "saddle_h_mm": 3.0,
+   "chord_used_mm": 12.0,
+   "net_g_each": 1.9175530910340093,
+   "arm_span_mm": 2.0008995056152337,
+   "sag_mm": 0.07565921649027382,
+   "sizing_iterations": 0.0
+  }
+ },
+ "wing": null,
  "u": null,
  "grid": null,
  "layout_name": "genes"

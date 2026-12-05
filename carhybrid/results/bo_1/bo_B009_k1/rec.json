@@ -167,6 +167,14 @@
    "half_span_mm": 40.980828,
    "x_le_mm": 16.775761199999998,
    "lift_mm": 12.262215,
+   "camber": 0.0,
+   "camber_pos": 0.4,
+   "rise_mm": 0.0,
+   "rise_p": 2.0,
+   "sweep_mm": 0.0,
+   "sweep_p": 1.0,
+   "tip_chord_ratio": 1.0,
+   "tip_t_ratio": 1.0,
    "support": {
     "aim_out_deg": 0.0,
     "aim_fwd_deg": 0.0,
@@ -936,132 +944,16 @@
    ],
    "blend_mm": 1.5,
    "x_tip_mm": 0.0,
-   "x_rear_mm": 228.8
+   "x_rear_mm": 228.8,
+   "bspline": false
   }
  },
- "legal": true,
+ "legal": false,
  "lattice": null,
- "build_s": 424,
- "failed_all": [
-  "T3.6_mass"
- ],
- "failed": [],
- "mass": {
-  "nose_split": {
-   "x_cut_mm": 38.75,
-   "foam_len_mm": 0.6499999999999986,
-   "decided_by": "thin",
-   "foam_g": 0.03515174431190196,
-   "printed_g": 2.433952761967008
-  },
-  "car_g": 44.90547303680944,
-  "foam_g": 21.484090299798197,
-  "lead_g": 3.294526963190563,
-  "lead_cap_g": 15.797829105582927,
-  "race_mass_g": 69.35,
-  "com_x_car_mm": 149.71719489096432,
-  "com_z_mm": 24.827186249141846,
-  "items": {
-   "foam": [
-    21.484,
-    130.357,
-    20.646
-   ],
-   "printed": [
-    8.676,
-    124.211,
-    37.32
-   ],
-   "wheels_front": [
-    7.064,
-    55.4,
-    14.13
-   ],
-   "wheels_rear": [
-    6.611,
-    190.1,
-    14.13
-   ],
-   "halo": [
-    1.07,
-    94.1,
-    34.5
-   ],
-   "lead": [
-    3.295,
-    103.1,
-    20.825
-   ],
-   "cartridge": [
-    21.15,
-    208.8,
-    31.0
-   ]
-  }
- },
- "support": {
-  "design": {
-   "chord_mm": 12.0,
-   "t_mm": 2.0,
-   "taper": 1.0,
-   "fillet_mm": 2.5,
-   "saddle_h_mm": 3.0,
-   "disc_r_mm": 12.0,
-   "disc_recess_mm": 1.0,
-   "hubcap": true,
-   "material_g_cm3": 1.04
-  },
-  "front": {
-   "t_mm": 2.7797345897999297,
-   "saddle_h_mm": 3.0,
-   "chord_used_mm": 12.0,
-   "net_g_each": 2.3541305810346747,
-   "arm_span_mm": 9.252200995385646,
-   "sag_mm": 0.13599710208378618,
-   "sizing_iterations": 2.0
-  },
-  "rear": {
-   "t_mm": 2.776544446960245,
-   "saddle_h_mm": 3.0,
-   "chord_used_mm": 12.0,
-   "net_g_each": 1.983171114039983,
-   "arm_span_mm": 2.980572108924388,
-   "sag_mm": 0.07042529045889888,
-   "sizing_iterations": 1.0
-  }
- },
- "cfd": {
-  "body_specks_mm3": 0,
-  "pocket_fill_mm3": 2007.9,
-  "halo_back_slot_mm3": 31.9,
-  "supports_mm3": 4585.9,
-  "sunk_mm": {
-   "rwing": -0.2
-  },
-  "floating_mm3": 0.14,
-  "cavity_mm3": 0.14,
-  "wrap_pitch_mm": 0.3,
-  "cartridge": "official",
-  "cfd_faces": 943524,
-  "car_volume_mm3": 169800,
-  "merged_volume_mm3": 169275,
-  "wrap_p99_mm": 0.137,
-  "wrap_max_mm": 0.2,
-  "one_piece": true,
-  "watertight": true,
-  "wheels": {
-   "wheelF": [
-    0.0554,
-    0.029875,
-    0.013823324504849733
-   ],
-   "wheelR": [
-    0.1901,
-    0.024875,
-    0.013823324504849733
-   ]
-  }
- },
+ "shape": {},
+ "build_s": 584,
+ "why": "build failed (1): [run_car 16:02:11] 1-2 BODY + PARTS: parametric body sized against the manufactured parts [peak 0.1 GB]\n[run_car 16:02:20]   nose: printed ahead of x 39.00 mm (thin), foam 0.40 mm to Ref A, tenon yes [peak 0.4 GB]\n[run_car 16:11:55]   pass 1: body 21.054 g, car 42.824 g (-5.376); joints ; supports each [np.float64(2.34), np.float64(1.8)] [peak 12.9 GB]\n[run_car 16:11:55]   fixed skin, not sized: car 42.824 g as built [peak 12.9 GB]\ncar refused: exact_zones.cut_boxes failed; body left uncut\n",
+ "wing": null,
  "u": null,
  "grid": null,
  "layout_name": "genes"
