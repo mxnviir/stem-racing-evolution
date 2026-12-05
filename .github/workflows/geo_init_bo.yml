@@ -1,0 +1,47 @@
+name: geo_init_bo
+run-name: "BO init on claude/geo-run-bo (2026-12-05)"
+
+# Throwaway (docs/VERIFY_2026-12-05.md): geo_verify's BO init ran but was not committed, because bo.py init writes its
+# batch as request.json "launch" instead of printing NEXT_BATCH=. Same command, checked by request.json instead.
+on:
+  push:
+    branches: [claude/geo-verify-renders]
+    paths: [".github/workflows/geo_init_bo.yml"]
+
+permissions: { contents: write }
+
+env:
+  PY_DEPS: scikit-learn==1.9.1 numpy==2.4.6 scipy==1.17.1 highspy pandas pillow trimesh==5.2.0 scikit-image shapely rtree==1.4.1 mapbox-earcut manifold3d==3.5.4 fast_simplification==0.2.0 jax jaxlib matplotlib pymeshlab==2025.7.post1 numba cadquery-ocp cma
+
+jobs:
+  init_bo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: claude/geo-run-bo, fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: deps
+        run: |
+          (for i in 1 2 3; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
+          for i in 1 2 3; do sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 && break; sleep 30; done
+          pip install -q $PY_DEPS
+      - name: init, commit, push
+        run: |
+          test ! -e carhybrid/DISPATCH_PAUSED
+          # --force: carhybrid/bo/state.json already holds the paused 2026-11-28 campaign
+          python carhybrid/bo.py init --budget 24 --batch 8 --initial 12 --seed 1 --force
+          python3 - <<'PY'
+          import json
+          r = json.load(open("carhybrid/request.json")); s = json.load(open("carhybrid/bo/state.json"))
+          assert r["launch"] == "bo_1" and len(r["batches"]["bo_1"]) == 12, (r["launch"], len(r["batches"].get("bo_1", [])))
+          assert s["status"] == "search" and "paused" not in s and s["budget"] == 24 and s["initial"] == 12, s
+          print("bo_1:", [c["name"] for c in r["batches"]["bo_1"]])
+          PY
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add carhybrid
+          git status --short
+          git commit -q -m "carhybrid: init on claude/geo-run-bo: bo.py init --budget 24 --batch 8 --initial 12 --seed 1 --force (run ${{ github.run_id }}); launch bo_1"
+          for i in 1 2 3 4 5; do git pull -q --rebase origin claude/geo-run-bo && git push -q origin HEAD:claude/geo-run-bo && exit 0; sleep $((i*10)); done
+          exit 1
