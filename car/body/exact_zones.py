@@ -495,12 +495,21 @@ def _seat_cut(g, e):
     return _seat_cut_at(round(x0, 6), e)
 
 
+# The seat's floor moves down by at most this, while its walls and views grow with every try's e: the T4.2 cargo's
+# hull stands 0.5 um under the floor (cut_boxes), so the floor never shaves the cargo top nor lies on the hull's top.
+# F13 (db1ea4c5) clamped the whole seat to 0.5 um instead, which put the floor exactly on the hull's top for every e
+# >= 0.5 um: the team car's e = 0.5 um cut came out in 3 pieces (cut_root 2026-12-05); with this, all 8 wide tries cut
+# team and B011 in one piece, the cargo's top 0.1 mm within 0.01 mm3 of the narrow tries'.
+SEAT_FLOOR_GROW_MAX_MM = 3e-4
+
+
 @__import__("functools").lru_cache(maxsize=32)
 def _seat_cut_at(x0, e):
     import halo_seat as hs
     # the solid's facets (a 48-gon ball, the outline's buffered corners) stand up to ~0.04 mm inside the
     # field the zones are measured with: the cut is that much bigger, so no vertex it leaves reads inside
-    c = hs.seat_manifold_m(x0, grow_mm=e + SEAT_FACET_MM, floor_grow_mm=e)     # the floor stays on 24.0
+    c = hs.seat_manifold_m(x0, grow_mm=e + SEAT_FACET_MM,
+                           floor_grow_mm=min(e, SEAT_FLOOR_GROW_MAX_MM))     # the floor stays on 24.0
     for v in hs.view_manifolds_m(x0, grow_mm=MARGIN_MM + e):
         c = c + v
     return c
@@ -517,7 +526,9 @@ def _without_slivers(out):
     two-triangle "pillow" of zero area: 0.000 mm3 and 0.000 mm2 at x 85.07-86.00, y 0-0.0002, z 23.19-24.00 on
     bo_1's B011, the same on the team car, on all 46 offsets tried (geo_cut_diag 2026-12-05). The mesh is then
     not a volume and the car was refused uncut. Only pieces with no volume AND no area are dropped; a real
-    second solid (F03, T4.1) still fails."""
+    second solid (F03, T4.1) still fails. Its cause, a 0.2 um slit at the centre plane, is gone (the ring and the
+    cargo hull now meet the cap: halo_seat.ring_manifold_m); this stays as the safety net, counted in
+    build_report["cut_slivers_dropped"]."""
     import io
     import trimesh
     parts = out.split(only_watertight=False)
@@ -581,8 +592,9 @@ def cut_boxes(g, mesh):
         cap = hp.ballast_capsule_mesh_m(g.landmarks["ref_plane_A_m"], g.d_halo_mm, grow_mm=e)
         # The T4.2 cargo, exact, added to the body: vertices pushed out of it still left
         # triangles cutting across its vertical edges (two 3.3 mm3 pieces at its front corners,
-        # Part 4, 2026-11-11). Its y = 0 face 0.2 um inside the body (no face on the cap) and
-        # its top 0.5 um under the floor's cut, so no face of it lies on another one.
+        # Part 4, 2026-11-11). Its top 0.5 um under the floor's cut (SEAT_FLOOR_GROW_MAX_MM keeps
+        # them apart), its y = 0 face on the body's cap like the ring's (halo_seat.ring_manifold_m:
+        # 0.2 um inside it left a slit along the floor's centre line, 2026-12-05).
         body = body0
         cf = cargo_faces(g)
         if cf is not None:
@@ -590,15 +602,14 @@ def cut_boxes(g, mesh):
             x0, x1, zb, zt = -c[0], c[1], -c[4], c[5] - 5e-4
             k, s_ = -N[2, 0] / N[2, 1], 1.0 / N[2, 1]
             w = lambda x: c[2] * s_ + k * x                   # half-width at x
-            pts = [(x, y, z) for x in (x0, x1) for y in (2e-4, None) for z in (zb, zt)]
+            pts = [(x, y, z) for x in (x0, x1) for y in (0.0, None) for z in (zb, zt)]
             pts = [(x, w(x) if y is None else y, z) for x, y, z in pts]
             body = body + m3.Manifold.hull_points(np.asarray(pts) / 1e3)
         cut = cut + m3.Manifold(m3.Mesh(vert_properties=np.asarray(cap.vertices, np.float32),
                                         tri_verts=np.asarray(cap.faces, np.uint32)))
         # the halo's ball-cut seat with the air over it (exact), and its front and side views (margin):
         # 480 of 1,008 carved cars had 6-13 mm3 ahead of the halo with no margin (Part 4, 2026-11-10)
-        # Keep the seat floor offset <= 5e-4 mm so wider horizontal hairs (1-5 um) never slice the T4.2 cargo top.
-        cut = cut + _seat_cut(g, min(e, 5e-4))
+        cut = cut + _seat_cut(g, e)
         lf = _loft_join(g)
         o = ((body + lf) if lf is not None else body)
         o = o + _ring(g)                                  # the seat's 3 mm walls to the rim (halo_seat.seat_ring)

@@ -32,3 +32,26 @@ def test_more_lead_than_the_container_holds_fails():
     cap = abs(lg.ballast_capsule_mm(POCKET, above_floor_mm=0.0).volume) * 1e-3 * lg.LEAD_G_CM3
     assert lg.ballast_checks(_block(True), POCKET, cap - 0.1)["T1.22_ballast_fits_container"]["pass"]
     assert not lg.ballast_checks(_block(True), POCKET, cap + 0.1)["T1.22_ballast_fits_container"]["pass"]
+
+
+def _cut_block(lo, hi):
+    b = trimesh.creation.box(bounds=[lo, hi])
+    return trimesh.boolean.difference([b, lg.ballast_capsule_mm(POCKET)], engine="manifold")
+
+
+def test_container_cut_into_the_body_is_enclosed():
+    r = lg.ballast_container_enclosed(_block(True), POCKET)["T1.22_ballast_container_enclosed"]
+    assert r["pass"], r
+
+
+def test_container_through_the_underside_is_not_enclosed():
+    # body only 5 mm deep under the floor: the 6.35 mm container comes out of its underside (App. ix: it is cut INTO
+    # the body, open only to the pocket)
+    r = lg.ballast_container_enclosed(_cut_block([40.0, -30.0, 19.0], [200.0, 30.0, 24.0]), POCKET)
+    assert not r["T1.22_ballast_container_enclosed"]["pass"], r
+
+
+def test_container_out_of_the_sides_is_not_enclosed():
+    # body 10 mm wide where the container is 12.7: its sides are open
+    r = lg.ballast_container_enclosed(_cut_block([40.0, -5.0, 5.0], [200.0, 5.0, 24.0]), POCKET)
+    assert not r["T1.22_ballast_container_enclosed"]["pass"], r

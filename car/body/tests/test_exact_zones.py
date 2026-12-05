@@ -209,3 +209,36 @@ def test_half_body_keeps_the_cargo_inside_it(spacing):
                                       g.d_halo_mm, 0) > -1e-3
     bad = (s.max(axis=1) < 0) & (s.argmax(axis=1) != 5) & (P[:, 1] > 1e-6) & ~slot
     assert not bad.any(), f"{int(bad.sum())} vertices inside the cargo, worst {-s.max(axis=1)[bad].max() * 1e3:.2f} um"
+
+
+def _with_pillow(m, extra=None):
+    """m plus a two-triangle "pillow" of three collinear vertices (zero volume, zero area: what an STL's float32 left
+    beside the team car's pocket floor, 2026-12-05), and optionally another mesh."""
+    import trimesh
+    P = np.array([[0.0850705, 0.0, 0.0239998], [0.0852164, 0.0, 0.0239998], [0.0855, 0.0, 0.0239998]])
+    pillow = trimesh.Trimesh(P, [[0, 1, 2], [0, 2, 1]], process=False)
+    return trimesh.util.concatenate([m, pillow] + ([extra] if extra is not None else []))
+
+
+def test_sliver_filter_drops_a_zero_material_pillow():
+    import trimesh
+    import exact_zones as ez
+    box = trimesh.creation.box(bounds=[[0.01, 0.0, 0.0], [0.05, 0.02, 0.03]])
+    out = _with_pillow(box)
+    assert len(out.split(only_watertight=False)) == 2
+    kept = ez._without_slivers(out)
+    assert kept is not None and kept.is_volume and len(kept.split(only_watertight=False)) == 1
+    assert kept.metadata["slivers_dropped"] == 1
+    assert abs(abs(kept.volume) / abs(box.volume) - 1.0) < 1e-6
+    assert ez._without_slivers(box) is box                     # one piece: untouched
+
+
+def test_sliver_filter_still_refuses_two_real_solids():
+    """F03 (T4.1): a severed body stays refused, however small the second piece is if it holds material."""
+    import trimesh
+    import exact_zones as ez
+    box = trimesh.creation.box(bounds=[[0.01, 0.0, 0.0], [0.05, 0.02, 0.03]])
+    other = trimesh.creation.box(bounds=[[0.06, 0.0, 0.0], [0.07, 0.01, 0.01]])
+    assert ez._without_slivers(_with_pillow(box, other)) is None
+    speck = trimesh.creation.box(bounds=[[0.06, 0.0, 0.0], [0.0602, 0.0002, 0.0002]])    # 0.2 mm: 0.008 mm3
+    assert ez._without_slivers(trimesh.util.concatenate([box, speck])) is None

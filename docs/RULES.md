@@ -38,7 +38,7 @@ All limits are absolute (T2.7.1): 48.0 g passes, 47.9 g fails. No rule gives a m
 | T1.19 | 13 | "Normal" definition | - | definition | not checkable: definition |
 | T1.20 | 13 | Cartridge, see Appendix vi | - | `T5.6_protrusion` uses 64.5 mm min length | constant |
 | T1.21 | 14 | Halo mandatory, pocket for a 6.35 mm ball | - | `T4.4.4_halo_fits_pocket` | checked (fit); see T4.4.1 |
-| T1.22 | 14 | Ballast only in the container under the halo | - | `T1.22_ballast_capacity` | checked (capacity only; location by construction) |
+| T1.22 | 14 | Ballast only in the container under the halo | - | `T1.22_ballast_fits_container`, `T1.22_ballast_container_open`, `T1.22_ballast_container_enclosed` | checked (capacity, cut open, and enclosed by the body: a 1 mm shell round it below the floor is foam, App. ix "pocket cut ... include a Ballast container"); location by construction |
 
 ## Article T2: general principles (p15-17)
 

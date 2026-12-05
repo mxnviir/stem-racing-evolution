@@ -207,7 +207,11 @@ def ring_manifold_m(x_front_mm, wall_mm=RING_WALL_MM, full_sym=False):
     z0 = HALO_MIN_Z_MM - wall_mm
     ring = mf.Manifold.extrude(xs, RIM_Z_MM - z0 - 2e-4).translate([0.0, 0.0, z0 + 1e-4])
     if not full_sym:
-        half = mf.Manifold.cube([1e3, 500.0, 1e3]).translate([-500.0, 2e-4, -500.0])   # y = 0 face just inside the body
+        # its y = 0 face ON the body's cap (as the loft's), not 0.2 um inside it as before: under the pocket the body
+        # field's own top dips to z 23.1-23.9 at the centre plane, so the strip y 0-0.0002 was a 0.2 um slit down
+        # from the floor, whose end left vertices 5e-8 mm apart that the STL merged into a zero-area "pillow"
+        # (team car, 4 of 12 bo_1 cars refused uncut, cut_root 2026-12-05)
+        half = mf.Manifold.cube([1e3, 500.0, 1e3]).translate([-500.0, 0.0, -500.0])
         ring = ring ^ half
     return ring.translate([x_front_mm, 0.0, 0.0]).scale([1e-3, 1e-3, 1e-3])
 

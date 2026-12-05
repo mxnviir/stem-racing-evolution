@@ -1258,14 +1258,15 @@ def halo_walled(halo_mm, body_mm, floor_z_mm: float, wall_mm: float = HALO_WALL_
                                                      f"halo's seat is air{where}")}
 
 
-def ballast_capsule_mm(pocket: dict, above_floor_mm: float = 1.0):
-    """The legal ballast container (Appendix ix) as a solid in mm, open to the pocket."""
+def ballast_capsule_mm(pocket: dict, above_floor_mm: float = 1.0, grow_mm: float = 0.0):
+    """The legal ballast container (Appendix ix) as a solid in mm, open to the pocket; grow_mm: its sides and
+    bottom moved out that far (ballast_container_enclosed's probe)."""
     import trimesh
     from shapely.geometry import LineString
     cx = pocket["x0"] + rc.BALLAST_CENTRE_FROM_POCKET_FRONT_MM
-    r, rb = rc.BALLAST_WIDTH_MM / 2.0, rc.BALLAST_BOTTOM_R_MM
+    r, rb = rc.BALLAST_WIDTH_MM / 2.0 + grow_mm, rc.BALLAST_BOTTOM_R_MM + grow_mm
     hs = (rc.BALLAST_LENGTH_MM - rc.BALLAST_WIDTH_MM) / 2.0
-    z_bot = pocket["z0"] - rc.BALLAST_DEPTH_MM
+    z_bot = pocket["z0"] - rc.BALLAST_DEPTH_MM - grow_mm
     zc = z_bot + rb
     t = np.linspace(0.0, 2.0 * np.pi, 96, endpoint=False)
 
@@ -1296,6 +1297,29 @@ def ballast_checks(body_mm, pocket: dict, ballast_g: float) -> dict:
                                 f"the container holds {vol:.0f} mm3 ({held_g:.2f} g)"),
         "T1.22_ballast_container_open": _absent(foam, f"{foam:.1f} mm3 of body left in the ballast container"),
     }
+
+
+BALLAST_WALL_PROBE_MM = 1.0     # the shell round the container that must be body (ballast_container_enclosed)
+
+
+def ballast_container_enclosed(body_mm, pocket: dict, wall_mm: float = BALLAST_WALL_PROBE_MM) -> dict:
+    """App. ix / T1.22: the container is part of the pocket CUT into the body ("a pocket cut (which will include a
+    Ballast container directly below the helmet aperture)"; ballast "only in the container under the halo, accessible
+    through the halo/helmet aperture"), so the body holds it: sides and bottom are foam, open only to the pocket. Since
+    F01 (2026-12-05) no forced solid keeps foam round it (the halo seat's ring stops 3 mm under the floor, z 21; the
+    container reaches z 17.65), so it is measured: the shell wall_mm thick round the container, from 0.2 mm under the
+    pocket floor down, must be body. Checked with or without ballast (the container is part of the required cut). How
+    thick the foam must be to mill is machined_min_wall's (3 mm), not this rule's."""
+    import trimesh
+    outer = ballast_capsule_mm(pocket, above_floor_mm=-0.2, grow_mm=wall_mm)
+    inner = ballast_capsule_mm(pocket, above_floor_mm=1.0)
+    shell = trimesh.boolean.difference([outer, inner], engine="manifold")
+    need = abs(float(shell.volume))
+    missing = max(need - _volume_in(body_mm, shell), 0.0)
+    gap = (trimesh.boolean.difference([shell, body_mm], engine="manifold") if missing > _ROUND_OFF_MM3 else None)
+    return {"T1.22_ballast_container_enclosed": _absent(
+        missing, f"{missing:.1f} of {need:.0f} mm3 of the {wall_mm:.1f} mm shell round the ballast container is not body"
+                 + (_where(gap) if gap is not None else ""))}
 
 
 def as_drawn_solids(assembly: dict, body_half_stl: str) -> dict:
@@ -1468,6 +1492,7 @@ def manufactured_checks(assembly: dict, solids: dict | None = None) -> dict:
         r.update(halo_face_joined(hm, body))
         r.update(halo_walled(hm, body, pk["z_min_m"] * 1e3))
     r.update(ballast_checks(body, halo_pocket_mm(assembly), float(assembly.get("ballast_g") or 0.0)))
+    r.update(ballast_container_enclosed(body, halo_pocket_mm(assembly)))
     r.update(_visibility_checks(assembly, solids))
     # T6.1: "the track tether line must only pass through the two tether line guides". The line runs the whole track,
     # so it is checked along the WHOLE car (owner 2026-11-30), from ahead of its nose to past its tail, not only between
