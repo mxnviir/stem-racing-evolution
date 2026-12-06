@@ -463,6 +463,13 @@ def bo_children(S, kind, rng, n):
         c = copy.deepcopy(par)
         c["genes"] = [round(float(v), 6) for v in C[j]]
         GN._reframe(c, GN.decode(C[j]))
+        # the same prescreen make_child applies: the EI winner's layout can still sit on a broken body
+        # (no nose ahead of Ref A / no face to carry the wing) that only a 5-30 min build would expose
+        ok, info = GN.viability(c)
+        if not ok:
+            S["bo_prescreened_out"] = S.get("bo_prescreened_out", 0) + 1
+            continue                            # the slot goes back: next_batch's ordinary children fill it
+        c["viability"] = dict(info, draws=1)
         c.update(id=None, op=f"bo:{S.get('bo_mode', 'operator')}", parents=[best])
         out.append((c, best))
     return out

@@ -303,3 +303,45 @@ def test_later_frames_build_the_genome_that_was_built(env):
     cases = json.loads((EV.EVO / "batches" / f"{S['pending']['batch']}.json").read_text())
     mine = [c for c in cases if c["id"] == gid]
     assert mine and all(c["genome"] == r["genome_given"] for c in mine)
+
+
+# ------------------------------------------------------------------ BO children viability screen (Phase B 2026-12-06)
+def _bo_children_S():
+    """A minimal champion-mode state: one scored design that is the best elite, 12 layout genes.
+    Champion mode with a single design takes bo_children's spread-pick branch (no GP fit)."""
+    return {
+        "campaign": "t", "seed": 1, "gen": 1, "jobs": 8, "kinds": ["surfaces"], "share": {"surfaces": 1.0},
+        "bo_children": 2, "bo_mode": "champion",
+        "noise": {"prior_dof": 20, "prior_s": 0.69e-3, "ss": 0.0, "dof": 0},
+        "designs": {"d0": {"kind": "surfaces", "status": "scored", "genome": "g0.json",
+                           "body_from": None, "frames": {"0": {"T": 0.80}, "1": {"T": 0.81}}}},
+    }
+
+
+def test_bo_children_are_viability_screened(monkeypatch):
+    """BO-3 / BO-4 children get genome.viability() like make_child's: an EI winner's layout can still sit
+    on a broken body (no nose ahead of Ref A) that only a 5-30 min build would expose (Phase B bug 3)."""
+    import genome as GN
+    par = {"id": "d0", "kind": "surfaces", "genes": [0.5] * 12,
+           "body": {"x_tip_mm": 0.0, "x_rear_mm": 257.2}, "op": "seed:team", "parents": []}
+    monkeypatch.setattr(GN, "load", lambda p: json.loads(json.dumps(par)))
+    monkeypatch.setattr(GN, "_reframe", lambda g, d: None)
+    seen = {"n": 0}
+
+    def broken(g, evo=None):
+        seen["n"] += 1
+        return False, {"why": ["toy: no nose ahead of Ref A"], "nose_mm3": 0.0}
+
+    monkeypatch.setattr(GN, "viability", broken)
+    S = _bo_children_S()
+    out = EV.bo_children(S, "surfaces", np.random.default_rng(0), 2)
+    assert seen["n"] >= 1                                  # every pick is screened
+    assert out == []                                       # a non-viable pick never reaches a build
+    assert S["bo_prescreened_out"] == seen["n"]
+
+    monkeypatch.setattr(GN, "viability", lambda g, evo=None: (True, {"why": []}))
+    out2 = EV.bo_children(_bo_children_S(), "surfaces", np.random.default_rng(0), 2)
+    assert len(out2) == S["bo_prescreened_out"]            # same rng: the viable ones are all emitted
+    for c, pid in out2:
+        assert c["viability"]["draws"] == 1 and c["op"] == "bo:champion" and c["parents"] == ["d0"]
+        assert pid == "d0"
