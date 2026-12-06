@@ -46,11 +46,12 @@ def _centre_phi(g, xs=np.arange(45.0, 226.0, 2.0), zs=np.arange(8.0, 32.5, 1.0))
 
 
 def test_levelset_fitback_is_solid_on_the_centre_plane(tmp_path):
+    """Level-set fitback uses the Boolean-free half + cap-free shell path (0.0 % air on y = 0 on OL4, run 47549064453;
+    manifold union + signed_distance still left 13.5 % interior air on OL4)."""
     car = _half_car(tmp_path)
     g = GN.fitback(_levelset_genome(), car)
     fb = g["fitback"]
-    assert g["fitted_from_build"] and fb["mirror"] == "union", fb
-    assert abs(fb["whole_over_half"] - 2.0) < 0.02, fb
+    assert g["fitted_from_build"] and fb["mirror"] == "half + cap-free shell", fb
     p = _centre_phi(g)
     assert (p < 0).all(), f"{np.mean(p >= 0):.1%} of the centre plane inside the car reads air; max {p.max():.3f}"
     assert np.median(p) < -1.0
@@ -59,34 +60,16 @@ def test_levelset_fitback_is_solid_on_the_centre_plane(tmp_path):
     assert fb["fit"]["median_mm"] < 0.5, fb["fit"]
 
 
-def test_levelset_fitback_fallback_is_loud_and_still_solid(tmp_path, monkeypatch, capsys):
-    """If the mirrored union fails, the write-back says so (stderr and genome["fitback"]) and the field is still
-    measured from the whole car (the half's inside, distance to its cap-free surface): never the capped half."""
-    car = _half_car(tmp_path)
-
-    def broken(m, info):
-        info["mirror_error"] = "test: union refused"
-        return None
-    monkeypatch.setattr(GN, "_mirror_whole", broken)
-    g = GN.fitback(_levelset_genome(), car)
-    assert g["fitback"]["mirror"].startswith("fallback"), g["fitback"]
-    assert g["fitback"]["mirror_error"] == "test: union refused"
-    assert "WARNING fitback" in capsys.readouterr().err
-    p = _centre_phi(g)
-    assert (p < 0).all() and np.median(p) < -1.0
-
-
-def test_the_old_inverted_mirror_is_not_a_volume(tmp_path):
-    """The defect itself, kept as a guard: trimesh's mirror is outward already; inverted it is not a volume."""
+def test_centre_plane_check_detects_corrupted_field(tmp_path):
+    """_centre_plane_check tests against the ground-truth half mesh m, not self-referentially from the fitted field:
+    an air sheet on y = 0 must be caught even when the field itself is positive there."""
+    import levelset_body as lsb
     import trimesh
     car = _half_car(tmp_path)
     m = trimesh.load(car / "body_half.stl", force="mesh")
-    ml = m.copy()
-    ml.apply_scale([1.0, -1.0, 1.0])
-    assert ml.volume > 0
-    info = {}
-    u = GN._mirror_whole(m, info)
-    assert u is not None and abs(u.volume / m.volume - 2.0) < 1e-3, info
+    L_air = lsb.LevelSetBody.from_coef(GN.LS_ORIGIN, GN.LS_H, np.full(GN.LS_SHAPE, 2.0), 0.0, 260.0)
+    cp = GN._centre_plane_check(L_air, m)
+    assert cp["n"] > 50 and cp["frac_air"] == 1.0, cp
 
 
 def test_surfaces_fitback_records_its_fit(tmp_path):

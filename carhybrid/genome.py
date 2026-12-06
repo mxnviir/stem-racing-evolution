@@ -332,7 +332,10 @@ def viability(g, evo=None):
     ff = body_of(g, evo)
     ref_a = float(cc.ref_plane_A(d["x_front"]))
     h = VIABLE_H_MM
-    x0 = max(float(g["body"]["x_tip_mm"]), ref_a - nsx.NOSE_OVERHANG_MM) - 1.0
+    x_tip = g["body"].get("x_tip_mm")
+    if x_tip is None:
+        x_tip = frame(d)[0]
+    x0 = max(float(x_tip), ref_a - nsx.NOSE_OVERHANG_MM) - 1.0
     xs, ys, zs = nsx._grid(x0, ref_a + 1.0, h)
     X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
     S_all = nsx.drawn_phi(ff, ref_a, X, Y, Z) < 0
@@ -769,7 +772,7 @@ def fitback(g, car_dir):
         if abs(L.origin[1] + L.h) < 1e-6 and C.shape[1] >= 3:
             C[:, 0, :] = C[:, 2, :]
         g["body"] = L.with_coef(C).as_dict()
-        info["centre_plane"] = _centre_plane_check(lsb.LevelSetBody.from_dict(g["body"]), f3)
+        info["centre_plane"] = _centre_plane_check(lsb.LevelSetBody.from_dict(g["body"]), m)
         if info["centre_plane"].get("frac_air", 0.0) > CENTRE_AIR_MAX:
             print(f"WARNING fitback: {info['centre_plane']['frac_air']:.1%} of the centre plane inside the car reads air "
                   f"(phi >= 0) in the fitted level set (mirror: {how})", file=sys.stderr)
@@ -800,69 +803,50 @@ def _shell(m, tol=1e-3):
     return trimesh.Trimesh(m.vertices.copy(), m.faces[keep].copy(), process=False)
 
 
-def _mirror_whole(m, info):
-    """The closed right half m (y >= 0, capped on y = 0, mm) and its mirror image as ONE closed solid, or None.
-    trimesh re-winds the faces itself when a transform has a negative determinant (apply_scale([1, -1, 1])), so the
-    mirror is already outward. An invert() after it turned the mirror inside out (volume < 0): manifold refused the
-    union ("Not all meshes are volumes!") and fitback silently fell back to the capped half, which put the y = 0 air
-    sheet (F07) back on every level-set child (verify 2026-12-05: 52-56 % of the centre plane inside OL1 / OL4 read
-    air, median phi +0.025 / +0.009 mm)."""
-    import trimesh
-    ml = m.copy()
-    ml.apply_scale([1.0, -1.0, 1.0])
-    if ml.volume < 0:                                        # a trimesh that does not re-wind: make it outward
-        ml.invert()
-    try:
-        u = trimesh.boolean.union([m, ml], engine="manifold")
-    except Exception as e:  # noqa: BLE001
-        info["mirror_error"] = f"union raised {e!r:.200}"
-        return None
-    if u is None or u.is_empty:
-        info["mirror_error"] = "union empty"
-        return None
-    r = float(u.volume / m.volume) if m.volume else float("nan")
-    info["whole_over_half"] = round(r, 6)
-    if not (u.is_volume and abs(r - 2.0) < 0.02):
-        info["mirror_error"] = f"union is not the two halves (volume ratio {r:.4f}, closed {bool(u.is_volume)})"
-        return None
-    return u
-
-
 def _signed_distance_whole(m, P, info, chunk=4000):
     """Signed distance (trimesh's sign: + inside, mm) of points P (y >= 0) to the WHOLE car whose closed right half is
-    m: on the half and its mirror united (no cap at y = 0: a point on the centre plane inside the car is as deep as it
-    is from the outer surface). If the union fails, the same quantity without a Boolean (inside: the closed half, the
-    point nudged off the cap; distance: to the half's surface without its cap), and the fallback is reported (stderr
-    and the genome's "fitback" record), never silent. Returns (sd, how)."""
+    m, without any Boolean mirror union: inside is tested on the closed right half (nudged 1e-3 mm off y = 0 so points
+    on the centre plane are strictly inside the half, not on its cap), and distance is to the half's cap-free outer
+    shell _shell(m). A point on y = 0 inside the car therefore reads as deep as its distance to the outer surface.
+    Why not manifold union + trimesh.proximity.signed_distance(union): on real built bodies (fitdiag_OL4, run
+    47549064453, 2026-12-05), union.contains / signed_distance(union) still misclassified 13.5 % (1,594 / 11,776) of
+    deep y = 0 interior points as air (max +1.37 mm) and 13.8 % at y = 2 mm, whereas half + cap-free shell achieved
+    0.0 % air (0 / 11,776, max -0.298 mm) and better surface fit (0.1072 vs 0.1089 mm median) with no Boolean risk.
+    Returns (sd, how)."""
     import trimesh
-    u = _mirror_whole(m, info)
-    if u is not None:
-        sd = np.concatenate([trimesh.proximity.signed_distance(u, P[i:i + chunk]) for i in range(0, len(P), chunk)])
-        return sd, "union"
-    print(f"WARNING fitback: the mirrored union failed ({info.get('mirror_error')}); signed distance from the half and "
-          "its cap-free shell instead", file=sys.stderr)
     shell = _shell(m)
     Q = np.asarray(P, float).copy()
     Q[:, 1] = np.maximum(np.abs(Q[:, 1]), 1e-3)
     inside = np.concatenate([m.contains(Q[i:i + chunk]) for i in range(0, len(Q), chunk)])
     dist = np.concatenate([trimesh.proximity.closest_point(shell, Q[i:i + chunk])[1] for i in range(0, len(Q), chunk)])
-    return np.where(inside, dist, -dist), "fallback: half + cap-free shell"
+    return np.where(inside, dist, -dist), "half + cap-free shell"
 
 
-def _centre_plane_check(L, f3, deep_mm=1.0):
-    """The fitted level set on the centre plane: at the middle of every lattice cell on y = 0 whose four corners are
-    >= deep_mm inside the built car, phi must be < 0 (solid). Returns {n, frac_air, median_phi, max_phi}."""
-    j = int(round(-L.origin[1] / L.h))
-    if not (0 <= j < f3.shape[1]):
+def _centre_plane_check(L, m, deep_mm=1.0, chunk=4000):
+    """The fitted level set on the centre plane: at the middle of every lattice cell on y = 0 that is genuinely
+    >= deep_mm inside the built half mesh m (tested directly against m and its cap-free shell, never self-referentially
+    from the fitted field), phi must be < 0 (solid). Returns {n, frac_air, median_phi, max_phi}."""
+    import trimesh
+    xs = L.origin[0] + L.h * (np.arange(L.shape[0] - 1) + 0.5)
+    zs = L.origin[2] + L.h * (np.arange(L.shape[2] - 1) + 0.5)
+    lo, hi = m.bounds[0], m.bounds[1]
+    xs = xs[(xs >= lo[0]) & (xs <= hi[0])]
+    zs = zs[(zs >= lo[2]) & (zs <= hi[2])]
+    if not (len(xs) and len(zs)):
         return {"n": 0}
-    F = f3[:, j, :]
-    deep = (F[:-1, :-1] <= -deep_mm) & (F[1:, :-1] <= -deep_mm) & (F[:-1, 1:] <= -deep_mm) & (F[1:, 1:] <= -deep_mm)
-    ii, kk = np.nonzero(deep)
-    if not len(ii):
+    X, Z = np.meshgrid(xs, zs, indexing="ij")
+    Q = np.c_[X.ravel(), np.full(X.size, 1e-3), Z.ravel()]
+    inside = np.concatenate([m.contains(Q[i:i + chunk]) for i in range(0, len(Q), chunk)])
+    if not inside.any():
         return {"n": 0}
-    x = L.origin[0] + L.h * (ii + 0.5)
-    z = L.origin[2] + L.h * (kk + 0.5)
-    p = L.phi(x, np.zeros_like(x), z)
+    Qi = Q[inside]
+    shell = _shell(m)
+    dist = np.concatenate([trimesh.proximity.closest_point(shell, Qi[i:i + chunk])[1] for i in range(0, len(Qi), chunk)])
+    deep = dist >= deep_mm
+    if not deep.any():
+        return {"n": 0}
+    Qd = Qi[deep]
+    p = L.phi(Qd[:, 0], np.zeros(len(Qd)), Qd[:, 2])
     return {"n": int(len(p)), "frac_air": float(np.mean(p >= 0)), "median_phi": round(float(np.median(p)), 4),
             "max_phi": round(float(p.max()), 4)}
 

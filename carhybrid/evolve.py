@@ -671,13 +671,13 @@ def ingest(S, Rs, evo):
     # adjoint children: did the step beat its parent (paired by frame, >= 3 SE)? the parent's radius follows, ONCE
     # per generation: grown if any of its children won, shrunk if all lost (it moved once per child: two losses
     # gave 0.56; audit)
-    outcome = {}
+    wins_of = {}
     for gid, r in S["designs"].items():
         if r.get("op", "").startswith("adjoint") and not r.get("judged"):
             if r.get("status") == "illegal":
                 # F18: illegal adjoint steps count as losses so trust-region radius shrinks
                 r["judged"] = {"delta_s": None, "se_s": None, "won": False, "illegal": True}
-                outcome.setdefault(r["parents"][0], []).append(False)
+                wins_of.setdefault(r["parents"][0], []).append(False)
                 continue
             if r.get("status") != "scored":
                 continue
@@ -688,8 +688,8 @@ def ingest(S, Rs, evo):
             dlt = np.array([r["frames"][k]["T"] - p["frames"][k]["T"] for k in ks])
             se = noise_s(S) / np.sqrt(len(ks))
             r["judged"] = {"delta_s": float(dlt.mean()), "se_s": se, "won": bool(dlt.mean() <= -3 * se)}
-            outcome.setdefault(r["parents"][0], []).append(r["judged"]["won"])
-    for pid, wins in outcome.items():
+            wins_of.setdefault(r["parents"][0], []).append(r["judged"]["won"])
+    for pid, wins in wins_of.items():
         p = S["designs"][pid]
         p["radius_mm"] = float(np.clip(p.get("radius_mm", 0.5) * (1.5 if any(wins) else 0.75), 0.1, 4.0))
     # architecture D's calibration: predicted against measured (paired with the parent on the same frame)
