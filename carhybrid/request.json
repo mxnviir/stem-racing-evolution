@@ -14,7 +14,7 @@
  ],
  "bg_div": 12.889,
  "_domain_note": "the trial car's frame (-0.005..0.265 m) is too short for whole cars (team layout: x 16.5..270.2 mm); background cell kept at the audited 22.5 mm: 12 x 0.290/0.270",
- "launch": "org_cand_more",
+ "launch": "adjx1",
  "batches": {
   "p0": [
    {
@@ -3876,6 +3876,53 @@
     "meanflow_start": 1500,
     "daf_primal_iters": 1,
     "pc_fill": 2
+   }
+  ],
+  "adjx1": [
+   {
+    "name": "adjx1_team_bg8p0",
+    "type": "fine_adjoint",
+    "layout": "team",
+    "u": "zero",
+    "grid": "5,2,3,4",
+    "k": 0,
+    "bg_div": 8.0,
+    "state": "coarse",
+    "state_iters": 3000,
+    "np": 4,
+    "score_np": 4,
+    "funcs": "D,L",
+    "gmres_iters": 6000
+   },
+   {
+    "name": "adjx1_team_bg10p0",
+    "type": "fine_adjoint",
+    "layout": "team",
+    "u": "zero",
+    "grid": "5,2,3,4",
+    "k": 0,
+    "bg_div": 10.0,
+    "state": "coarse",
+    "state_iters": 3000,
+    "np": 4,
+    "score_np": 4,
+    "funcs": "D,L",
+    "gmres_iters": 6000
+   },
+   {
+    "name": "adjx1_team_bg12p889",
+    "type": "fine_adjoint",
+    "layout": "team",
+    "u": "zero",
+    "grid": "5,2,3,4",
+    "k": 0,
+    "bg_div": 12.889,
+    "state": "coarse",
+    "state_iters": 3000,
+    "np": 4,
+    "score_np": 4,
+    "funcs": "D,L",
+    "gmres_iters": 6000
    }
   ]
  },
