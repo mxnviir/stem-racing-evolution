@@ -101,7 +101,7 @@ def _wheel_taper(P, wheels, clear):
     return t
 
 
-def make(cfd, sens, out, target=TARGET_FRAC, sigma_mm=SIGMA_MM, clip_pct=100.0):
+def make(cfd, sens, out, target=TARGET_FRAC, sigma_mm=SIGMA_MM, clip_pct=100.0, min_mm=MIN_MM, max_mm=MAX_MM):
     import trimesh
     cfd, out = Path(cfd), Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -140,9 +140,10 @@ def make(cfd, sens, out, target=TARGET_FRAC, sigma_mm=SIGMA_MM, clip_pct=100.0):
     if not pD1 < 0:
         raise SystemExit(f"fd_check: the move is not a descent direction (predicted {pD1:.3e}): sensitivities empty?")
     peak1 = float(np.linalg.norm(dV, axis=1).max())              # the cap is on the move's length (review: was per axis)
-    # the amplitude: predicted change = target x drag, but the longest move between MIN_MM and MAX_MM
-    c = float(np.clip(target * D / -pD1, MIN_MM * 1e-3 / peak1, MAX_MM * 1e-3 / peak1))
-    plan = {"D_N": D, "sigma_mm": sigma_mm, "min_mm": MIN_MM, "max_mm": MAX_MM, "wheel_clear_mm": WHEEL_CLEAR_MM, "target_frac": target,
+    # the amplitude: predicted change = target x drag, but the longest move between min_mm and max_mm
+    c = float(np.clip(target * D / -pD1, min_mm * 1e-3 / peak1, max_mm * 1e-3 / peak1))
+    plan = {"D_N": D, "sigma_mm": sigma_mm, "min_mm": min_mm, "max_mm": max_mm, "wheel_clear_mm": WHEEL_CLEAR_MM, "target_frac": target,
+            "clip_pct": clip_pct,
             "n_points": int(len(X)), "n_points_on_car": int(on_car.sum()), "n_vertices": int(len(V)), "steps": {}}
     for name, s in STEPS.items():
         m = trimesh.Trimesh(V + s * c * dV, car.faces, process=False)
@@ -209,6 +210,10 @@ if __name__ == "__main__":
             i = a.index("--sigma-mm"); kw["sigma_mm"] = float(a[i + 1]); del a[i:i + 2]
         if "--clip-pct" in a:
             i = a.index("--clip-pct"); kw["clip_pct"] = float(a[i + 1]); del a[i:i + 2]
+        if "--min-mm" in a:
+            i = a.index("--min-mm"); kw["min_mm"] = float(a[i + 1]); del a[i:i + 2]
+        if "--max-mm" in a:
+            i = a.index("--max-mm"); kw["max_mm"] = float(a[i + 1]); del a[i:i + 2]
         make(a[1], a[2], a[3], **kw)
     else:
         sys.exit(judge(a[1], a[2]))

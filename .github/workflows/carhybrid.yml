@@ -174,7 +174,8 @@ jobs:
           if [ -n "${{ matrix.case.fd_sens }}" ]; then
             python -W ignore carhybrid/fd_check.py make /tmp/car/cfd "${{ matrix.case.fd_sens }}" /tmp/fd \
               --target "${{ matrix.case.fd_target || 0.015 }}" --sigma-mm "${{ matrix.case.fd_sigma_mm || 4 }}" \
-              --clip-pct "${{ matrix.case.fd_clip_pct || 100 }}"
+              --clip-pct "${{ matrix.case.fd_clip_pct || 100 }}" \
+              --min-mm "${{ matrix.case.fd_min_mm || 0.25 }}" --max-mm "${{ matrix.case.fd_max_mm || 1.0 }}"
             cp /tmp/fd/fd_plan.json out/${{ matrix.case.name }}/
             CFD_DIR=/tmp/fd/${{ matrix.case.fd_step }}
           fi
