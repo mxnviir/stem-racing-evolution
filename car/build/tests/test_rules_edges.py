@@ -58,7 +58,6 @@ def build(tmp, W=130.0, **o):
         bore.apply_translation([rear - depth + (depth + 5.0) / 2.0, 0.0, z])
         if ang:
             bore.apply_transform(trimesh.transformations.rotation_matrix(math.radians(ang), [0, 1, 0], [rear, 0, z]))
-        body = trimesh.boolean.difference([body, bore], engine="manifold")
         if "mouth_chamfer" in o:            # (dr, dx): the mouth's edge cut back, dr wider at the face, over dx deep:
             dr, dx = o["mouth_chamfer"]     # the remeshed mouth's rounded edge (21 mm across 0.6 mm in, lab 2026-11-09)
             x_apex = rear - dx - (d / 2.0) * dx / dr
@@ -66,7 +65,9 @@ def build(tmp, W=130.0, **o):
             cone = trimesh.creation.cone(radius=h * dr / dx, height=h, sections=96)
             cone.apply_transform(trimesh.transformations.rotation_matrix(-math.pi / 2, [0, 1, 0]))
             cone.apply_translation([rear + 1.0, 0.0, z])
-            body = trimesh.boolean.difference([body, cone], engine="manifold")
+            # Union cone into bore before differencing from body so the two 96-gons at x = rear - dx don't leave slivers.
+            bore = trimesh.boolean.union([bore, cone], engine="manifold")
+        body = trimesh.boolean.difference([body, bore], engine="manifold")
         if "bore_slit" in o:                # a groove along the bore's top, this wide (both halves)
             top_r = z + d / 2.0
             slit = _box((rear - depth + 1, 0, top_r - 0.5), (rear + 1, o["bore_slit"] / 2.0, top_r + 0.85))
