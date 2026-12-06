@@ -48,12 +48,27 @@ def build(tmp, W=130.0, **o):
          _box((o.get("nose_x", ra - 20.0), 0, o.get("nose_lo", 9.0)),
               (ra + 0.5, o.get("nose_y", 10.0), o.get("nose_z", 20.0)))]
         + [_box(*b) for b in o.get("extra", [])], engine="manifold")
+    for b in o.get("cut", []):
+        body = trimesh.boolean.difference([body, _box(*b)], engine="manifold")
     if o.get("bore", True):                 # the chamber: diameter, centre height, depth, tilt
         d, z, depth, ang = (o.get("bore_d", 18.15), o.get("bore_z", AXIS_Z), o.get("bore_depth", 52.0),
                             o.get("bore_deg", 0.0))
-        bore = trimesh.creation.cylinder(radius=d / 2.0, height=depth + 5.0, sections=96)
-        bore.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [0, 1, 0]))
-        bore.apply_translation([rear - depth + (depth + 5.0) / 2.0, 0.0, z])
+        if "mouth_chamfer" in o:            # (dr, dx): the mouth's edge cut back, dr wider at the face, over dx deep:
+            dr, dx = o["mouth_chamfer"]     # the remeshed mouth's rounded edge (21 mm across 0.6 mm in, lab 2026-11-09)
+            # Revolved as one profile so the cylinder wall and chamfer flare share one vertex ring at x = rear - dx
+            # (two separate 96-gon primitives leave 48 seam slivers along the half-circle when exported to float32 STL).
+            prof = [(1.0, 0.0), (d / 2.0, 0.0), (d / 2.0, depth - dx),
+                    (d / 2.0 + dr * (dx + 1.0) / dx, depth + 1.0), (1.0, depth + 1.0), (1.0, 0.0)]
+            shell = trimesh.creation.revolve(prof, sections=96)
+            core = trimesh.creation.cylinder(radius=2.0, height=depth + 1.55, sections=24)
+            core.apply_translation([0.0, 0.0, (depth + 1.55) / 2.0 - 0.05])
+            bore = trimesh.boolean.union([shell, core], engine="manifold")
+            bore.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [0, 1, 0]))
+            bore.apply_translation([rear - depth, 0.0, z])
+        else:
+            bore = trimesh.creation.cylinder(radius=d / 2.0, height=depth + 5.0, sections=96)
+            bore.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [0, 1, 0]))
+            bore.apply_translation([rear - depth + (depth + 5.0) / 2.0, 0.0, z])
         if ang:
             bore.apply_transform(trimesh.transformations.rotation_matrix(math.radians(ang), [0, 1, 0], [rear, 0, z]))
         body = trimesh.boolean.difference([body, bore], engine="manifold")
@@ -289,6 +304,32 @@ def test_a_groove_in_the_bore_is_not_a_wider_bore_but_is_reported(tmp_path):
 def test_a_body_without_a_chamber_fails(tmp_path):
     bad, _ = fails(tmp_path, bore=False)
     assert bad == {"T5_chamber_found"}, bad
+
+
+def test_the_rear_face_round_a_rounded_mouth_is_not_round_the_cartridge(tmp_path):
+    """T5.6: the cartridge must be seen all round from where it leaves the car, the end of the chamber's wall. The rim
+    rays (1.5 mm out) land on the mouth's rounded edge, 0.24 mm in front of the face here; db1ea4c5 counted from them
+    and read the body's own flat rear face as "round the cartridge" (5.2-8.5 mm3 on 7 of 8 bo_1 cars)."""
+    bad, r = fails(tmp_path, mouth_chamfer=(2.5, 0.6))
+    assert not bad, {k: r[k] for k in bad}
+    assert "wall ending at 235.80" in r["T5.6_cartridge_seen_all_round"]["note"], r["T5.6_cartridge_seen_all_round"]
+
+
+def test_a_tail_reaching_back_over_the_cartridge_hides_it(tmp_path):
+    """T5.6: foam past the chamber's wall, above the cartridge (outside the 3 mm wall), still stands round it."""
+    rear = 50.0 + 130.0 + 16.0 + 37.0
+    bad, r = fails(tmp_path, rear=rear, extra=[((rear - 1.0, 0, 44.0), (rear + 2.0, 13.0, 50.0))])
+    c = r["T5.6_cartridge_seen_all_round"]
+    assert "T5.6_cartridge_seen_all_round" in bad and c["note"].startswith("body"), c
+
+
+def test_a_floating_front_tether_guide_fails_attachment(tmp_path):
+    """Each tether guide must attach to the body: an attached rear guide must not mask a detached front guide
+    (evo_v1 L0008, 2026-12-05: 68.25 mm3 front guide hanging below a raised underside)."""
+    # Cut a 2 mm air gap above the front guide (x = 45, z = 2..10, y = 0..4); the rear guide (x = 185) stays embedded.
+    bad, r = fails(tmp_path, cut=[((42.0, -1.0, 4.0), (48.0, 6.0, 12.0))])
+    assert bad == {"attached_tethers"}, {k: r[k] for k in bad}
+    assert r["attached_tethers"]["margin"] < -1.0, r["attached_tethers"]
 
 
 def test_only_the_listed_parts(tmp_path):
