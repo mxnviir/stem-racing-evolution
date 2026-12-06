@@ -14,7 +14,7 @@
  ],
  "bg_div": 12.889,
  "_domain_note": "the trial car's frame (-0.005..0.265 m) is too short for whole cars (team layout: x 16.5..270.2 mm); background cell kept at the audited 22.5 mm: 12 x 0.290/0.270",
- "launch": "fz_dafoam_org_gh",
+ "launch": "fz_fd_OS0_gh",
  "batches": {
   "p0": [
    {
@@ -4160,6 +4160,85 @@
     "fd": true,
     "fd_only_if_f3": true
    }
+  ],
+  "fz_fd_OS0_gh": [
+   {
+    "name": "fz_fd_OS0_p1",
+    "type": "score",
+    "layout": "team",
+    "u": "zero",
+    "fixture": "OS0",
+    "k": 0,
+    "bg_div": 12.889,
+    "fd_sens": "carhybrid/results/fz_dafoam_org_gh/fz_dafoam_OS0/dafoam_sens.npz",
+    "fd_step": "p1",
+    "fd_target": 0.015,
+    "fd_sigma_mm": 4
+   },
+   {
+    "name": "fz_fd_OS0_m1",
+    "type": "score",
+    "layout": "team",
+    "u": "zero",
+    "fixture": "OS0",
+    "k": 0,
+    "bg_div": 12.889,
+    "fd_sens": "carhybrid/results/fz_dafoam_org_gh/fz_dafoam_OS0/dafoam_sens.npz",
+    "fd_step": "m1",
+    "fd_target": 0.015,
+    "fd_sigma_mm": 4
+   },
+   {
+    "name": "fz_fd_OS0_p05",
+    "type": "score",
+    "layout": "team",
+    "u": "zero",
+    "fixture": "OS0",
+    "k": 0,
+    "bg_div": 12.889,
+    "fd_sens": "carhybrid/results/fz_dafoam_org_gh/fz_dafoam_OS0/dafoam_sens.npz",
+    "fd_step": "p05",
+    "fd_target": 0.015,
+    "fd_sigma_mm": 4
+   },
+   {
+    "name": "fz_fd_OS0_m05",
+    "type": "score",
+    "layout": "team",
+    "u": "zero",
+    "fixture": "OS0",
+    "k": 0,
+    "bg_div": 12.889,
+    "fd_sens": "carhybrid/results/fz_dafoam_org_gh/fz_dafoam_OS0/dafoam_sens.npz",
+    "fd_step": "m05",
+    "fd_target": 0.015,
+    "fd_sigma_mm": 4
+   }
+  ],
+  "fz_unlayered_2m_p2500_gcp": [
+   {
+    "name": "fz_unlayered_2m_team_p2500_k0",
+    "type": "evo",
+    "mode": "grad",
+    "kind": "surfaces",
+    "genome": "carhybrid/results/support_field_test_2026-11-29/genomes2/team_u0_base.json",
+    "id": "team",
+    "fixture": "team",
+    "k": 0,
+    "bg_div": 12.889,
+    "grid": "24,9,12,9",
+    "np": 32,
+    "no_layers": true,
+    "score_res": "resolved",
+    "daf_upwind": true,
+    "daf_primal_iters": 2500,
+    "pc_fill": 0,
+    "funcs": "D",
+    "gmres_iters": 6000,
+    "fd": true,
+    "fd_only_if_f3": true,
+    "seed_ckpt": "fz_unlayered_2m_gcp_20261206T064431Z/fz_unlayered_2m_team_k0"
+   }
   ]
  },
  "_sweep1_note": "readiness sweep, build only (no CFD): 24 scrambled-Sobol layouts over the 12 stage-1 genes (seed 20261128) and 8 stage-2 perturbations of the team layout (45 free-form numbers ~ N(0, 0.5), clipped +-2, as CMA's sigma 0.5)",
@@ -4219,5 +4298,8 @@
  "_fz_upwind_t2_gh_note": "owner 2026-12-05 (DECISIONS Z35): Test 2B \u2014 first-order upwind steady adjoint on coarse (~65k, bg_div 3.4) organic fixtures (OS0, OS1, OL0, OL1) on GitHub (free). Run only after Test 1B.",
  "_fz_dafoam_org_gh_note": "owner 2026-12-06 (DECISIONS Z37): unlayered coarse upwind DAFoam (GATE_RES=coarse, ~113k cells, GMRES cap 6000) on all 6 frozen fixtures (team, OS0, OS1, OL0, OL1, OL4) on GitHub (free). Tests proposal-gradient convergence on organic shapes.",
  "_fz_unlayered_2m_gcp_note": "owner 2026-12-06 (DECISIONS Z37): ~2M fine, UNLAYERED (no_layers=true), bounded Gauss upwind steady adjoint on team car (32 ranks, fill 0, drag only), validated as proposal by fd_check scored on the untouched 2.12 M wall-resolved layered linearUpwind production protocol.",
- "_fz_unlayered_2m_gcp_aws_max_hours": 6
+ "_fz_unlayered_2m_gcp_aws_max_hours": 6,
+ "_fz_fd_OS0_gh_note": "owner 2026-12-06 (DECISIONS Z38): direct proposal fd_check of OS0's converged 113k unlayered upwind gradient (fz_dafoam_OS0) scored on the untouched 2.12 M wall-resolved layered linearUpwind judge (4 parallel GitHub jobs: p1, m1, p05, m05, free).",
+ "_fz_unlayered_2m_p2500_gcp_note": "owner 2026-12-06 (DECISIONS Z38): apples-to-apples retest of 1.74 M unlayered upwind team car seeded from fz_unlayered_2m_gcp ckpt_l2 (reuses mesh + upwind colouring) with daf_primal_iters=2500 so the upwind primal settles deeply before GMRES; validated by 2.12 M layered linearUpwind fd_check if F3 passes.",
+ "_fz_unlayered_2m_p2500_gcp_aws_max_hours": 5
 }
