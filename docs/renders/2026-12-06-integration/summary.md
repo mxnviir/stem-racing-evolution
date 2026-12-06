@@ -1,4 +1,4 @@
-# Integration sweep: claude/geo-fix-engine @ e9b42cc3
+# Integration sweep: claude/geo-fix-engine @ 89314f83
 
 33 of 53 legal, 1 refused
 
@@ -55,5 +55,5 @@
 | rnd_R21 | LEGAL |  | 50.246 | 0.00 | 796 | None | 2 |  |
 | rnd_R22 | illegal | P4.rw_supported, attached_rwing | 43.466 | 4.73 | 1109 | None | 0 |  |
 | rnd_R23 | LEGAL |  | 52.011 | 0.00 | 228 | None | 0 |  |
-| team_finalist | illegal | manufactured_files_measurable | 50.680 | 0.00 | 1576 | None | None |  |
+| team_finalist | illegal |  | 0.000 | 0.00 | 1469 | None | None |  |
 | team_search | LEGAL |  | 50.680 | 0.00 | 1336 | None | 1 | 0.0 |
