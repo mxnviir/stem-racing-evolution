@@ -101,7 +101,7 @@ def _wheel_taper(P, wheels, clear):
     return t
 
 
-def make(cfd, sens, out, target=TARGET_FRAC, sigma_mm=SIGMA_MM):
+def make(cfd, sens, out, target=TARGET_FRAC, sigma_mm=SIGMA_MM, clip_pct=100.0):
     import trimesh
     cfd, out = Path(cfd), Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -124,13 +124,18 @@ def make(cfd, sens, out, target=TARGET_FRAC, sigma_mm=SIGMA_MM):
             on_car[near] &= _dist(car, X[near]) < _dist(w, X[near])
     sig, clear = sigma_mm * 1e-3, WHEEL_CLEAR_MM * 1e-3
     tX = _wheel_taper(X, wheels, clear) * on_car
-    g = gD * tX[:, None]
+    g_use = gD
+    if clip_pct < 100.0:
+        gn = np.linalg.norm(gD, axis=1)
+        cap = float(np.percentile(gn[on_car], clip_pct))
+        g_use = gD * np.minimum(1.0, cap / np.maximum(gn, 1e-30))[:, None]
+    g = g_use * tX[:, None]
     g[:, 1] = 0.0
     V = np.asarray(car.vertices, float)
     dV = -_kernel_field(V, X[on_car], g[on_car], sig) * _wheel_taper(V, wheels, clear)[:, None]
     dX = -_kernel_field(X, X[on_car], g[on_car], sig) * tX[:, None]
     dV[:, 1] = dX[:, 1] = 0.0
-    pD1 = float((gD * dX).sum())                              # predicted dD (N) per unit c
+    pD1 = float((g_use * dX).sum())                           # predicted dD (N) per unit c
     pL1 = float((gL * dX).sum()) if gL is not None else None
     if not pD1 < 0:
         raise SystemExit(f"fd_check: the move is not a descent direction (predicted {pD1:.3e}): sensitivities empty?")
@@ -202,6 +207,8 @@ if __name__ == "__main__":
             i = a.index("--target"); kw["target"] = float(a[i + 1]); del a[i:i + 2]
         if "--sigma-mm" in a:
             i = a.index("--sigma-mm"); kw["sigma_mm"] = float(a[i + 1]); del a[i:i + 2]
+        if "--clip-pct" in a:
+            i = a.index("--clip-pct"); kw["clip_pct"] = float(a[i + 1]); del a[i:i + 2]
         make(a[1], a[2], a[3], **kw)
     else:
         sys.exit(judge(a[1], a[2]))
