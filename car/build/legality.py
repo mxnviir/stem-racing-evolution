@@ -1707,18 +1707,25 @@ def check(body_half_stl: str, assembly: dict, mass_state: dict | None = None,
 
     # Every non-wheel part must touch the body. The mass term can carve the
     # printed nose away (seen 2026-09-26), leaving the front-wing mount in air.
+    # For "tethers" (both front and rear guides in one mesh), check each guide
+    # separately so an attached rear guide cannot mask a floating front guide
+    # (seen on evo_v1 L0008, 2026-12-05: 68.25 mm3 detached front guide).
     for name, m in parts.items():
         if name.startswith("wheel"):
             continue
-        v = np.asarray(m.vertices)[:: max(1, len(m.vertices) // 4000)]
-        # Over the surface as well as the vertices: a box has only its corners, and
-        # none of them need be anywhere near where it meets the body.
-        v = np.vstack([v, trimesh.sample.sample_surface(m, 4000, seed=1)[0]])
-        # Embedded counts: an extruded strut has vertices only at its ends,
-        # 2 mm inside the body and nowhere near its surface.
-        gap = 0.0 if _contains(body, v).any() else _nearest_gap_m(body, v) * 1e3
-        if name == "fwing" and "nose" in parts:      # printed as one with the nose
-            gap = min(gap, _nearest_gap_m(parts["nose"], v) * 1e3)
+        pieces = m.split(only_watertight=False) if name == "tethers" else [m]
+        gap = 0.0
+        for piece in pieces:
+            v = np.asarray(piece.vertices)[:: max(1, len(piece.vertices) // 4000)]
+            # Over the surface as well as the vertices: a box has only its corners, and
+            # none of them need be anywhere near where it meets the body.
+            v = np.vstack([v, trimesh.sample.sample_surface(piece, 4000, seed=1)[0]])
+            # Embedded counts: an extruded strut has vertices only at its ends,
+            # 2 mm inside the body and nowhere near its surface.
+            pg = 0.0 if _contains(body, v).any() else _nearest_gap_m(body, v) * 1e3
+            if name == "fwing" and "nose" in parts:      # printed as one with the nose
+                pg = min(pg, _nearest_gap_m(parts["nose"], v) * 1e3)
+            gap = max(gap, pg)
         r[f"attached_{name}"] = _entry(0.3 - gap, f"closest {gap:.2f} mm to the body")
 
     # T5.5 chamber wall (probe points inside the body).

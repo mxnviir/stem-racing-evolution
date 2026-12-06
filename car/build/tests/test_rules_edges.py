@@ -48,6 +48,8 @@ def build(tmp, W=130.0, **o):
          _box((o.get("nose_x", ra - 20.0), 0, o.get("nose_lo", 9.0)),
               (ra + 0.5, o.get("nose_y", 10.0), o.get("nose_z", 20.0)))]
         + [_box(*b) for b in o.get("extra", [])], engine="manifold")
+    for b in o.get("cut", []):
+        body = trimesh.boolean.difference([body, _box(*b)], engine="manifold")
     if o.get("bore", True):                 # the chamber: diameter, centre height, depth, tilt
         d, z, depth, ang = (o.get("bore_d", 18.15), o.get("bore_z", AXIS_Z), o.get("bore_depth", 52.0),
                             o.get("bore_deg", 0.0))
@@ -314,6 +316,15 @@ def test_a_tail_reaching_back_over_the_cartridge_hides_it(tmp_path):
     bad, r = fails(tmp_path, rear=rear, extra=[((rear - 1.0, 0, 44.0), (rear + 2.0, 13.0, 50.0))])
     c = r["T5.6_cartridge_seen_all_round"]
     assert "T5.6_cartridge_seen_all_round" in bad and c["note"].startswith("body"), c
+
+
+def test_a_floating_front_tether_guide_fails_attachment(tmp_path):
+    """Each tether guide must attach to the body: an attached rear guide must not mask a detached front guide
+    (evo_v1 L0008, 2026-12-05: 68.25 mm3 front guide hanging below a raised underside)."""
+    # Cut a 2 mm air gap above the front guide (x = 45, z = 2..10, y = 0..4); the rear guide (x = 185) stays embedded.
+    bad, r = fails(tmp_path, cut=[((42.0, -1.0, 4.0), (48.0, 6.0, 12.0))])
+    assert bad == {"attached_tethers"}, {k: r[k] for k in bad}
+    assert r["attached_tethers"]["margin"] < -1.0, r["attached_tethers"]
 
 
 def test_only_the_listed_parts(tmp_path):
