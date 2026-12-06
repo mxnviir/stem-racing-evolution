@@ -27,9 +27,9 @@ def _seat(grow_mm=0.0):
     return hs.seat_manifold_m(X_FRONT_MM, grow_mm=grow_mm)
 
 
-def _ballast_m():
+def _ballast_tm():
     from halo_pocket import ballast_capsule_mesh_m
-    return _manifold_m(ballast_capsule_mesh_m(X_FRONT_MM / 1e3, D_HALO_MM))
+    return ballast_capsule_mesh_m(X_FRONT_MM / 1e3, D_HALO_MM)
 
 
 def _pk():
@@ -58,14 +58,14 @@ def _to_trimesh_m(M):
 def test_solid_body_cuts_the_seat_and_ballast_exactly():
     body = _to_trimesh_m(_block_m())
     report = {}
-    out = joints.seat_cut_exact(body, X_FRONT_MM, _ballast_m(), _pk(), report)
+    out = joints.seat_cut_exact(body, X_FRONT_MM, _ballast_tm(), _pk(), report)
     assert out.is_volume
     assert not report.get("seat_cut_fallback")
     assert "seat_cut_retry_grow_mm" not in report
     assert "seat_cut_already_open_mm3" not in report
     left = _manifold_m(out) ^ _seat()
     assert left.volume() < 1.0 * MM3                       # the seat is air now
-    ballast = _ballast_m()
+    ballast = _manifold_m(_ballast_tm())
     assert (_manifold_m(out) ^ ballast).volume() < 1.0 * MM3
 
 
@@ -77,9 +77,9 @@ def test_seat_already_open_never_reaches_the_box_fallback():
     block = _block_m()
     pre = _to_trimesh_m(block - _seat())                   # what the joints' cut_full left
     report = {}
-    out = joints.seat_cut_exact(pre, X_FRONT_MM, _ballast_m(), _pk(), report)
+    out = joints.seat_cut_exact(pre, X_FRONT_MM, _ballast_tm(), _pk(), report)
     assert out.is_volume
     assert not report.get("seat_cut_fallback")
     # at most the widest retry's seat and the ballast capsule were removed on top of the pre-cut
-    ref = block - _seat(2 * joints.SEAT_RETRY_GROW_MM + 0.02) - _ballast_m()
+    ref = block - _seat(2 * joints.SEAT_RETRY_GROW_MM + 0.02) - _manifold_m(_ballast_tm())
     assert _manifold_m(out).volume() >= ref.volume() - 1.0 * MM3

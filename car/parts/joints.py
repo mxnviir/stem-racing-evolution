@@ -428,15 +428,16 @@ def nose_part(body_half, x_ref_a_mm: float, tenon_mm: float = 8.0, tenon_half_w_
     return out
 
 
-def seat_cut_exact(body_full, seat_x_front_mm: float, ballast_m, pk_box_m, report: dict):
+def seat_cut_exact(body_full, seat_x_front_mm: float, ballast_tm, pk_box_m, report: dict):
     """The exact halo-seat and ballast cuts on the machined body (both halves, metres), in place of the
-    quiet sharp-box fallback. The re-cut can fail `is_volume` where a joint's cut_full already opened
-    the seat: the second subtraction then runs along coincident faces (Phase B 2026-12-06,
-    team_finalist: the fallback box then cut through the halo's tapered wall, team_halo_walled 43.8 %
-    air, machined_min_wall 0.008 mm). So: the exact cut; on failure a hair of clearance on the seat
-    (distinct surfaces); on failure again, "already open" when almost nothing of the seat is still
-    foam — the ballast capsule is still cut on its own there; the sharp box (bounds = the pocket's,
-    up to z 0.1 m) only as the last resort. Records what happened in `report`."""
+    quiet sharp-box fallback. `ballast_tm`: the capsule as a trimesh (what the trimesh fallback cuts
+    with); it is made a manifold for the exact cuts. The re-cut can fail `is_volume` where a joint's
+    cut_full already opened the seat: the second subtraction then runs along coincident faces (Phase B
+    2026-12-06, team_finalist: the fallback box then cut through the halo's tapered wall,
+    team_halo_walled 43.8 % air, machined_min_wall 0.008 mm). So: the exact cut; on failure a hair of
+    clearance on the seat (distinct surfaces); on failure again, "already open" when almost nothing of
+    the seat is still foam — the ballast capsule is still cut on its own there; the sharp box (bounds =
+    the pocket's, up to z 0.1 m) only as the last resort. Records what happened in `report`."""
     import manifold3d as m3
     import trimesh
     import halo_seat as hs
@@ -450,6 +451,7 @@ def seat_cut_exact(body_full, seat_x_front_mm: float, ballast_m, pk_box_m, repor
         return trimesh.Trimesh(np.asarray(mesh.vert_properties)[:, :3].astype(np.float64),
                                np.asarray(mesh.tri_verts))
 
+    ballast_m = mf(ballast_tm)
     overlap_mm3 = None
     for grow in (0.0, SEAT_RETRY_GROW_MM, 2 * SEAT_RETRY_GROW_MM):
         seat = hs.seat_manifold_m(seat_x_front_mm, grow_mm=grow)
@@ -470,7 +472,7 @@ def seat_cut_exact(body_full, seat_x_front_mm: float, ballast_m, pk_box_m, repor
     return _bool("difference", [body_full, trimesh.creation.box(
         bounds=[[pk_box_m["x_min_m"], pk_box_m["y_min_m"], pk_box_m["z_min_m"]],
                 [pk_box_m["x_max_m"], pk_box_m["y_max_m"], 0.1]]),
-        ballast_m])
+        ballast_tm])
 
 
 def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
@@ -563,13 +565,8 @@ def make_all(body_half, assembly: dict, x_ref_a_mm: float, rear_face_mm: float,
     # the halo clear in plan view.
     from halo_pocket import ballast_capsule_mesh_m, compute_halo_pocket_box_m
     pk = compute_halo_pocket_box_m(x_ref_a_mm / 1e3, assembly["d_halo_mm"])
-    import manifold3d as _m3
-
-    def _mf(t):
-        return _m3.Manifold(_m3.Mesh(vert_properties=np.asarray(t.vertices, np.float32),
-                                     tri_verts=np.asarray(t.faces, np.uint32)))
-    _ballast_m = _mf(ballast_capsule_mesh_m(x_ref_a_mm / 1e3, assembly["d_halo_mm"]))
-    body_full = seat_cut_exact(body_full, pk["x_min_m"] * 1e3, _ballast_m, pk, report)
+    _ballast_tm = ballast_capsule_mesh_m(x_ref_a_mm / 1e3, assembly["d_halo_mm"])
+    body_full = seat_cut_exact(body_full, pk["x_min_m"] * 1e3, _ballast_tm, pk, report)
     # foam the pockets leave under the machined wall goes to the part that made it
     wedges = {}
     if joints:
