@@ -826,17 +826,30 @@ def nose_shell(cone_half, wall_mm: float, x_ref_a_mm: float):
 def _bridge_pinches(mesh_mm, written):
     """Fill the lines where a solid touches itself. An edge with four faces on it is not
     a solid in any STL, whatever the merge tolerance, so a box 0.1 mm past each such edge
-    joins the two sides. None if the file has no such edge: it is open for some other
-    reason. This closes a part touching itself along a line. It does not close surfaces
-    lying under 5 um apart over a whole patch (some front supports, 1 car in 130)."""
+    joins the two sides. Also bridges winding-inconsistent seams (directed edge count > 1
+    on a watertight mesh where every undirected edge has 2 faces, seen on team_finalist
+    printed_support_front 2026-12-06). None if the file has no such edge."""
+    import manifold3d as m3
     import trimesh
     edges, n = np.unique(written.edges_sorted, axis=0, return_counts=True)
     bad = edges[n > 2]
-    if not len(bad):
+    if not len(bad) and written.is_watertight and not written.is_winding_consistent:
+        de, dn = np.unique(written.edges, axis=0, return_counts=True)
+        bad = de[dn > 1]
+    if not len(bad) or len(bad) > 200:
         return None
     ends = written.vertices[bad]
-    boxes = [trimesh.creation.box(bounds=[e.min(axis=0) - 0.1, e.max(axis=0) + 0.1]) for e in ends]
-    return _bool("union", [mesh_mm] + boxes)
+    base = m3.Manifold(m3.Mesh(vert_properties=np.asarray(mesh_mm.vertices, np.float32),
+                               tri_verts=np.asarray(mesh_mm.faces, np.uint32)))
+    if base.is_empty() or base.volume() <= 0:
+        return None
+    for e in ends:
+        lo = e.min(axis=0) - 0.1
+        hi = e.max(axis=0) + 0.1
+        base = base + m3.Manifold.cube((hi - lo).tolist()).translate(lo.tolist())
+    o = base.to_mesh()
+    return trimesh.Trimesh(np.asarray(o.vert_properties)[:, :3].astype(np.float64),
+                           np.asarray(o.tri_verts), process=False)
 
 
 def _export_mm(mesh, path, fair: bool = False, bridges_left: int = 3) -> dict:
@@ -848,9 +861,13 @@ def _export_mm(mesh, path, fair: bool = False, bridges_left: int = 3) -> dict:
     import trimesh
     m = mesh.copy()
     m.apply_scale(1e3)
+    if m.is_watertight and not m.is_winding_consistent:
+        trimesh.repair.fix_normals(m)
+    if m.is_watertight and m.volume < 0:
+        m.invert()
     # A very few cars still tear at 1 um (about 4 % of the search range): merging at
-    # 10 and then 50 um closes them, far below what any machine here can make.
-    for merge_mm in (1e-3, 1e-2, 5e-2):
+    # 10, 50, and 100 um closes them, far below what any machine here can make.
+    for merge_mm in (1e-3, 1e-2, 5e-2, 1e-1):
         man = m3.Manifold(m3.Mesh(vert_properties=np.asarray(m.vertices, np.float32),
                                   tri_verts=np.asarray(m.faces, np.uint32))).simplify(merge_mm)
         o = man.to_mesh()
@@ -875,8 +892,20 @@ def _export_mm(mesh, path, fair: bool = False, bridges_left: int = 3) -> dict:
             tm = mesh_fairing.clean(tm)
         if not tm.is_winding_consistent:    # the merge can flip faces next to a pinch
             trimesh.repair.fix_normals(tm)
+        if tm.is_watertight and tm.volume < 0:
+            tm.invert()
         tm.export(str(path))
         back = trimesh.load(str(path), force="mesh")
+        # 32-bit STL export can flip winding on a reloaded closed shell even when float64 tm was clean;
+        # repair the reloaded mesh in place and re-export before falling through to larger merge / bridges.
+        if back.is_watertight and not back.is_volume:
+            if not back.is_winding_consistent:
+                trimesh.repair.fix_normals(back)
+            if back.volume < 0:
+                back.invert()
+            if back.is_volume:
+                back.export(str(path))
+                back = trimesh.load(str(path), force="mesh")
         # A volume, not just watertight: closed with flipped faces cannot be measured.
         if back.is_volume:
             break

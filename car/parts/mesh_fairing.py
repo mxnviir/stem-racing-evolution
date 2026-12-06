@@ -135,6 +135,8 @@ def remesh_file(path, target_edge_mm: float, max_move_mm: float = 0.05, max_edge
         after.merge_vertices()
         if after.is_watertight and not after.is_winding_consistent:
             trimesh.repair.fix_normals(after)
+        if after.is_watertight and after.volume < 0:
+            after.invert()
         same = (after.is_volume and len(after.split(only_watertight=False)) == len(before.split(only_watertight=False))
                 and abs(abs(after.volume) - abs(before.volume)) <= 0.005 * abs(before.volume))
         if same:
@@ -147,6 +149,10 @@ def remesh_file(path, target_edge_mm: float, max_move_mm: float = 0.05, max_edge
         o = ms.current_mesh()
         split = trimesh.Trimesh(o.vertex_matrix(), o.face_matrix(), process=False)
         split.merge_vertices()
+        if split.is_watertight and not split.is_winding_consistent:
+            trimesh.repair.fix_normals(split)
+        if split.is_watertight and split.volume < 0:
+            split.invert()
         if split.is_volume:
             after = split
     if not same and before.edges_unique_length.max() > max_edge_mm:
@@ -161,6 +167,8 @@ def remesh_file(path, target_edge_mm: float, max_move_mm: float = 0.05, max_edge
         split.merge_vertices()
         if split.is_watertight and not split.is_winding_consistent:
             trimesh.repair.fix_normals(split)
+        if split.is_watertight and split.volume < 0:
+            split.invert()
         same = (split.is_volume and abs(abs(split.volume) - abs(before.volume)) <= 0.005 * abs(before.volume)
                 and len(split.split(only_watertight=False)) == len(before.split(only_watertight=False)))
         if same:
@@ -174,12 +182,21 @@ def remesh_file(path, target_edge_mm: float, max_move_mm: float = 0.05, max_edge
     if same:
         after.export(str(path))
         # 32-bit floats can weld what the remesher kept apart (1 car in 1200).
-        same = trimesh.load(str(path), force="mesh").is_volume
+        reloaded = trimesh.load(str(path), force="mesh")
+        if reloaded.is_watertight and not reloaded.is_volume:
+            if not reloaded.is_winding_consistent:
+                trimesh.repair.fix_normals(reloaded)
+            if reloaded.volume < 0:
+                reloaded.invert()
+            if reloaded.is_volume:
+                reloaded.export(str(path))
+                reloaded = trimesh.load(str(path), force="mesh")
+        same = reloaded.is_volume
         if not same:
             before.export(str(path))
     final = after if same else before
     return {"remeshed": bool(same), "faces": len(final.faces),
             "max_edge_mm": float(final.edges_unique_length.max()),
             "faces_under_5deg_pct": _sliver_pct(final),
-            "file_cm3": abs(float(final.volume)) / 1e3, "closed": bool(final.is_watertight),
+            "file_cm3": abs(float(final.volume)) / 1e3, "closed": bool(final.is_volume),
             "pieces": len(final.split(only_watertight=False))}

@@ -91,3 +91,36 @@ def test_the_remesh_never_leaves_more_slivers_than_a_clean_input(tmp_path):
     out = trimesh.load(str(p), force="mesh")
     assert out.is_volume and rep["faces_under_5deg_pct"] <= before + 1e-9
     assert abs(rep["faces_under_5deg_pct"] - mesh_fairing._sliver_pct(out)) < 1e-9
+def test_export_mm_repairs_inverted_and_winding_inconsistent_closed_mesh(tmp_path):
+    """Phase B residual (2026-12-06, team_finalist printed_support_front): a watertight 1-piece
+    mesh can still fail is_volume when inverted or winding-inconsistent; _export_mm repairs
+    orientation and _bridge_pinches also detects winding-inconsistent seams (directed count > 1)."""
+    import joints
+    # Inverted box (metres in, mm out): _export_mm must write a positive-volume solid.
+    box_m = trimesh.creation.box(bounds=[[0, 0, 0], [0.02, 0.01, 0.01]])
+    box_m.invert()
+    assert box_m.is_watertight and box_m.volume < 0 and not box_m.is_volume
+    p = tmp_path / "inv.stl"
+    rep = joints._export_mm(box_m, p)
+    out = trimesh.load(str(p), force="mesh")
+    assert rep["closed"] and out.is_volume and abs(out.volume - 2000.0) < 1.0
+
+    # Watertight mesh with a single flipped face (n == 2 on every undirected edge, dn == 2 on 3 directed edges):
+    # _bridge_pinches must detect the inconsistent seam rather than returning None.
+    mm = trimesh.creation.box(bounds=[[0, 0, 0], [20.0, 10.0, 10.0]])
+    flipped = mm.copy()
+    flipped.faces[0] = flipped.faces[0][::-1]
+    assert flipped.is_watertight and not flipped.is_winding_consistent
+    bridged = joints._bridge_pinches(mm, flipped)
+    assert bridged is not None and abs(bridged.volume) >= mm.volume
+
+
+def test_remesh_file_repairs_inverted_input_and_reports_is_volume(tmp_path):
+    import mesh_fairing
+    box = trimesh.creation.box(extents=(30.0, 10.0, 10.0))
+    box.invert()
+    p = tmp_path / "inv_remesh.stl"
+    box.export(str(p))
+    rep = mesh_fairing.remesh_file(p, 2.0)
+    out = trimesh.load(str(p), force="mesh")
+    assert rep["remeshed"] and rep["closed"] and out.is_volume and abs(out.volume - 3000.0) < 10.0
