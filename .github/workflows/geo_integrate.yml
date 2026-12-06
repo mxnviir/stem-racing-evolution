@@ -51,6 +51,11 @@ jobs:
               C.append(dict(name="evo_" + c["id"], kind="build", src="genome:" + c["genome"], twice=""))
           for i, x in enumerate(qmc.Sobol(12, seed=2).random(32)[:24]):
               C.append(dict(name=f"rnd_R{i:02d}", kind="build", src=json.dumps([round(float(v), 6) for v in x]), twice=""))
+          # INTEGRATE's 2nd line, when present: a comma-separated allowlist of car names (a targeted
+          # re-verification runs 5 jobs instead of the full 54-car sweep)
+          only = [s.strip() for s in (open("verify/INTEGRATE").read().splitlines()[1:2] or [""])[0].split(",") if s.strip()]
+          if only:
+              C = [c for c in C if c["name"] in only]
           print("matrix=" + json.dumps({"c": C}))
           PY
 
@@ -92,6 +97,9 @@ jobs:
         timeout-minutes: 300
         run: |
           mkdir -p out/$NAME
+          # the build in its own cgroup: past 13 GB it is killed and recorded, the runner survives
+          # (carhybrid/memcap.sh; geo_integrate missed it and rnd_R16 lost its runner at 15.5 GB)
+          source carhybrid/memcap.sh; memcap_enter build 13 12 out/$NAME
           set +e
           case "$KIND" in
             build)    /usr/bin/time -v python -W ignore -u verify/geo_verify.py build "$NAME" "out/$NAME" "$SRC" $TW ;;
