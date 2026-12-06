@@ -1,0 +1,87 @@
+{
+ "name": "loop_smk_0_grad_1_g",
+ "state_kind": "coarse",
+ "cells": 50424,
+ "y_plus_max": null,
+ "pipeline_drag_mN": 266.5177740920566,
+ "pipeline_drag_se_mN": 0.00015288363550754015,
+ "pipeline_lift_mN": 105.99281159534995,
+ "dafoam_D_mN": 266.5185663360647,
+ "dafoam_L_mN": 106.00142411468686,
+ "F1_dafoam_vs_pipeline_drag": 2.9725747590081397e-06,
+ "F1_pass": true,
+ "lift_dafoam_vs_pipeline": 8.125569278960576e-05,
+ "F2_span_mN": 0.000962947730158703,
+ "F2_pass": true,
+ "F3_gmres_converged": {
+  "D": true,
+  "L": true
+ },
+ "F3_pass": true,
+ "F3_lift_converged": true,
+ "lift_dropped": null,
+ "gmres": {
+  "D": {
+   "seconds": 1014.8,
+   "error": null,
+   "iterations": 624,
+   "reason": 2,
+   "residual_norm": 3.521894138124332e-08,
+   "converged": true,
+   "gradient_kept_unconverged": false
+  },
+  "L": {
+   "seconds": 182.6,
+   "error": null,
+   "iterations": 630,
+   "reason": 2,
+   "residual_norm": 9.313534550141598e-08,
+   "converged": true,
+   "gradient_kept_unconverged": false
+  }
+ },
+ "gradients": [
+  "D",
+  "L"
+ ],
+ "primal_only": false,
+ "grad_json": true,
+ "norm_dT_du_s": 0.03786255190687432,
+ "resources": {
+  "cells": 50424,
+  "ranks": 4,
+  "score_ranks": 4,
+  "adjoint_states": 469217,
+  "peak_GB_whole_machine": 10.54,
+  "peak_GB_score": 1.7,
+  "peak_GB_dafoam": 10.54,
+  "baseline_GB": 1.34,
+  "kB_per_cell_dafoam_peak": 219.2,
+  "estimate_GB_at_150kB_per_cell": 7.6,
+  "gmres_restart": 200,
+  "estimate_GB_krylov_basis": 0.75,
+  "wall_s": {
+   "build": 0,
+   "score": 277,
+   "steady": 0,
+   "make_case": 0,
+   "dafoam": 1238,
+   "grad": 19
+  },
+  "score_wall_s": 277.2,
+  "dafoam_primal_s": 27.1078097820282,
+  "dafoam_adjoint_s": 1206.339860200882,
+  "dafoam_adjoint_s_per_function": {
+   "D": 1019.7055795192719,
+   "L": 186.63203263282776
+  },
+  "job_wall_s": 1534,
+  "host_cores": 4,
+  "host_mem_GB": 15.3,
+  "host_swap_GB": 10.0,
+  "runner": "GitHub Actions 1000013080",
+  "runner_environment": "github-hosted",
+  "memory_samples": 154,
+  "sample_interval_s": 10
+ }
+}
