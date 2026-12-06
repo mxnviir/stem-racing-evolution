@@ -53,20 +53,24 @@ def build(tmp, W=130.0, **o):
     if o.get("bore", True):                 # the chamber: diameter, centre height, depth, tilt
         d, z, depth, ang = (o.get("bore_d", 18.15), o.get("bore_z", AXIS_Z), o.get("bore_depth", 52.0),
                             o.get("bore_deg", 0.0))
-        bore = trimesh.creation.cylinder(radius=d / 2.0, height=depth + 5.0, sections=96)
-        bore.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [0, 1, 0]))
-        bore.apply_translation([rear - depth + (depth + 5.0) / 2.0, 0.0, z])
-        if ang:
-            bore.apply_transform(trimesh.transformations.rotation_matrix(math.radians(ang), [0, 1, 0], [rear, 0, z]))
         if "mouth_chamfer" in o:            # (dr, dx): the mouth's edge cut back, dr wider at the face, over dx deep:
             dr, dx = o["mouth_chamfer"]     # the remeshed mouth's rounded edge (21 mm across 0.6 mm in, lab 2026-11-09)
-            x_apex = rear - dx - (d / 2.0) * dx / dr
-            h = rear + 1.0 - x_apex
-            cone = trimesh.creation.cone(radius=h * dr / dx, height=h, sections=96)
-            cone.apply_transform(trimesh.transformations.rotation_matrix(-math.pi / 2, [0, 1, 0]))
-            cone.apply_translation([rear + 1.0, 0.0, z])
-            # Union cone into bore before differencing from body so the two 96-gons at x = rear - dx don't leave slivers.
-            bore = trimesh.boolean.union([bore, cone], engine="manifold")
+            # Revolved as one profile so the cylinder wall and chamfer flare share one vertex ring at x = rear - dx
+            # (two separate 96-gon primitives leave 48 seam slivers along the half-circle when exported to float32 STL).
+            prof = [(1.0, 0.0), (d / 2.0, 0.0), (d / 2.0, depth - dx),
+                    (d / 2.0 + dr * (dx + 1.0) / dx, depth + 1.0), (1.0, depth + 1.0), (1.0, 0.0)]
+            shell = trimesh.creation.revolve(prof, sections=96)
+            core = trimesh.creation.cylinder(radius=2.0, height=depth + 1.55, sections=24)
+            core.apply_translation([0.0, 0.0, (depth + 1.55) / 2.0 - 0.05])
+            bore = trimesh.boolean.union([shell, core], engine="manifold")
+            bore.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [0, 1, 0]))
+            bore.apply_translation([rear - depth, 0.0, z])
+        else:
+            bore = trimesh.creation.cylinder(radius=d / 2.0, height=depth + 5.0, sections=96)
+            bore.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [0, 1, 0]))
+            bore.apply_translation([rear - depth + (depth + 5.0) / 2.0, 0.0, z])
+        if ang:
+            bore.apply_transform(trimesh.transformations.rotation_matrix(math.radians(ang), [0, 1, 0], [rear, 0, z]))
         body = trimesh.boolean.difference([body, bore], engine="manifold")
         if "bore_slit" in o:                # a groove along the bore's top, this wide (both halves)
             top_r = z + d / 2.0
