@@ -153,3 +153,19 @@ def test_the_finalist_joint_mills_the_engine_saddle_not_a_prism(built):
     assert abs(sad.volume) <= half_cut <= abs(sad.volume) + sad.area * (joints.GLUE_GAP_MM + 0.05) * 1e-3
     inside = trimesh.boolean.intersection([sad, j.cut_full], engine="manifold")
     assert abs(inside.volume) >= 0.999 * abs(sad.volume)               # the whole saddle is milled
+
+
+def test_saddle_is_trimmed_against_the_chamber_keep_out():
+    """Phase B 2026-12-06 (rnd_R02 / R12 / R14 / R18): the grid z_cap samples the keep-out column by
+    column and left 0.001-0.011 mm3 of saddle between the samples; the final saddle is trimmed against
+    the exact keep-out solid, so it can never enter it. Here the keep-out dips below the column-cast
+    origin, so no column sees a keep-out bottom: without the trim the whole saddle overlaps it."""
+    import manifold3d as mf
+    body = mf.Manifold.cube([50.0, 14.0, 20.0]).translate([150.0, 0.0, 4.0])
+    body_tm = se._to_trimesh(body)
+    keep = mf.Manifold.cube([8.0, 7.0, 30.0]).translate([166.0, -1.0, -10.0])   # below the z = -5 cast
+    keep_tm = se._to_trimesh(keep)
+    sad, rep = se.saddle(body, body_tm, 170.0, 12.0, 3.0, z_axle=13.82, R=14.12, keep_out_tm=keep_tm)
+    assert not sad.is_empty() and sad.volume() > 50.0, (sad.volume(), rep)      # still a real saddle
+    overlap = (sad ^ keep).volume()
+    assert overlap < 1e-3, overlap                                              # the gate's own threshold

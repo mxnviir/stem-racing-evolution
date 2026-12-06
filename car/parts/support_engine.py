@@ -456,6 +456,11 @@ def saddle(B, B_tm, xa, chord, h, z_axle=None, R=None, keep_out_tm=None):
     Zc = np.c_[Zc[:, :1], Zc]
     hf = heightfield_solid(xs, ys2, np.maximum(Zc, zbot + 0.01), zbot - 0.5)
     sad = B ^ hf
+    if keep_out_tm is not None:
+        # exact trim against the chamber-wall keep-out: the grid z_cap above samples the curved 15.75 mm
+        # cylinder column by column and leaves 0.001-0.011 mm3 of saddle between the samples
+        # (Phase B 2026-12-06: rnd_R02 / R12 / R14 / R18 failed only this speck)
+        sad = sad - _to_manifold(keep_out_tm)
     pcs = sorted(sad.decompose(), key=lambda q: -q.volume())
     # one piece: a corner the ball cannot reach from the main slot is left as foam (it is the body's own
     # edge, under its 3 mm), never printed loose
