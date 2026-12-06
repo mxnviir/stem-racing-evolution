@@ -190,8 +190,9 @@ def add_design(S, g, gen, kind):
 
 def score_case(S, batch, gid, k, screen=True):
     r = S["designs"][gid]
-    c = {"name": f"{batch}_{gid}_k{k}", "type": "evo", "mode": "score", "kind": r["kind"], "genome": r["genome"],
-         "k": int(k), "id": gid}
+    # every frame of a design builds the genome that was built first (genome_given), so its frames score one car
+    c = {"name": f"{batch}_{gid}_k{k}", "type": "evo", "mode": "score", "kind": r["kind"],
+         "genome": r.get("genome_given") or r["genome"], "k": int(k), "id": gid}
     # (no mass screen any more: it skipped the CFD of a heavier car by assuming its drag and lift were the best car's,
     # a judgement the CFD should make; DECISIONS X12)
     return c
@@ -206,12 +207,51 @@ def grad_case(S, batch, gid):
             "grid": "24,9,12,9" if r["kind"] == "surfaces" else ""}
 
 
+BUILD_ABORT_VIOLATION = 99      # the builder refused the body as illegal ("illegal car: ...", e.g. no nose ahead of
+                                # Ref A): never judged by the referee, so ranked behind every judged car
+ERROR_HALT_SHARE = 0.5          # a generation with at least this share of its cases lost to errors halts the campaign
+RETRY_ERRORS = ("no_record", "cfd")   # errors that may be transient (runner lost, CFD): such a design is re-run once
+MAX_RETRIES_PER_KIND = 2
+
+
+def outcome(rec):
+    """(status, why, violation, error kind) of one built case from its record (rec.json):
+      "legal"    the referee passed it (and it was exported for the CFD);
+      "illegal"  a verdict on the DESIGN: the referee's failed checks (violation = their count), or the builder's own
+                 refusal of the body as illegal ("illegal car: ...": violation BUILD_ABORT_VIOLATION);
+      "error"    nothing about the design: no record (the runner died, timed out or was cancelled), a builder crash or
+                 refusal (exact_zones.cut_boxes, an exception, a timeout), a failed adaptation or CFD export.
+    Errors never rank, breed or count as fitness (Deb's rule ranks only what the referee judged)."""
+    import re
+    if rec is None:
+        return "error", "no build record (the runner died, timed out or was cancelled)", None, "no_record"
+    failed = rec.get("failed")
+    if rec.get("adapt_failed"):
+        return "error", "; ".join(failed or [])[-300:] or "adapt.py failed", None, "adapt"
+    if isinstance(failed, list) and failed:
+        return "illegal", list(failed), len(failed), None
+    why = rec.get("why")
+    if isinstance(why, str) and why:
+        m = re.search(r"illegal car: [^\n\"']*", why)
+        if m:
+            return "illegal", [m.group(0).strip()], BUILD_ABORT_VIOLATION, None
+        return "error", why[-400:], None, "engine"
+    if rec.get("cfd_error"):
+        return "error", str(rec["cfd_error"])[-300:], None, "cfd_export"
+    if not rec.get("legal"):
+        return "error", "not legal, and no failed check or reason recorded", None, "engine"
+    return "legal", None, None, None
+
+
 def violation(r):
     """How illegal a built car is: the number of rules it failed (Deb's feasibility rule ranks infeasible designs by
-    their constraint violation; the referee's checks are pass/fail, so their count). None: not built at all."""
+    their constraint violation; the referee's checks are pass/fail, so their count). None: not judged (not built,
+    or an error that says nothing about the design)."""
     w = r.get("why")
     if r.get("status") != "illegal":
         return None
+    if r.get("violation") is not None:
+        return int(r["violation"])
     return len(w) if isinstance(w, list) else 1
 
 
@@ -233,6 +273,31 @@ def tournament(S, kind, rng, k=3):
         return None
     pick = rng.choice(ill, size=min(k, len(ill)), replace=False)
     return min(pick, key=lambda i: violation(S["designs"][i]))
+
+
+def make_child(S, kind, rng):
+    """A child by crossover (p 0.4) or mutation of tournament parents, drawn again (at most GN.CHILD_TRIES times) while
+    genome.viability() finds its body hopeless (no nose ahead of Ref A, or no face there to carry the front wing): such
+    a car would only be refused by the builder or failed by the referee after a 5-30 min build. Returns (child, viable)
+    or (None, False) when there is no parent."""
+    child, ok = None, False
+    for t in range(GN.CHILD_TRIES):
+        pa = tournament(S, kind, rng)
+        if pa is None:
+            return None, False
+        ga = GN.load(ROOT / S["designs"][pa]["genome"])
+        if rng.random() < 0.4:
+            pb = tournament(S, kind, rng)
+            child = GN.crossover(ga, GN.load(ROOT / S["designs"][pb]["genome"]), rng) if pb and pb != pa else \
+                GN.mutate(ga, rng)
+        else:
+            child = GN.mutate(ga, rng)
+        ok, info = GN.viability(child)
+        child["viability"] = dict(info, draws=t + 1)
+        if ok:
+            break
+        S["prescreened_out"] = S.get("prescreened_out", 0) + 1
+    return child, ok
 
 
 def adjoint_children(S, kind, rng):
@@ -458,20 +523,40 @@ def next_batch(S):
             S["designs"][gid]["body_from"] = S["designs"][pid].get("body_from") or pid
             k = int(sorted(S["designs"][pid]["frames"], key=int)[0])
             mine.append(score_case(S, batch, gid, k, screen=False))
-        # new children (nothing is registered beyond the cap: a design added but not dispatched stayed "pending"
-        # forever; audit)
-        while len(mine) < J:
-            pa = tournament(S, kind, rng)
-            if pa is None:
+        # designs lost to a transient error (a runner that died, a CFD that failed) before any frame: once more, on
+        # the frame they were sent to (an engine error or a crash is not retried: the builder is deterministic)
+        nre = 0
+        for gid, r in S["designs"].items():
+            if len(mine) >= J or nre >= MAX_RETRIES_PER_KIND:
                 break
-            ga = GN.load(ROOT / S["designs"][pa]["genome"])
-            if rng.random() < 0.4:
-                pb = tournament(S, kind, rng)
-                child = GN.crossover(ga, GN.load(ROOT / S["designs"][pb]["genome"]), rng) if pb and pb != pa else \
-                    GN.mutate(ga, rng)
+            if (r["kind"] == kind and r.get("status") == "error" and r.get("error") in RETRY_ERRORS and not r["frames"]
+                    and r.get("retries", 0) < 1):
+                r["retries"] = r.get("retries", 0) + 1
+                r["status"] = "pending"
+                mine.append(score_case(S, batch, gid, int((r.get("errors") or [{"k": 0}])[-1]["k"]), screen=False))
+                nre += 1
+        # new children (nothing is registered beyond the cap: a design added but not dispatched stayed "pending"
+        # forever; audit). While the representation has no legal car, every other new car is a fresh organic seed
+        # (an immigrant): breeding only from cars that all failed the referee narrows the search to their faults
+        n_new, draws = 0, 0
+        no_legal = not ranked(S, kind, 1)
+        no_parent = no_legal and not illegal_ranked(S, kind)   # nothing judged at all: fresh seeds only
+        while len(mine) < J and draws < 4 * max(J, 1):
+            draws += 1
+            if no_legal and (no_parent or n_new % 2 == 1):
+                gname = GENERATORS[int(rng.integers(len(GENERATORS)))]
+                lays = S.get("layouts") or []
+                child = GN.seed(kind, gname, rng, genes=lays[int(rng.integers(len(lays)))] if lays else None)
+                child.update(op=f"immigrant:{gname}", parents=[])
+                ok = (child.get("seed_check") or {}).get("viable", True)
             else:
-                child = GN.mutate(ga, rng)
+                child, ok = make_child(S, kind, rng)
+                if child is None:
+                    break
+            if not ok:
+                continue
             child["id"] = None
+            n_new += 1
             gid = add_design(S, child, S["gen"], kind)
             k0 = int(rng.integers(4))
             mine.append(score_case(S, batch, gid, k0))
@@ -509,16 +594,32 @@ def ingest(S, Rs, evo):
         r = S["designs"].get(gid)
         if r is None:
             continue
+        rec = load(D / "rec.json")
         pg = D / "genome.json"
+        if pg.exists() and rec is not None and cs["mode"] != "grad" and (rec.get("legal") or rec.get("failed")):
+            gb = GN.load(pg)                                  # (a car the referee judged: its body was built)
+            # what the write-back did on the runner (genome.fitback: the mirror, the centre plane, the fit's error),
+            # and LOUDLY when it did not run (the job keeps the rule-CSG input as genome.json then)
+            r["fitback"] = (gb.get("fitback") or {}) if gb.get("fitted_from_build") else \
+                {"failed": "no write-back: the CSG input kept"}
+            fb = r["fitback"]
+            if fb.get("failed") or str(fb.get("mirror", "union")) != "union" or \
+                    (fb.get("centre_plane") or {}).get("frac_air", 0.0) > GN.CENTRE_AIR_MAX:
+                print(f"WARNING {gid}: fitback {json.dumps(fb)[:300]}")
         if pg.exists() and S.get("inheritance", "lamarck") == "baldwin":
             # Q5 Baldwinian: the genome is kept as given (the car is still scored as built); the built one is kept apart
             r["built_genome"] = rel(D / "genome.json")
-        elif pg.exists() and not r["frames"] and cs["mode"] != "grad":
-            # F18: only write back projected genome on the car's initial build, not on 2nd-frame / grad re-runs
+        elif pg.exists() and rec is not None and not r["frames"] and not r.get("genome_given") and cs["mode"] != "grad":
+            # F18: only write back projected genome on the car's initial build, not on 2nd-frame / grad re-runs.
+            # The genome that was BUILT is kept (genome_given): every later frame of this design builds it again, so
+            # all its frames score the same car (the builder is deterministic; a surfaces write-back is not exact:
+            # DECISIONS §7), while children inherit the written-back one (Lamarck)
+            given = camp_dir(S["campaign"]) / "genomes" / f"{gid}.given.json"
+            GN.save(GN.load(ROOT / r["genome"]), given)
+            r["genome_given"] = rel(given)
             GN.save(GN.load(pg), ROOT / r["genome"])
             (camp_dir(S["campaign"]) / "shapes" / f"{gid}.npy").unlink(missing_ok=True)   # its cached shape is stale
-        rec = load(D / "rec.json")
-        if rec is not None:
+        if rec is not None and not r["frames"]:               # (a later frame's job does not rewrite a scored car)
             m = rec.get("mass") or {}
             r.update(legal=bool(rec.get("legal")) and not rec.get("failed"), car_g=m.get("car_g"),
                      race_mass_g=m.get("race_mass_g"), why=(rec.get("failed") or rec.get("why")))
@@ -541,16 +642,22 @@ def ingest(S, Rs, evo):
         if res.get("screened"):
             r["status"] = "screened"; r["screen"] = res
             continue
-        if rec is None or not r.get("legal"):
-            # F18: never expel an already-scored car if a 2nd-frame runner died before writing rec.json
-            if rec is None and r["frames"]:
+        st, why, viol, err = outcome(rec)
+        T, se, info = LP.frame_score(R, name, evo) if st == "legal" else (None, None, {})
+        if st == "legal" and T is None:
+            st, why, err = "error", f"CFD: {info.get('why')}", "cfd"
+        if st != "legal":
+            if r["frames"]:
+                # F18: a car already scored on another frame keeps its place when a later frame's job fails (its
+                # frames build the same genome: genome_given)
+                r.setdefault("frame_errors", []).append({"k": k, "batch": P["batch"], "status": st,
+                                                         "why": why if isinstance(why, str) else list(why)[:6]})
                 continue
-            r["status"] = "illegal" if rec is not None else "failed"
+            r.update(status=st, why=why, violation=viol, error=err)
+            if st == "error":
+                r.setdefault("errors", []).append({"batch": P["batch"], "k": k, "kind": err, "why": str(why)[-300:]})
             continue
-        T, se, info = LP.frame_score(R, name, evo)
-        if T is None:
-            r["status"] = r.get("status") if r["frames"] else "failed"
-            continue
+        r.pop("error", None)
         r["frames"][k] = {"T": T, "se": se, "D20": 2 * info["drag_mN"] / 1e3, "L20": 2 * (info["lift_mN"] or 0) / 1e3,
                           "batch": P["batch"]}
         r["status"] = "scored"
@@ -564,13 +671,13 @@ def ingest(S, Rs, evo):
     # adjoint children: did the step beat its parent (paired by frame, >= 3 SE)? the parent's radius follows, ONCE
     # per generation: grown if any of its children won, shrunk if all lost (it moved once per child: two losses
     # gave 0.56; audit)
-    outcome = {}
+    wins_of = {}
     for gid, r in S["designs"].items():
         if r.get("op", "").startswith("adjoint") and not r.get("judged"):
             if r.get("status") == "illegal":
                 # F18: illegal adjoint steps count as losses so trust-region radius shrinks
                 r["judged"] = {"delta_s": None, "se_s": None, "won": False, "illegal": True}
-                outcome.setdefault(r["parents"][0], []).append(False)
+                wins_of.setdefault(r["parents"][0], []).append(False)
                 continue
             if r.get("status") != "scored":
                 continue
@@ -581,8 +688,8 @@ def ingest(S, Rs, evo):
             dlt = np.array([r["frames"][k]["T"] - p["frames"][k]["T"] for k in ks])
             se = noise_s(S) / np.sqrt(len(ks))
             r["judged"] = {"delta_s": float(dlt.mean()), "se_s": se, "won": bool(dlt.mean() <= -3 * se)}
-            outcome.setdefault(r["parents"][0], []).append(r["judged"]["won"])
-    for pid, wins in outcome.items():
+            wins_of.setdefault(r["parents"][0], []).append(r["judged"]["won"])
+    for pid, wins in wins_of.items():
         p = S["designs"][pid]
         p["radius_mm"] = float(np.clip(p.get("radius_mm", 0.5) * (1.5 if any(wins) else 0.75), 0.1, 4.0))
     # architecture D's calibration: predicted against measured (paired with the parent on the same frame)
@@ -692,6 +799,10 @@ def advance(results, run_id, evo=None):
         return EXIT_WAIT
     ingest(S, list(parts.values()), evo)
     update_shares(S)
+    summ = generation_summary(S, P)
+    S.setdefault("history", []).append(summ)
+    print(f"{S['campaign']}: generation {summ['gen']} ({summ['batch']}): " + json.dumps({k: summ[k] for k in
+          ("designs", "legal_scored", "illegal", "error", "best_T_s")}))
     if S["gen"] >= S["gens"]:
         S["pending"], S["status"] = None, "done"
         save(camp_dir(S["campaign"]) / "state.json", S)
@@ -701,12 +812,43 @@ def advance(results, run_id, evo=None):
     if not cases:                                             # nothing to breed from (every car failed to build):
         S["pending"], S["status"] = None, "stalled"           # never dispatch an empty batch (evo_gAL_g1, 2026-11-30)
         save(camp_dir(S["campaign"]) / "state.json", S)
-        print(f"{S['campaign']}: stalled at generation {S['gen']}: no car was built, nothing to breed from", file=sys.stderr)
-        return EXIT_REFUSED
+        print(f"::error::{S['campaign']}: stalled at generation {S['gen']}: no car was built, nothing to breed from")
+        return EXIT_DONE                                      # committed, nothing dispatched
+    if summ["error"] >= max(2, ERROR_HALT_SHARE * max(summ["designs"], 1)):
+        # half the generation said nothing about its designs (builder refusals or crashes, lost runners, failed CFD):
+        # an engine problem, not a search result. The next generation is written but HELD (not dispatched): fix the
+        # engine, then dispatch it by hand (gh workflow run carhybrid.yml -f batch=<it>); advance resumes from it
+        S["status"] = "halted"
+        save(camp_dir(S["campaign"]) / "state.json", S)
+        print(f"::error::{S['campaign']}: halted after generation {summ['gen']}: {summ['error']} of {summ['designs']} "
+              f"designs ended in errors {summ['errors_by_kind']}; held {batch} (not dispatched)")
+        print(f"HELD_BATCH={batch}")
+        return EXIT_DONE
+    S["status"] = "running"
     save(camp_dir(S["campaign"]) / "state.json", S)
     print(f"{S['campaign']}: generation {S['gen']} -> {batch} ({len(cases)} cases)")
     print_next(S)
     return EXIT_NEXT
+
+
+def generation_summary(S, P):
+    """One line of the campaign's history: what the generation's designs became (each counted once)."""
+    ids = list(dict.fromkeys(c["id"] for c in P["cases"] if c.get("mode") == "score" and c["id"] in S["designs"]))
+    st = {i: S["designs"][i].get("status") for i in ids}
+    errs = {}
+    for i in ids:
+        if st[i] == "error":
+            e = S["designs"][i].get("error") or "?"
+            errs[e] = errs.get(e, 0) + 1
+    best = {}
+    for kind in S["kinds"]:
+        top = ranked(S, kind, 1)
+        best[kind] = round(value(S, S["designs"][top[0]])[0], 6) if top else None
+    return {"gen": S["gen"], "batch": P["batch"], "designs": len(ids),
+            "legal_scored": sum(v == "scored" for v in st.values()),
+            "illegal": sum(v == "illegal" for v in st.values()), "error": sum(v == "error" for v in st.values()),
+            "errors_by_kind": errs, "best_T_s": best,
+            "illegal_why": {i: (S["designs"][i].get("why") or [])[:6] for i in ids if st[i] == "illegal"}}
 
 
 def share(src_results, campaign, evo=None):

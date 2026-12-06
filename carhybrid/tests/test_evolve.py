@@ -217,3 +217,89 @@ def test_no_legal_car_breeds_from_the_least_illegal(tmp_path, monkeypatch):
     assert picks == {"S2"}
     S["designs"]["S1"]["status"] = S["designs"]["S2"]["status"] = "failed"
     assert EV.tournament(S, "surfaces", np.random.default_rng(0)) is None
+
+
+def test_outcome_separates_design_verdicts_from_errors():
+    """A referee verdict (or the builder's own 'illegal car:' refusal) is a design's; a missing record, a builder
+    crash or refusal (cut_boxes), a failed adaptation are errors that say nothing about the design."""
+    o = EV.outcome
+    assert o(None)[0] == "error" and o(None)[3] == "no_record"
+    assert o({"legal": False, "failed": ["T8.8_x", "P4.y"]})[:3] == ("illegal", ["T8.8_x", "P4.y"], 2)
+    st, why, v, e = o({"legal": False, "failed": None, "why": 'build failed (1): ...\n    raise ValueError("illegal car: '
+                       'the free-form surfaces leave no nose ahead of Ref A")\nValueError: illegal car: the free-form '
+                       'surfaces leave no nose ahead of Ref A\n'})
+    assert st == "illegal" and v == EV.BUILD_ABORT_VIOLATION and why == [
+        "illegal car: the free-form surfaces leave no nose ahead of Ref A"]
+    assert o({"legal": False, "failed": None, "why": "build failed (1): [run_car] ...\ncar refused: exact_zones.cut_boxes "
+              "failed; body left uncut\n"})[::3] == ("error", "engine")
+    assert o({"legal": False, "adapt_failed": True, "failed": ["adapt.py failed (1)"]})[::3] == ("error", "adapt")
+    assert o({"legal": True, "failed": [], "mass": {}})[0] == "legal"
+    S = {"designs": {"A": {"kind": "surfaces", "status": "illegal", "why": ["illegal car: no nose"],
+                           "violation": EV.BUILD_ABORT_VIOLATION, "frames": {}},
+                     "B": {"kind": "surfaces", "status": "illegal", "why": ["a", "b", "c", "d"], "frames": {}},
+                     "C": {"kind": "surfaces", "status": "error", "error": "engine", "frames": {}}}}
+    assert EV.illegal_ranked(S, "surfaces") == ["B", "A"]           # a refused build ranks behind every judged car
+
+
+def _refuse(R, names, why="build failed (1): [run_car] ...\ncar refused: exact_zones.cut_boxes failed; body left uncut\n"):
+    for n in names:
+        (R / n / "rec.json").write_text(json.dumps({"legal": False, "failed": None, "why": why, "mass": None}))
+        (R / n / "result.json").unlink(missing_ok=True)
+
+
+def test_engine_errors_halt_the_campaign_and_never_breed(env):
+    """4 of 6 seeds refused by the engine: the campaign halts (its next generation written but held, exit 3 so the
+    collect job commits it), the refused designs are errors, never parents; a representation with nothing judged
+    gets fresh seeds."""
+    assert EV.init("eh", seeds=3, gens=4, jobs=8, arch="A", adjoint_from=99) == 0
+    S = json.loads((EV.EVO / "eh" / "state.json").read_text())
+    R = fake_results(env, S, lambda gid, k: 233.0 + (int(gid[1:]) % 7))
+    _refuse(R, [c["name"] for c in S["pending"]["cases"]][:4])
+    assert EV.advance(str(R), "0") == EV.EXIT_DONE
+    S = json.loads((EV.EVO / "eh" / "state.json").read_text())
+    assert S["status"] == "halted" and S["pending"]
+    errs = {i for i, d in S["designs"].items() if d["status"] == "error"}
+    assert len(errs) == 4 and all(S["designs"][i]["error"] == "engine" for i in errs)
+    assert S["history"][-1]["error"] == 4 and S["history"][-1]["legal_scored"] == 2
+    held = json.loads((EV.EVO / "batches" / f"{S['pending']['batch']}.json").read_text())
+    assert held and not {p for c in held for p in S["designs"][c["id"]].get("parents") or []} & errs
+    surf = [S["designs"][c["id"]]["op"] for c in held if S["designs"][c["id"]]["kind"] == "surfaces"]
+    assert surf and all(op.startswith("immigrant:") for op in surf)
+
+
+def test_lost_runner_is_retried_once_and_not_judged(env):
+    """A case with no build record (the runner died) is an error, re-run once on its frame; it is never a parent."""
+    assert EV.init("lr", seeds=3, gens=4, jobs=8, arch="A", adjoint_from=99) == 0
+    S = json.loads((EV.EVO / "lr" / "state.json").read_text())
+    R = fake_results(env, S, lambda gid, k: 233.0 + (int(gid[1:]) % 7))
+    c0 = S["pending"]["cases"][0]
+    (R / c0["name"] / "rec.json").unlink()
+    (R / c0["name"] / "result.json").unlink()
+    assert EV.advance(str(R), "0") == EV.EXIT_NEXT
+    S = json.loads((EV.EVO / "lr" / "state.json").read_text())
+    r = S["designs"][c0["id"]]
+    assert r["retries"] == 1 and r["errors"][-1]["kind"] == "no_record"
+    cases = json.loads((EV.EVO / "batches" / f"{S['pending']['batch']}.json").read_text())
+    assert [c["k"] for c in cases if c["id"] == c0["id"]] == [c0["k"]]
+    assert all(c0["id"] not in (S["designs"][c["id"]].get("parents") or []) for c in cases)
+
+
+def test_later_frames_build_the_genome_that_was_built(env):
+    """Lamarck: the written-back genome is what children inherit; every later frame of the design builds the genome
+    that was built first (genome_given), so its frames score one car (a surfaces write-back is not exact)."""
+    assert EV.init("gg", seeds=2, gens=3, jobs=8, arch="A", adjoint_from=99) == 0
+    S = json.loads((EV.EVO / "gg" / "state.json").read_text())
+    R = fake_results(env, S, lambda gid, k: 233.0 + (int(gid[1:]) % 7))
+    c0 = S["pending"]["cases"][0]
+    gid = c0["id"]
+    orig = json.loads((EV.ROOT / S["designs"][gid]["genome"]).read_text())
+    fitted = dict(orig, fitted_from_build=True, fitback={"kind": orig["kind"], "mirror": "union"}, marker=1)
+    (R / c0["name"] / "genome.json").write_text(json.dumps(fitted))
+    assert EV.advance(str(R), "0") == EV.EXIT_NEXT
+    S = json.loads((EV.EVO / "gg" / "state.json").read_text())
+    r = S["designs"][gid]
+    assert json.loads((EV.ROOT / r["genome_given"]).read_text()) == orig
+    assert json.loads((EV.ROOT / r["genome"]).read_text())["marker"] == 1 and r["fitback"]["mirror"] == "union"
+    cases = json.loads((EV.EVO / "batches" / f"{S['pending']['batch']}.json").read_text())
+    mine = [c for c in cases if c["id"] == gid]
+    assert mine and all(c["genome"] == r["genome_given"] for c in mine)

@@ -222,6 +222,7 @@ def toy(world, ablate=()):
     put(GN, "builder", lambda evo=None: None)           # once is enough (each call grew sys.path)
     put(GN, "decode", lambda genes, evo=None: _STUB)
     put(GN, "_support_move", lambda c, rng, evo=None: "support")
+    put(GN, "viability", lambda g, evo=None: (True, {"toy": True}))
     put(GN, "seed", world.seed_genome)
     put(GN, "save", world.save)
     put(GN, "load", world.load)
