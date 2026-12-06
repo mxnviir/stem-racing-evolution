@@ -866,8 +866,8 @@ def _export_mm(mesh, path, fair: bool = False, bridges_left: int = 3) -> dict:
     if m.is_watertight and m.volume < 0:
         m.invert()
     # A very few cars still tear at 1 um (about 4 % of the search range): merging at
-    # 10, 50, and 100 um closes them, far below what any machine here can make.
-    for merge_mm in (1e-3, 1e-2, 5e-2, 1e-1):
+    # 10 and then 50 um closes them, far below what any machine here can make.
+    for merge_mm in (1e-3, 1e-2, 5e-2):
         man = m3.Manifold(m3.Mesh(vert_properties=np.asarray(m.vertices, np.float32),
                                   tri_verts=np.asarray(m.faces, np.uint32))).simplify(merge_mm)
         o = man.to_mesh()

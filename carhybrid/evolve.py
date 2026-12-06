@@ -398,12 +398,13 @@ def bo_children(S, kind, rng, n):
     the elite and the cars that carry its body (earlier BO children of it): a BO over layouts for that body alone."""
     if n <= 0 or S.get("freeze_layout"):
         return []
-    import bo_model as BM
-    import layout_genes as LG
-    import race
     best = (ranked(S, kind, 2) or ranked(S, kind, 1) or [None])[0]
     if best is None:
         return []
+    GN.builder()
+    import bo_model as BM
+    import layout_genes as LG
+    import race
     if S.get("bo_mode") == "champion":
         own = S["designs"][best].get("body_from") or best          # the body's first owner: its BO children share it
         ids = [i for i, r in S["designs"].items() if (i == own or r.get("body_from") == own) and r.get("status") == "scored"
@@ -461,6 +462,8 @@ def bo_children(S, kind, rng, n):
     out = []
     for j in picks:
         c = copy.deepcopy(par)
+        for k in ("support_anchor", "fitted_from_build", "fitback", "seed_check"):
+            c.pop(k, None)
         c["genes"] = [round(float(v), 6) for v in C[j]]
         GN._reframe(c, GN.decode(C[j]))
         # the same prescreen make_child applies: the EI winner's layout can still sit on a broken body
@@ -610,7 +613,7 @@ def ingest(S, Rs, evo):
             r["fitback"] = (gb.get("fitback") or {}) if gb.get("fitted_from_build") else \
                 {"failed": "no write-back: the CSG input kept"}
             fb = r["fitback"]
-            if fb.get("failed") or str(fb.get("mirror", "union")) != "union" or \
+            if fb.get("failed") or str(fb.get("mirror", "union")) not in ("union", "half + cap-free shell") or \
                     (fb.get("centre_plane") or {}).get("frac_air", 0.0) > GN.CENTRE_AIR_MAX:
                 print(f"WARNING {gid}: fitback {json.dumps(fb)[:300]}")
         if pg.exists() and S.get("inheritance", "lamarck") == "baldwin":

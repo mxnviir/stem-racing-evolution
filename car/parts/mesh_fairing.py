@@ -144,35 +144,41 @@ def remesh_file(path, target_edge_mm: float, max_move_mm: float = 0.05, max_edge
     if same and after.edges_unique_length.max() > max_edge_mm:
         # The odd edge survives the remesh (10-17 mm against 8, 1 car in 200). Splitting
         # just those keeps the surface exactly; another size only trades it for slivers.
-        ms.apply_filter("meshing_surface_subdivision_midpoint", iterations=4,
-                        threshold=ml.PureValue(0.9 * max_edge_mm))
-        o = ms.current_mesh()
-        split = trimesh.Trimesh(o.vertex_matrix(), o.face_matrix(), process=False)
-        split.merge_vertices()
-        if split.is_watertight and not split.is_winding_consistent:
-            trimesh.repair.fix_normals(split)
-        if split.is_watertight and split.volume < 0:
-            split.invert()
-        if split.is_volume:
-            after = split
+        try:
+            ms.apply_filter("meshing_surface_subdivision_midpoint", iterations=4,
+                            threshold=ml.PureValue(0.9 * max_edge_mm))
+            o = ms.current_mesh()
+            split = trimesh.Trimesh(o.vertex_matrix(), o.face_matrix(), process=False)
+            split.merge_vertices()
+            if split.is_watertight and not split.is_winding_consistent:
+                trimesh.repair.fix_normals(split)
+            if split.is_watertight and split.volume < 0:
+                split.invert()
+            if split.is_volume:
+                after = split
+        except Exception:
+            pass
     if not same and before.edges_unique_length.max() > max_edge_mm:
         # No size remeshed it cleanly: at least split the raw file's long edges. The surface
         # stays exactly where it was; only the triangles get shorter.
-        ms = ml.MeshSet()
-        ms.add_mesh(ml.Mesh(before.vertices, before.faces))
-        ms.apply_filter("meshing_surface_subdivision_midpoint", iterations=6,
-                        threshold=ml.PureValue(0.9 * max_edge_mm))
-        o = ms.current_mesh()
-        split = trimesh.Trimesh(o.vertex_matrix(), o.face_matrix(), process=False)
-        split.merge_vertices()
-        if split.is_watertight and not split.is_winding_consistent:
-            trimesh.repair.fix_normals(split)
-        if split.is_watertight and split.volume < 0:
-            split.invert()
-        same = (split.is_volume and abs(abs(split.volume) - abs(before.volume)) <= 0.005 * abs(before.volume)
-                and len(split.split(only_watertight=False)) == len(before.split(only_watertight=False)))
-        if same:
-            after = split
+        try:
+            ms = ml.MeshSet()
+            ms.add_mesh(ml.Mesh(before.vertices, before.faces))
+            ms.apply_filter("meshing_surface_subdivision_midpoint", iterations=6,
+                            threshold=ml.PureValue(0.9 * max_edge_mm))
+            o = ms.current_mesh()
+            split = trimesh.Trimesh(o.vertex_matrix(), o.face_matrix(), process=False)
+            split.merge_vertices()
+            if split.is_watertight and not split.is_winding_consistent:
+                trimesh.repair.fix_normals(split)
+            if split.is_watertight and split.volume < 0:
+                split.invert()
+            same = (split.is_volume and abs(abs(split.volume) - abs(before.volume)) <= 0.005 * abs(before.volume)
+                    and len(split.split(only_watertight=False)) == len(before.split(only_watertight=False)))
+            if same:
+                after = split
+        except Exception:
+            pass
     # The remesh can make slivers out of a body that had few: sharp cut creases on a fine
     # body (Part 1, 2026-11-10: 0.88 % in, 12.4 % out at 0.3 mm). A closed input with no
     # long edge is a candidate too; the file keeps whichever has fewer.

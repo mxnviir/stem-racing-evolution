@@ -15,7 +15,7 @@ memcap_enter() {
   trap memcap_report EXIT
   [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || return 0
   [ -f /sys/fs/cgroup/cgroup.controllers ] || { echo "::warning::memcap: no cgroup v2, $tag not capped"; return 0; }
-  grep -qw memory /sys/fs/cgroup/cgroup.subtree_control || echo +memory | sudo tee /sys/fs/cgroup/cgroup.subtree_control > /dev/null
+  grep -qw memory /sys/fs/cgroup/cgroup.subtree_control || echo +memory | sudo tee /sys/fs/cgroup/cgroup.subtree_control > /dev/null || true
   local cg=/sys/fs/cgroup/carhybrid_$tag
   if sudo mkdir -p "$cg" && echo $((ram * 1073741824)) | sudo tee "$cg/memory.max" > /dev/null \
      && echo $((swap * 1073741824)) | sudo tee "$cg/memory.swap.max" > /dev/null \
