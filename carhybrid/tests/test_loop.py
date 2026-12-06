@@ -119,6 +119,47 @@ def test_zero_metric_and_box_damping():
     assert float(np.dot(d_damp, g_ill)) < 0.0
 
 
+def test_direction_box_room_is_from_x_and_keeps_rms():
+    """step_mm: the shortest step stays in the box from THIS x (room 1 - x_j, not 1), and a unit of the direction is
+    still 1 mm RMS of surface motion (bounded numbers at their room, the rest re-solved; never a uniform rescale)."""
+    M, area = np.eye(2), 4.0                                 # metric I: damping can not change the direction
+    g = np.array([-1.0, 0.1])                                # wants +x0 strongly: d ~ (1.99, -0.2)
+    x = np.array([0.6, 0.0])
+    s = 0.25                                                 # the shortest step (0.5 r, r = 0.5 mm)
+    info = {}
+    d = LP.direction(g, M, area, x, step_mm=s, info=info)
+    assert d @ M @ d / area == pytest.approx(1.0)            # 1 mm RMS per unit, exactly
+    assert np.all(np.abs(x + s * d) <= 1.0 + 1e-12)          # inside the box at the shortest step
+    assert d[0] == pytest.approx((1.0 - 0.6) / s)            # bounded at its room: reaches the face, not past it
+    assert d[1] == pytest.approx(-np.sqrt(4.0 - d[0] ** 2)) and float(d @ g) < 0
+    assert info["n_bounded"] == 1
+    # the old cap (|d| <= 1 / s whatever x) let x0 + s d0 = 1.1: clipped
+    assert 0.6 + s * min(1.99, 1 / s) > 1.0
+    # nothing near a face: the plain metric direction, untouched
+    d0 = LP.direction(g, M, area, np.zeros(2), step_mm=s)
+    assert np.allclose(d0, -g / np.linalg.norm(g) * 2.0)
+    # a box report of the steps: none clipped at the shortest, the longer ones meet the face
+    rep = {a: LP.box_report(x, d, a, 0.5, M, area) for a in (0.5, 1.0, 2.0)}
+    assert rep[0.5]["n_clipped"] == 0 and rep[0.5]["moved_mm"] == pytest.approx(0.25)
+    assert rep[1.0]["n_clipped"] == 1 and rep[1.0]["moved_mm"] < 0.5
+    assert LP.shortest_step_mm({"radius_mm": None}) == pytest.approx(0.5 * LP.RADIUS0_MM)
+
+
+def test_direction_box_at_a_later_x_with_damping():
+    """An ill-conditioned metric at x != 0: damping first, then bounds; every number inside at the shortest step."""
+    rng = np.random.default_rng(1)
+    n = 30
+    v = rng.standard_normal(25); v /= np.linalg.norm(v)
+    M = np.zeros((n, n)); M[:25, :25] = 50.0 * (np.eye(25) - 0.999 * np.outer(v, v))   # a near-null mode along v
+    g = rng.standard_normal(n)
+    x = rng.uniform(-0.95, 0.95, n)
+    for s in (0.25, 0.5, 1.0):
+        d = LP.direction(g, M, 100.0, x, step_mm=s)
+        assert d is not None and d @ M @ d / 100.0 == pytest.approx(1.0)
+        assert np.all(x + s * d <= 1 + 1e-9) and np.all(x + s * d >= -1 - 1e-9)
+        assert float(d @ g) < 0 and np.all(d[25:] == 0)      # descent; zero-metric numbers held
+
+
 def test_direction_active_set_and_fixed():
     M, g = np.eye(4), np.array([-1.0, 1.0, -1.0, 1.0])     # descent pushes +, -, +, -
     x = np.array([1.0, -1.0, 0.0, 0.0])                     # first two at the faces they are pushed into
@@ -133,13 +174,14 @@ def test_direction_active_set_and_fixed():
 def test_adjoint_run(env, capsys):
     rng = np.random.default_rng(3)
     g0 = rng.standard_normal(N) * 1e-3
-    # ---- init -> grad 0 on a hosted runner (bg_div 4.5)
+    # ---- init -> grad 0 on a hosted runner: the coarse steady state (DECISIONS §6h)
     assert LP.main(["init", "team", GRID]) == 0
     assert "NEXT_BATCH=loop_adjoint_0_grad_1" in capsys.readouterr().out
     A = arm(env)
     (c,) = batch(env, A)
     assert c == {"name": "loop_adjoint_0_grad_1_g", "type": "fine_adjoint", "layout": "team", "u": "zero", "k": 0,
-                 "bg_div": 4.2, "grid": GRID, "runner": "hosted"}
+                 "bg_div": LP.BG_DIV_HOSTED_COARSE, "grid": GRID, "runner": "hosted", "state": "coarse",
+                 "state_iters": LP.COARSE_ITERS}
     assert A["radius_mm"] == 0.5 and A["n"] == N
     # ---- grad 0 -> line 0: direction -g at 1 mm RMS, candidates a r d, frames 0 and 1, base included
     assert advance(env, write_grad(env, A, g0)) == 0
@@ -221,14 +263,47 @@ def test_pooled_noise_blocks_a_lucky_pair(env):
     assert h["accepted"] is None and h["candidates"]["a1"]["se_s"] == pytest.approx(LP.noise_s(arm(env)) / np.sqrt(2))
 
 
-def test_gate_retries_then_stop(env):
+def test_gate_retries_then_stop(env, capsys):
     assert LP.main(["init", "team", GRID]) == 0
-    for k in (0, 1, 2):
+    for k in range(LP.GATE_RETRIES + 1):
         A = arm(env)
         (c,) = batch(env, A)
         assert c["k"] == k
         code = advance(env, write_grad(env, A, np.ones(N), summary={"F3_pass": False}))
-    assert code == 3 and "F3" in arm(env)["stop_reason"]
+    assert code == 3 and "F3" in arm(env)["stop_reason"] and arm(env)["stopped_on_failure"]
+    assert "::error::" in capsys.readouterr().out
+
+
+def test_grad_failures_another_frame_cannot_fix_stop_at_once(env):
+    """Fail fast (no blind retries): a refused / illegal car at x, a stalled GMRES and DAFoam killed for memory stop
+    the arm on the first grad stage; one grad batch only."""
+    stall = {"F3_pass": False, "gmres": {"D": {"converged": False, "iterations": 6000, "relative_drop": 0.90}}}
+    for kind, setup in (("build", lambda c: (c / "rec.json").write_text(json.dumps(
+                             {"legal": False, "why": "build failed (1): car refused: exact_zones.cut_boxes failed"}))),
+                        ("stalled", lambda c: (c / "fine_adjoint.json").write_text(json.dumps(stall))),
+                        ("memory", lambda c: (c / "dafoam.log").write_text("=== key lines\nKilled\n"))):
+        assert LP.main(["init", "team", GRID, "--arm", kind]) == 0
+        A = arm(env, kind)
+        R = results_dir(env, A)
+        c = R / A["pending_cases"][0]
+        c.mkdir()
+        if kind == "memory":
+            (c / "rec.json").write_text(json.dumps({"legal": True, "mass": {"race_mass_g": 75.0}}))
+            (c / "fine_adjoint.json").write_text(json.dumps({"F3_pass": None, "resources": {"peak_GB_dafoam": 12.0}}))
+        setup(c)
+        assert advance(env, R, "--arm", kind) == 3
+        A = arm(env, kind)
+        assert A["status"] == "stopped" and f"grad {kind}" in A["stop_reason"] and A["stopped_on_failure"]
+        assert A["batch_seq"] == 1                           # nothing re-issued
+
+
+def test_lost_grad_job_is_retried_once(env):
+    assert LP.main(["init", "team", GRID]) == 0
+    A = arm(env)
+    results_dir(env, A)                                      # the folder exists, the case's does not
+    assert advance(env, env / "results" / A["pending"]) == 0
+    A = arm(env)
+    assert A["stage"] == "grad" and A["grad_k"] == 1 and A["history"][-1]["gate_kind"] == "lost"
 
 
 def test_gate_failure_with_gradient_at_x_goes_on(env):
@@ -284,9 +359,10 @@ def test_illegal_candidates_mean_too_big(env):
 def test_aws_backend_exit_code(env):
     assert LP.main(["init", "team", GRID, "--grad-backend", "aws"]) == LP.EXIT_AWS
     (c,) = batch(env, arm(env))
-    assert c["bg_div"] == 12.889 and c["runner"] == "aws"
-    with pytest.raises(SystemExit):
-        LP.main(["init", "team", GRID, "--arm", "x", "--grad-bg-div", "12.889"])   # github backend: too big
+    assert c["bg_div"] == 12.889 and c["runner"] == "aws" and "state" not in c   # the score's own state
+    with pytest.raises(SystemExit):                                              # github, score state: too big
+        LP.main(["init", "team", GRID, "--arm", "x", "--grad-state", "score", "--grad-bg-div", "12.889"])
+    assert LP.main(["init", "team", GRID, "--arm", "y", "--grad-bg-div", "12.889"]) == LP.EXIT_NEXT  # coarse state
 
 
 def test_two_arms_have_their_own_files(env, monkeypatch):

@@ -134,9 +134,12 @@ class Model:
         self.gR = MapGP(noise_prior=(np.log(1e-3), 1.0)).fit(np.array([r["genes"] for r in rr], float),
                                                              [r["T"] - l for r, l in zip(rr, res)], seed=seed + 3) \
             if len(rr) >= 4 else None
-        # P(usable): a timed car 1, a car the builder or referee refused 0; a job / infrastructure failure (legal None,
-        # no T) says nothing about the layout and is left out (audit 2026-11-29)
-        fr_ = [r for r in rows if r.get("genes") is not None and (r.get("T") is not None or r.get("legal") is not None)]
+        # P(usable): a timed car 1, a car the referee judged illegal 0; a job / infrastructure failure (legal None,
+        # no T) says nothing about the layout and is left out (audit 2026-11-29), and so is an engine failure (a
+        # builder crash or refusal, a failed CFD export or score: bo.py "engine_failure", 2026-12-05) - a bug is not a
+        # property of the layout, and fed as 0 it steered the search away from layouts that are fine
+        fr_ = [r for r in rows if r.get("genes") is not None and not r.get("engine_failure")
+               and (r.get("T") is not None or r.get("legal") is not None)]
         Xf = np.array([r["genes"] for r in fr_], float).reshape(len(fr_), -1)
         yf = np.array([1.0 if r.get("T") is not None else 0.0 for r in fr_])
         self.gF = MapGP(noise_prior=(np.log(0.1), 1.0)).fit(Xf, yf, seed=seed + 4) if 0 < yf.sum() < len(yf) else None
