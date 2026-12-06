@@ -1,6 +1,6 @@
-# Integration sweep: claude/geo-fix-engine @ 2fbd7038
+# Integration sweep: claude/geo-fix-engine @ e9b42cc3
 
-29 of 53 legal, 1 refused
+33 of 53 legal, 1 refused
 
 | car | verdict | failed / why | car_g | lead_g | build s | cut (tol, e) | slivers | det. mg |
 |---|---|---|---|---|---|---|---|---|
@@ -34,7 +34,7 @@
 | evo_S0006 | illegal | P4.load_front_foam_bearing, block_body_inside_official_block | 52.407 | 0.00 | 429 | None | 0 |  |
 | rnd_R00 | illegal | P4.fit_rear_clear_of_chamber_wall, P4.rw_supported, attached_rwing | 43.215 | 4.98 | 649 | None | 0 |  |
 | rnd_R01 | LEGAL |  | 45.899 | 2.30 | 254 | None | 0 |  |
-| rnd_R02 | illegal | P4.fit_rear_clear_of_chamber_wall | 46.567 | 1.63 | 320 | None | 1 |  |
+| rnd_R02 | LEGAL |  | 47.003 | 1.20 | 281 | None | 1 |  |
 | rnd_R03 | LEGAL |  | 52.119 | 0.00 | 1997 | None | 0 |  |
 | rnd_R04 | illegal | P4.fit_rear_clear_of_chamber_wall, team_halo_walled | 43.571 | 4.63 | 348 | None | 0 |  |
 | rnd_R05 | illegal | P4.rw_supported, attached_rwing | 49.180 | 0.00 | 814 | None | 0 |  |
@@ -44,16 +44,16 @@
 | rnd_R09 | LEGAL |  | 54.973 | 0.00 | 327 | None | 0 |  |
 | rnd_R10 | illegal | P4.fit_rear_clear_of_chamber_wall, P4.rw_supported, attached_rwing | 44.508 | 3.69 | 651 | None | 0 |  |
 | rnd_R11 | LEGAL |  | 49.256 | 0.00 | 650 | None | 1 |  |
-| rnd_R12 | illegal | P4.fit_rear_clear_of_chamber_wall | 44.813 | 3.39 | 468 | None | 0 |  |
+| rnd_R12 | LEGAL |  | 44.979 | 3.22 | 656 | None | 0 |  |
 | rnd_R13 | LEGAL |  | 46.271 | 1.93 | 2136 | None | 0 |  |
-| rnd_R14 | illegal | P4.fit_rear_clear_of_chamber_wall | 45.638 | 2.56 | 873 | None | 1 |  |
+| rnd_R14 | LEGAL |  | 46.087 | 2.11 | 1195 | None | 1 |  |
 | rnd_R15 | LEGAL |  | 51.210 | 0.00 | 315 | None | 0 |  |
 | rnd_R17 | LEGAL |  | 48.100 | 0.10 | 457 | None | 0 |  |
-| rnd_R18 | illegal | P4.fit_rear_clear_of_chamber_wall | 44.806 | 3.39 | 306 | None | 0 |  |
+| rnd_R18 | LEGAL |  | 44.998 | 3.20 | 302 | None | 0 |  |
 | rnd_R19 | illegal | P4.rw_supported, attached_rwing, team_halo_walled | 43.254 | 4.95 | 1827 | None | 0 |  |
 | rnd_R20 | illegal | P4.rw_supported, attached_rwing | 39.888 | 8.31 | 777 | None | 0 |  |
 | rnd_R21 | LEGAL |  | 50.246 | 0.00 | 796 | None | 2 |  |
 | rnd_R22 | illegal | P4.rw_supported, attached_rwing | 43.466 | 4.73 | 1109 | None | 0 |  |
 | rnd_R23 | LEGAL |  | 52.011 | 0.00 | 228 | None | 0 |  |
-| team_finalist | illegal | machined_min_wall, team_halo_walled | 50.680 | 0.00 | 2012 | None | None |  |
+| team_finalist | illegal | manufactured_files_measurable | 50.680 | 0.00 | 1576 | None | None |  |
 | team_search | LEGAL |  | 50.680 | 0.00 | 1336 | None | 1 | 0.0 |

@@ -213,7 +213,7 @@
       "min_machined_wall_mm": 0.9935445705195889,
       "skin_lo_mm": -8.0,
       "cut_attempts": 1,
-      "cut_s": 3.14,
+      "cut_s": 3.52,
       "cut_exact_new_zones": true,
       "cut_exact_tol_e": [
         2e-07,
@@ -233,7 +233,7 @@
     "body_targets_g": [
       20.6309342129517
     ],
-    "car_mass_error_g": -3.40535134687376,
+    "car_mass_error_g": -3.2396189230462227,
     "sized": false,
     "mass_converged": null
   },
@@ -260,11 +260,11 @@
     "tethers": 0.1604115988881882
   },
   "mass": {
-    "total_g": 65.94464865312625,
-    "competition_mass_g": 44.79464865312625,
-    "com_x_mm": 148.99356017431265,
-    "com_z_mm": 25.630195498814967,
-    "manufactured_mass_g": 44.79464865312624
+    "total_g": 66.11038107695379,
+    "competition_mass_g": 44.96038107695379,
+    "com_x_mm": 149.05957795211555,
+    "com_z_mm": 25.5981610672125,
+    "manufactured_mass_g": 44.96038107695378
   },
   "manufactured": {},
   "mass_report": {
@@ -666,9 +666,9 @@
         "note": "100.0% of the 3 mm annulus is solid"
       },
       "T3.6_mass": {
-        "margin": -3.205351346873762,
+        "margin": -3.03961892304622,
         "pass": false,
-        "note": "44.79 g incl. 0.00 g ballast (as manufactured)"
+        "note": "44.96 g incl. 0.00 g ballast (as manufactured)"
       },
       "T7.13_front_claw_clearance": {
         "margin": 0.0,
@@ -941,9 +941,9 @@
         "note": "margin +0.000"
       },
       "P4.T7.12.1_rear_support_in_cylinder": {
-        "margin": 2.114885468385486,
+        "margin": 2.1233170150812466,
         "pass": true,
-        "note": "margin +2.115"
+        "note": "margin +2.123"
       },
       "P4.T3.7_rear_support_clearance": {
         "margin": 0.6233243942260742,
@@ -956,14 +956,14 @@
         "note": "margin +0.623"
       },
       "P4.load_rear_arm_stress": {
-        "margin": 4.387662799954349,
+        "margin": 3.7162127865563157,
         "pass": true,
-        "note": "margin +4.388"
+        "note": "margin +3.716"
       },
       "P4.load_rear_saddle_stress": {
-        "margin": 11.925905666571877,
+        "margin": 14.734068568281574,
         "pass": true,
-        "note": "margin +11.926"
+        "note": "margin +14.734"
       },
       "P4.load_rear_stub_stress": {
         "margin": 12.22212509163155,
@@ -971,19 +971,19 @@
         "note": "margin +12.222"
       },
       "P4.load_rear_disc_stress": {
-        "margin": 9.843958485237243,
+        "margin": 7.491640046156165,
         "pass": true,
-        "note": "margin +9.844"
+        "note": "margin +7.492"
       },
       "P4.load_rear_bearing_sag": {
-        "margin": 0.08770077827880716,
+        "margin": 0.06929496596501689,
         "pass": true,
-        "note": "margin +0.088"
+        "note": "margin +0.069"
       },
       "P4.load_rear_foam_bearing": {
-        "margin": 0.3114219804219588,
+        "margin": 0.36799538629537115,
         "pass": true,
-        "note": "margin +0.311"
+        "note": "margin +0.368"
       },
       "P4.fit_rear_one_piece": {
         "margin": 0.0,
@@ -996,9 +996,9 @@
         "note": "margin +0.000"
       },
       "P4.fit_rear_arm_reaches_disc": {
-        "margin": 3.720788426697254,
+        "margin": 3.9832884266972535,
         "pass": true,
-        "note": "margin +3.721"
+        "note": "margin +3.983"
       },
       "P4.fit_rear_disc_in_rim": {
         "margin": 1.2200000000000006,
@@ -1016,24 +1016,24 @@
         "note": "margin +0.623"
       },
       "P4.machining_rear_foam_over_slot": {
-        "margin": 4.326950000000001,
+        "margin": 4.032680000000002,
         "pass": true,
-        "note": "margin +4.327"
+        "note": "margin +4.033"
       },
       "P4.fit_rear_flush_with_the_underside": {
-        "margin": 0.14293349199787073,
+        "margin": 0.13883753735230328,
         "pass": true,
-        "note": "margin +0.143"
+        "note": "margin +0.139"
       },
       "P4.machining_rear_slot_cut_from_below": {
-        "margin": 0.19643000000000016,
+        "margin": 0.18653000000000014,
         "pass": true,
-        "note": "margin +0.196"
+        "note": "margin +0.187"
       },
       "P4.fit_rear_clear_of_chamber_wall": {
-        "margin": -0.0043,
-        "pass": false,
-        "note": "margin -0.004"
+        "margin": 0.0,
+        "pass": true,
+        "note": "margin +0.000"
       },
       "P4.T8.2_nose_cone_overhang": {
         "margin": 16.172212219238283,
@@ -1283,9 +1283,8 @@
     },
     "summary": {
       "n_checks": 193,
-      "n_failed": 2,
+      "n_failed": 1,
       "failed": [
-        "P4.fit_rear_clear_of_chamber_wall",
         "T3.6_mass"
       ]
     }
@@ -1294,6 +1293,6 @@
     "judged_body_half_stl": "9149800942917c6513309b50ee0ac8a29923ada262f128ac28276d7b3c338a43"
   },
   "recommendations": [
-    "FIX LEGALITY FIRST: T3.6_mass, P4.fit_rear_clear_of_chamber_wall."
+    "FIX LEGALITY FIRST: T3.6_mass."
   ]
 }

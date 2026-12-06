@@ -213,7 +213,7 @@
       "min_machined_wall_mm": 0.8279522153316066,
       "skin_lo_mm": -8.0,
       "cut_attempts": 1,
-      "cut_s": 3.52,
+      "cut_s": 2.92,
       "cut_exact_new_zones": true,
       "cut_exact_tol_e": [
         2e-07,
@@ -233,7 +233,7 @@
     "body_targets_g": [
       22.858364597100827
     ],
-    "car_mass_error_g": -1.656652473295793,
+    "car_mass_error_g": -1.2211177653212932,
     "sized": false,
     "mass_converged": null
   },
@@ -260,11 +260,11 @@
     "tethers": 0.15678293944145064
   },
   "mass": {
-    "total_g": 67.6933475267042,
-    "competition_mass_g": 46.543347526704196,
-    "com_x_mm": 156.74868826582082,
-    "com_z_mm": 24.613689576653936,
-    "manufactured_mass_g": 46.54334752670421
+    "total_g": 68.12888223467871,
+    "competition_mass_g": 46.97888223467871,
+    "com_x_mm": 156.9376243834869,
+    "com_z_mm": 24.549150283727617,
+    "manufactured_mass_g": 46.97888223467871
   },
   "manufactured": {},
   "mass_report": {
@@ -666,9 +666,9 @@
         "note": "100.0% of the 3 mm annulus is solid"
       },
       "T3.6_mass": {
-        "margin": -1.4566524732957902,
+        "margin": -1.0211177653212928,
         "pass": false,
-        "note": "46.54 g incl. 0.00 g ballast (as manufactured)"
+        "note": "46.98 g incl. 0.00 g ballast (as manufactured)"
       },
       "T7.13_front_claw_clearance": {
         "margin": 0.0,
@@ -956,14 +956,14 @@
         "note": "margin +0.623"
       },
       "P4.load_rear_arm_stress": {
-        "margin": 10.124873657953621,
+        "margin": 13.369991515107861,
         "pass": true,
-        "note": "margin +10.125"
+        "note": "margin +13.370"
       },
       "P4.load_rear_saddle_stress": {
-        "margin": 11.848368745555094,
+        "margin": 14.616927919896192,
         "pass": true,
-        "note": "margin +11.848"
+        "note": "margin +14.617"
       },
       "P4.load_rear_stub_stress": {
         "margin": 12.22212509163155,
@@ -971,19 +971,19 @@
         "note": "margin +12.222"
       },
       "P4.load_rear_disc_stress": {
-        "margin": 4.131185133183193,
+        "margin": 7.491640046156165,
         "pass": true,
-        "note": "margin +4.131"
+        "note": "margin +7.492"
       },
       "P4.load_rear_bearing_sag": {
-        "margin": 0.05941089192233526,
+        "margin": 0.07739981115592379,
         "pass": true,
-        "note": "margin +0.059"
+        "note": "margin +0.077"
       },
       "P4.load_rear_foam_bearing": {
-        "margin": 0.32738637915833824,
+        "margin": 0.37917046541083677,
         "pass": true,
-        "note": "margin +0.327"
+        "note": "margin +0.379"
       },
       "P4.fit_rear_one_piece": {
         "margin": 0.0,
@@ -1016,24 +1016,24 @@
         "note": "margin +0.623"
       },
       "P4.machining_rear_foam_over_slot": {
-        "margin": 4.878580000000002,
+        "margin": 4.617420000000002,
         "pass": true,
-        "note": "margin +4.879"
+        "note": "margin +4.617"
       },
       "P4.fit_rear_flush_with_the_underside": {
-        "margin": 0.13846716312066362,
+        "margin": 0.13857096707082447,
         "pass": true,
-        "note": "margin +0.138"
+        "note": "margin +0.139"
       },
       "P4.machining_rear_slot_cut_from_below": {
-        "margin": 0.18775999999999798,
+        "margin": 0.18775999999999976,
         "pass": true,
         "note": "margin +0.188"
       },
       "P4.fit_rear_clear_of_chamber_wall": {
-        "margin": -0.001,
-        "pass": false,
-        "note": "margin -0.001"
+        "margin": 0.0,
+        "pass": true,
+        "note": "margin +0.000"
       },
       "P4.T8.2_nose_cone_overhang": {
         "margin": 7.236506080627443,
@@ -1268,9 +1268,8 @@
     },
     "summary": {
       "n_checks": 190,
-      "n_failed": 2,
+      "n_failed": 1,
       "failed": [
-        "P4.fit_rear_clear_of_chamber_wall",
         "T3.6_mass"
       ]
     }
@@ -1279,6 +1278,6 @@
     "judged_body_half_stl": "4c20aeb29fba48dcefcd55ae6a1f5f71232ee92e305dd0ff35172fcf7787c18f"
   },
   "recommendations": [
-    "FIX LEGALITY FIRST: T3.6_mass, P4.fit_rear_clear_of_chamber_wall."
+    "FIX LEGALITY FIRST: T3.6_mass."
   ]
 }

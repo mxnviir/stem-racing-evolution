@@ -4,13 +4,12 @@
  "search_args_had_no_joints": true,
  "support": "engine",
  "cmd": "/opt/hostedtoolcache/Python/3.11.18/x64/bin/python -W ignore /home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_c... --out /home/runner/work/stem-racing-evolution/stem-racing-evolution/out/team_finali... --W 138.0 --x-front 55.4 --d-halo 23.2 --rear-mm 63.8 --skin-mm 0.0 --cargo-json {\"x_start_m\": 0.09440000000000001, \"z_base_m\": 0.014, \"flip\": false, \"prefer\"... --tether-json [5.0, 5.0] --body-json {\"st_b\": [11.0, 13.24, 16.53, 18.0, 17.79, 17.15, 15.91, 14.0], \"st_zt\": [24.... --nose-json {\"length_mm\": 39.4, \"k\": 0.5, \"p\": 2.5, \"tip_z_mm\": 10.0, \"blend_after_ref_a_... --fwing-json {\"pieces\": 2, \"chord_mm\": 15.3, \"te_gap_mm\": 6.0, \"z_mm\": 8.0, \"tip_y_mm\": 36... --rwing-json {\"chord_mm\": 15.3, \"t_mm\": 2.3, \"half_span_mm\": 25.5, \"x_le_mm\": 3.5, \"lift_m... --support engine --support-json {\"chord_mm\": 12.0, \"t_mm\": 2.0, \"taper\": 1.0, \"fillet_mm\": 2.5, \"saddle_h_mm\"... --freeform-json {\"nu\": 24, \"nv\": 9, \"nw\": 12, \"top\": [11.354238117595813, 11.354238117595813,...",
- "build_s": 2012,
+ "build_s": 1576,
  "rc": 0,
- "run_car_log_tail": "[run_car 08:05:32] 1-2 BODY + PARTS: parametric body sized against the manufactured parts [peak 0.0 GB]\n[run_car 08:14:42]   nose: printed ahead of x 37.00 mm (attachment), foam 2.40 mm to Ref A, tenon yes [peak 0.7 GB]\n[run_car 08:34:21]   pass 1: body 25.576 g, car 50.426 g (+2.226); joints supports +0.00, fwing +0.00, rwing +0.00, tethers +0.21, nose +0.00; supports each [np.float64(2.38), np.float64(1.86)] [peak 11.4 GB]\n[run_car 08:34:21]   fixed skin, not sized: car 50.426 g as built [peak 11.4 GB]\n[run_car 08:35:47] 3 LEGAL [peak 11.4 GB]\n[run_car 08:39:02] done: {'n_checks': 203, 'n_failed': 2, 'failed': ['machined_min_wall', 'team_halo_walled']} [peak 11.4 GB]\n",
+ "run_car_log_tail": "[run_car 10:50:09] 1-2 BODY + PARTS: parametric body sized against the manufactured parts [peak 0.0 GB]\n[run_car 10:57:15]   nose: printed ahead of x 37.00 mm (attachment), foam 2.40 mm to Ref A, tenon yes [peak 0.7 GB]\n[run_car 11:14:05]   pass 1: body 25.576 g, car 50.559 g (+2.359); joints supports +0.00, fwing +0.00, rwing +0.00, tethers +0.21, nose +0.00; supports each [np.float64(2.38), np.float64(1.86)] [peak 10.5 GB]\n[run_car 11:14:05]   fixed skin, not sized: car 50.559 g as built [peak 10.5 GB]\n[run_car 11:15:42] 3 LEGAL [peak 10.5 GB]\n[run_car 11:16:25] done: {'n_checks': 171, 'n_failed': 1, 'failed': ['manufactured_files_measurable']} [peak 10.5 GB]\n",
  "legal_layout_car_judge": false,
  "failed": [
-  "machined_min_wall",
-  "team_halo_walled"
+  "manufactured_files_measurable"
  ],
  "rec_mass": {
   "nose_split": {
@@ -18,15 +17,15 @@
    "foam_len_mm": 2.3999999999999986,
    "decided_by": "attachment",
    "foam_g": 0.10765769895264742,
-   "printed_g": 4.908264595447385
+   "printed_g": 4.908264581550103
   },
-  "car_g": 50.67962852386781,
+  "car_g": 50.67962532296247,
   "foam_g": 25.6059164364917,
   "lead_g": 0.0,
   "lead_cap_g": 16.90690571467978,
-  "race_mass_g": 71.82962852386781,
-  "com_x_car_mm": 160.67623536158993,
-  "com_z_mm": 23.25187665055185,
+  "race_mass_g": 71.82962532296247,
+  "com_x_car_mm": 160.67623231628775,
+  "com_z_mm": 23.251875410139657,
   "items": {
    "foam": [
     25.606,
@@ -66,22 +65,20 @@
   }
  },
  "summary": {
-  "n_checks": 203,
-  "n_failed": 2,
+  "n_checks": 171,
+  "n_failed": 1,
   "failed": [
-   "machined_min_wall",
-   "team_halo_walled"
+   "manufactured_files_measurable"
   ]
  },
  "failed_all": [
-  "machined_min_wall",
-  "team_halo_walled"
+  "manufactured_files_measurable"
  ],
  "checks": {
   "T8.6.1_front_span": {
-   "margin": 2.1630448215004563,
+   "margin": 2.096323335024273,
    "pass": true,
-   "note": "two segments of 27.16 mm (centre break to y 9.31)"
+   "note": "two segments of 27.10 mm (centre break to y 9.38)"
   },
   "T8.6.2_front_chord_min": {
    "margin": 0.2999992370605469,
@@ -174,9 +171,9 @@
    "note": "length, width, height [50.0, 25.0, 15.19] mm (y 0.00 to 12.50); official [50.0, 25.0, 15.19] mm (file y -12.50 to 0.00)"
   },
   "nose_has_tenon": {
-   "margin": 0.0,
+   "margin": 4.0,
    "pass": true,
-   "note": "tenon glued in a pocket from the bottom, face glued at x_cut (nose_split)"
+   "note": "tenon 8.00 mm into the foam, in a pocket from the bottom"
   },
   "T4.1_single_body": {
    "margin": 0.0,
@@ -199,9 +196,9 @@
    "note": "100.0% of the 3 mm annulus is solid"
   },
   "T3.6_mass": {
-   "margin": 2.4255135680038222,
+   "margin": 2.559490435429808,
    "pass": true,
-   "note": "50.43 g incl. 0.00 g ballast (as manufactured)"
+   "note": "50.56 g incl. 0.00 g ballast (as manufactured)"
   },
   "T7.13_front_claw_clearance": {
    "margin": 0.0,
@@ -213,152 +210,31 @@
    "pass": true,
    "note": "0 of 564 claw points blocked"
   },
-  "T7.9.1_zone_clear": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "nothing in the zone"
-  },
-  "T7.9.2_zone_clear": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "nothing in the zone"
-  },
-  "T7.9.3_zone_clear": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "nothing in the zone"
-  },
-  "T7.9.4_zone_clear": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "nothing in the zone"
-  },
-  "block_body_inside_official_block": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "0.0 mm3 outside the block"
-  },
-  "T5.5_chamber_clear": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "nothing in the chamber"
-  },
-  "T4.2_cargo_inside_body": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "0.3 mm3 missing"
-  },
-  "T4.2_cargo_between_axles": {
-   "margin": 39.00000038146973,
-   "pass": true,
-   "note": "39.0 mm behind the front axle, 39.0 mm ahead of the rear"
-  },
-  "T4.4.4_pocket_floor": {
-   "margin": 0.49989110120534264,
-   "pass": true,
-   "note": "within 0.000 mm of 24.0 mm; tops [24.0, 24.0, 24.0, 24.0, 24.0, 24.0, 24.0, 24.0] at x 70.6/110.6, pocket x 62.6-112.6"
-  },
-  "T4.4.4_halo_fits_pocket": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "0.0 mm3 of one half of the halo in the foam"
-  },
-  "T1.22_ballast_container_enclosed": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "0.6 of 597 mm3 of the 1.0 mm shell round the ballast container is not body"
-  },
-  "T4.4.2_halo_seen_from_front": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "clear"
-  },
-  "T4.4.2_halo_seen_from_side": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "clear"
-  },
-  "T4.4.3_halo_seen_from_top": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "clear"
-  },
-  "T8.7_front_wing_clear_air_all_parts": {
-   "margin": 0.5098910665438323,
-   "pass": true,
-   "note": "5.51 mm to nose"
-  },
-  "T9.6_rear_wing_clear_air_all_parts": {
-   "margin": 0.22901776128543183,
-   "pass": true,
-   "note": "5.23 mm to rwing_support_0"
-  },
-  "T4.6_logo_decal_room": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "30 x 15 mm decal fits on the side"
-  },
-  "T4.7_team_number_room": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "8 mm number fits ahead of the halo"
-  },
-  "T6.1_tether_line_clear": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "line at z 6.00 mm clear from nose to tail"
-  },
-  "fit_printed_parts_clear_of_foam": {
-   "margin": 0.0,
-   "pass": true,
-   "note": "no overlap"
-  },
-  "mesh_longest_edge": {
-   "margin": 6.6623165756017455,
-   "pass": true,
-   "note": "1.3 mm"
-  },
-  "mesh_slivers_body": {
-   "margin": 3.1244033737985744,
-   "pass": true,
-   "note": "0.88 % of faces under 5 deg"
-  },
-  "mesh_slivers_printed": {
-   "margin": 11.497871059309277,
-   "pass": true,
-   "note": "0.50 % of faces under 5 deg in printed_support_front"
-  },
-  "P4.printed_min_wall": {
-   "margin": -0.9983429168661194,
-   "pass": true,
-   "note": "NOT GATING (validation pending): 0.002 mm in printed_front_assembly at [37.17, 2.91, 23.04] (print minimum 1.0 mm)",
-   "pass_": false
-  },
-  "machined_min_wall": {
-   "margin": -2.9922597741373527,
+  "manufactured_files_measurable": {
+   "margin": -1.0,
    "pass": false,
-   "note": "0.008 mm at [70.15, -12.51, 25.25] (machining minimum 3.0 mm)"
+   "note": "not a solid: printed_support_front"
   }
  },
  "mass": {
-  "total_g": 72.01000549824636,
-  "competition_mass_g": 50.86000549824636,
-  "com_x_mm": 160.7369813543635,
-  "com_z_mm": 23.253641666069623,
-  "manufactured_mass_g": 50.42551356800382
+  "total_g": 72.01000229734103,
+  "competition_mass_g": 50.860002297341026,
+  "com_x_mm": 160.73697820800686,
+  "com_z_mm": 23.253640405594872,
+  "manufactured_mass_g": 50.55949043542981
  },
  "manufactured": {
   "machined_body": {
    "file": "/home/runner/work/stem-racing-evolution/stem-racing-evolution/out/team_finalist/evo/manufacture/machined_body.stl",
-   "g": 24.91658553521757,
-   "max_edge_mm": 1.3376834243982547,
-   "faces_under_5deg_pct": 0.8755966262014254
+   "g": 25.050488478774042,
+   "max_edge_mm": 1.3470726969920435,
+   "faces_under_5deg_pct": 0.6120165836751705
   },
   "printed_support_front": {
    "file": "/home/runner/work/stem-racing-evolution/stem-racing-evolution/out/team_finalist/evo/manufacture/printed_support_front.stl",
-   "g": 4.155568031958906,
-   "max_edge_mm": 0.6249226930041258,
-   "faces_under_5deg_pct": 0.502128940690723
+   "g": 4.155575715640205,
+   "max_edge_mm": 21.166110105651953,
+   "faces_under_5deg_pct": 22.857142857142858
   },
   "printed_support_rear": {
    "file": "/home/runner/work/stem-racing-evolution/stem-racing-evolution/out/team_finalist/evo/manufacture/printed_support_rear.stl",
@@ -380,15 +256,15 @@
   },
   "printed_front_assembly": {
    "file": "/home/runner/work/stem-racing-evolution/stem-racing-evolution/out/team_finalist/evo/manufacture/printed_front_assembly.stl",
-   "g": 6.290128071299234,
+   "g": 6.290198949483547,
    "max_edge_mm": 0.8352252428232777,
-   "faces_under_5deg_pct": 0.35263274499667674
+   "faces_under_5deg_pct": 0.3637236438831653
   },
   "printed_rwing": {
    "file": "/home/runner/work/stem-racing-evolution/stem-racing-evolution/out/team_finalist/evo/manufacture/printed_rwing.stl",
-   "g": 3.9538771147050977,
+   "g": 3.9538724767090065,
    "max_edge_mm": 0.7756016091972091,
-   "faces_under_5deg_pct": 0.09658857377722975
+   "faces_under_5deg_pct": 0.10274957872672723
   }
  },
  "manufacture_dir": [
@@ -418,18 +294,18 @@
   }
  },
  "mass_report": {
-  "car_weight_kg": 0.07157551356800383,
+  "car_weight_kg": 0.07170949043542982,
   "com_mm": [
-   161.07352221611706,
+   160.93654410812496,
    0.0,
-   23.30168556475416
+   23.45345141380445
   ],
   "wheel_moi_kg_m2": 1.40814859944448e-07,
-  "mass_g_without_cartridge": 50.42551356800382,
+  "mass_g_without_cartridge": 50.55949043542981,
   "com_mm_without_cartridge": [
-   128.93403784688965,
+   128.8249251394447,
    0.0,
-   20.072777442958408
+   20.296586081036217
   ],
   "cartridge_shell_g": 21.15,
   "cartridge_rear_centre_x_mm": 270.20000000000005,
@@ -437,25 +313,25 @@
   "tether_line_z_mm": 6.0,
   "parts": {
    "machined_body": {
-    "g": 24.91658553521757,
+    "g": 25.050488478774042,
     "com_mm": [
-     146.5815801234829,
+     146.2282546973429,
      0.0,
-     21.308260526375225
+     21.329853899271736
     ],
-    "cm3": 152.86248794612007,
+    "cm3": 153.68397839738677,
     "g_cm3": 0.163,
     "density_source": "foam block, team spec (geometry_contract.DENSITY_BODY_KGM3 = 163)",
     "weighed": false
    },
    "printed_support_front": {
-    "g": 4.155568031958906,
+    "g": 4.155575715640205,
     "com_mm": [
-     55.15697477278831,
+     55.39277267456055,
      0.0,
-     11.501783037329655
+     14.055077910423279
     ],
-    "cm3": 3.995738492268179,
+    "cm3": 3.9957458804232733,
     "g_cm3": 1.04,
     "density_source": "ABS 1.04 g/cm3, generic material datasheet (the team prints ABS, 2026-11-14), solid print",
     "weighed": false
@@ -463,9 +339,9 @@
    "printed_support_rear": {
     "g": 2.959168500353046,
     "com_mm": [
-     193.5690845023508,
+     193.56908455627843,
      0.0,
-     13.525176741463524
+     13.525176666874332
     ],
     "cm3": 2.845354327262544,
     "g_cm3": 1.04,
@@ -497,25 +373,25 @@
     "weighed": false
    },
    "printed_front_assembly": {
-    "g": 6.290128071299234,
+    "g": 6.290198949483547,
     "com_mm": [
-     28.103429917036586,
+     28.10339712894289,
      0.0,
-     12.306137944178378
+     12.306095526288603
     ],
-    "cm3": 6.048200068556956,
+    "cm3": 6.048268220657256,
     "g_cm3": 1.04,
     "density_source": "ABS 1.04 g/cm3, generic material datasheet (the team prints ABS, 2026-11-14), solid print",
     "weighed": false
    },
    "printed_rwing": {
-    "g": 3.9538771147050977,
+    "g": 3.9538724767090065,
     "com_mm": [
-     221.55567460789166,
+     221.5556004955485,
      0.0,
-     45.30067428822376
+     45.30064433098273
     ],
-    "cm3": 3.8018049179856708,
+    "cm3": 3.8018004583740446,
     "g_cm3": 1.04,
     "density_source": "ABS 1.04 g/cm3, generic material datasheet (the team prints ABS, 2026-11-14), solid print",
     "weighed": false
@@ -550,31 +426,29 @@
  "notes_naming_supports": {
   "T9.4.2_rear_overhang": "rear wing and support end 22.12 mm behind Ref B",
   "T9.5.1_rear_span": "51.18 mm unbroken (its own supports do not break it; other parts break it at y [])",
-  "team_rear_supports_at_tips": "every support joins the wing at its tips",
-  "T9.6_rear_wing_clear_air_all_parts": "5.23 mm to rwing_support_0",
-  "mesh_slivers_printed": "0.50 % of faces under 5 deg in printed_support_front"
+  "manufactured_files_measurable": "not a solid: printed_support_front"
  },
  "machined_body": {
-  "volume_mm3": 152803.15372146692,
+  "volume_mm3": 153645.97827200897,
   "watertight": true,
   "pieces": 1,
   "bounds_mm": [
    [
     37.0,
-    -29.111894607543945,
+    -29.11182403564453,
     3.598078489303589
    ],
    [
-    256.5345458984375,
-    29.1138916015625,
+    256.53955078125,
+    29.10987091064453,
     47.05204772949219
    ]
   ]
  },
  "printed_vs_foam_independent": {
   "printed_support_front": {
-   "overlap_with_foam_mm3": 0.04856556527297092,
-   "volume_mm3": 3985.064685316112,
+   "overlap_with_foam_mm3": "failed: ValueError('Not all meshes are volumes!')",
+   "volume_mm3": 3987.68813044775,
    "watertight": true,
    "pieces": 1,
    "bounds_mm": [
@@ -589,11 +463,11 @@
      26.108869552612305
     ]
    ],
-   "g": 4.155568031958906
+   "g": 4.155575715640205
   },
   "printed_support_rear": {
-   "overlap_with_foam_mm3": 0.005505880649896729,
-   "volume_mm3": 2843.3951460268763,
+   "overlap_with_foam_mm3": 0.005712868345042921,
+   "volume_mm3": 2843.395340154912,
    "watertight": true,
    "pieces": 1,
    "bounds_mm": [
@@ -649,8 +523,8 @@
    "g": 1.0398760789788544
   },
   "printed_front_assembly": {
-   "overlap_with_foam_mm3": 0.004167196852298123,
-   "volume_mm3": 6043.922106474638,
+   "overlap_with_foam_mm3": 0.003947474868255085,
+   "volume_mm3": 6043.972137628155,
    "watertight": true,
    "pieces": 1,
    "bounds_mm": [
@@ -665,26 +539,26 @@
      23.06087875366211
     ]
    ],
-   "g": 6.290128071299234
+   "g": 6.290198949483547
   },
   "printed_rwing": {
-   "overlap_with_foam_mm3": 0.7874705901352476,
-   "volume_mm3": 3796.8032068069715,
+   "overlap_with_foam_mm3": 0.7854279350058277,
+   "volume_mm3": 3796.8104944380807,
    "watertight": true,
    "pieces": 1,
    "bounds_mm": [
     [
      213.38052368164062,
-     -32.04831314086914,
+     -32.047935485839844,
      32.734352111816406
     ],
     [
-     231.50807189941406,
-     32.040706634521484,
+     231.5088653564453,
+     32.046058654785156,
      51.13302230834961
     ]
    ],
-   "g": 3.9538771147050977
+   "g": 3.9538724767090065
   }
  },
  "png": {
