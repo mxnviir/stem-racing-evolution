@@ -1,0 +1,402 @@
+{
+ "case": "evo_S0006",
+ "what": "make_car.py . --genome carhybrid/evolve/evo_v1/genomes/S0006.json",
+ "build": {
+  "rc": 2,
+  "build_s": 429,
+  "legal": false,
+  "failed": [
+   "P4.load_front_foam_bearing",
+   "block_body_inside_official_block"
+  ],
+  "failed_all": [
+   "P4.load_front_foam_bearing",
+   "block_body_inside_official_block"
+  ],
+  "why": null,
+  "mass": {
+   "nose_split": {
+    "x_cut_mm": 39.4,
+    "foam_len_mm": 0.0,
+    "decided_by": "thin",
+    "foam_g": 0.0,
+    "printed_g": 9.12550605370383
+   },
+   "car_g": 52.40734632776327,
+   "foam_g": 17.346889442854437,
+   "lead_g": 0.0,
+   "lead_cap_g": 16.90690571467978,
+   "race_mass_g": 73.55734632776327,
+   "com_x_car_mm": 156.23804399147656,
+   "com_z_mm": 24.677967151435503,
+   "items": {
+    "foam": [
+     17.347,
+     156.488,
+     22.496
+    ],
+    "printed": [
+     19.439,
+     97.029,
+     26.639
+    ],
+    "wheels_front": [
+     7.47,
+     55.4,
+     16.006
+    ],
+    "wheels_rear": [
+     7.082,
+     193.4,
+     13.422
+    ],
+    "halo": [
+     1.07,
+     87.5,
+     34.5
+    ],
+    "lead": [
+     0.0,
+     97.5,
+     17.65
+    ],
+    "cartridge": [
+     21.15,
+     237.1,
+     31.0
+    ]
+   }
+  },
+  "cfd": {},
+  "support": {
+   "design": {
+    "chord_mm": 15.050325,
+    "t_mm": 3.441231,
+    "taper": 0.974093,
+    "fillet_mm": 3.073615,
+    "saddle_h_mm": 3.0,
+    "disc_r_mm": 12.0,
+    "disc_recess_mm": 1.0,
+    "hubcap": true,
+    "material_g_cm3": 1.04
+   },
+   "front": {
+    "t_mm": 4.264325080520112,
+    "saddle_h_mm": 3.0,
+    "chord_used_mm": 10.974082909701794,
+    "net_g_each": 2.5571716581889277,
+    "arm_span_mm": 16.228396733105182,
+    "sag_mm": 0.1365925088706352,
+    "sizing_iterations": 2.0
+   },
+   "rear": {
+    "t_mm": 3.441231,
+    "saddle_h_mm": 3.0,
+    "chord_used_mm": 15.050325,
+    "net_g_each": 2.218581004278896,
+    "arm_span_mm": 2.0008995056152337,
+    "sag_mm": 0.05304114498477444,
+    "sizing_iterations": 0.0
+   }
+  },
+  "summary": {
+   "n_checks": 193,
+   "n_failed": 2,
+   "failed": [
+    "P4.load_front_foam_bearing",
+    "block_body_inside_official_block"
+   ]
+  },
+  "checks": {
+   "T8.6.1_front_span": {
+    "margin": 0.5468414049242369,
+    "pass": true,
+    "note": "two segments of 25.55 mm (centre break to y 12.63)"
+   },
+   "T8.6.2_front_chord_min": {
+    "margin": 6.901049613952637,
+    "pass": true,
+    "note": "shortest 21.90 mm"
+   },
+   "T8.6.2_front_chord_max": {
+    "margin": 3.0989503860473633,
+    "pass": true,
+    "note": "longest 21.90 mm"
+   },
+   "T8.6.3_front_thickness_min": {
+    "margin": 1.2828750856468858,
+    "pass": true,
+    "note": "thinnest 3.28 mm"
+   },
+   "T8.6.3_front_thickness_max": {
+    "margin": 2.7171249143531124,
+    "pass": true,
+    "note": "thickest 3.28 mm"
+   },
+   "T8.6.2_front_vanes_overlap": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "1 element(s); one element"
+   },
+   "T9.5.1_rear_span": {
+    "margin": 1.1643100058634204,
+    "pass": true,
+    "note": "51.16 mm unbroken (its own supports do not break it; other parts break it at y [])"
+   },
+   "T9.5.2_rear_chord_min": {
+    "margin": 0.2999920607531976,
+    "pass": true,
+    "note": "shortest 15.30 mm"
+   },
+   "T9.5.2_rear_chord_max": {
+    "margin": 9.699996948242188,
+    "pass": true,
+    "note": "longest 15.30 mm"
+   },
+   "T9.5.3_rear_thickness_min": {
+    "margin": 0.3004746047838194,
+    "pass": true,
+    "note": "thinnest 2.30 mm"
+   },
+   "T9.5.3_rear_thickness_max": {
+    "margin": 3.6956914239804948,
+    "pass": true,
+    "note": "thickest 2.30 mm"
+   },
+   "T9.5.2_rear_vanes_overlap": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "1 element(s); one element"
+   },
+   "T9.5.4_rear_height_deviation": {
+    "margin": 6.879887928052234,
+    "pass": true,
+    "note": "top surface varies 8.12 mm"
+   },
+   "T7.12.1_front_support_in_cylinder": {
+    "margin": 5.364418029785156e-07,
+    "pass": true,
+    "note": "reaches r=12.00 mm (wheel R=14.12 mm), y=36.50 mm (wheel outer 36.50 mm)"
+   },
+   "T7.12.1_rear_support_in_cylinder": {
+    "margin": -8.344650268554688e-07,
+    "pass": true,
+    "note": "reaches r=12.00 mm (wheel R=14.12 mm), y=33.50 mm (wheel outer 33.50 mm)"
+   },
+   "T6.1_two_guides": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "2 guide(s)"
+   },
+   "T6.1_front_guide_position": {
+    "margin": 5.0,
+    "pass": true,
+    "note": "+5.00 mm ahead of the front axle"
+   },
+   "T6.1_rear_guide_position": {
+    "margin": 5.0,
+    "pass": true,
+    "note": "+5.00 mm behind the rear axle"
+   },
+   "T4.4.1_halo_unchanged": {
+    "margin": 0.0999984472656216,
+    "pass": true,
+    "note": "length, width, height [50.0, 25.0, 15.19] mm (y 0.00 to 12.50); official [50.0, 25.0, 15.19] mm (file y -12.50 to 0.00)"
+   },
+   "nose_has_tenon": {
+    "margin": 4.0,
+    "pass": true,
+    "note": "tenon 8.00 mm into the foam, in a pocket from the bottom"
+   },
+   "T4.1_single_body": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "1 bodies (mesh 1)"
+   },
+   "T5.6_protrusion": {
+    "margin": 7.357864867480714,
+    "pass": true,
+    "note": "shortest cartridge protrudes 12.36 mm past rear of car (x 256.7 mm)"
+   },
+   "T5.6_cartridge_seen_all_round": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing round the cartridge (from x 256.78 mm, the chamber's wall ending at 256.68)"
+   },
+   "T5.5_wall": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "100.0% of the 3 mm annulus is solid"
+   },
+   "T3.6_mass": {
+    "margin": 4.324062836804217,
+    "pass": true,
+    "note": "52.32 g incl. 0.00 g ballast (as manufactured)"
+   },
+   "T7.13_front_claw_clearance": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0 of 564 claw points blocked"
+   },
+   "T7.13_rear_claw_clearance": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0 of 564 claw points blocked"
+   },
+   "T7.9.1_zone_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the zone"
+   },
+   "T7.9.2_zone_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the zone"
+   },
+   "T7.9.3_zone_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the zone"
+   },
+   "T7.9.4_zone_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the zone"
+   },
+   "block_body_inside_official_block": {
+    "margin": -0.016203534894472495,
+    "pass": false,
+    "note": "16.2 mm3 outside the block; at 14.1 mm3 in [[204.6, -9.0, 22.0], [204.7, 9.0, 40.0]]; 1.1 mm3 in [[256.6, -12.2, 20.7], [256.7, -5.4, 27.0]]; 1.1 mm3 in [[256.6, 5.4, 20.7], [256.7, 12.2, 27.0]]"
+   },
+   "T5.5_chamber_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "nothing in the chamber"
+   },
+   "T4.2_cargo_inside_body": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0.3 mm3 missing"
+   },
+   "T4.2_cargo_between_axles": {
+    "margin": 39.00000038146973,
+    "pass": true,
+    "note": "39.0 mm behind the front axle, 39.0 mm ahead of the rear"
+   },
+   "T4.4.4_pocket_floor": {
+    "margin": 0.16224013440101714,
+    "pass": true,
+    "note": "within 0.338 mm of 24.0 mm; tops [24.34, 24.0, 24.0, 24.34, 24.12, 24.12, 24.12, 24.12] at x 70.5/110.5, pocket x 62.5-112.5"
+   },
+   "T4.4.4_halo_fits_pocket": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0.0 mm3 of one half of the halo in the foam"
+   },
+   "T1.22_ballast_container_enclosed": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "0.3 of 597 mm3 of the 1.0 mm shell round the ballast container is not body"
+   },
+   "T4.4.2_halo_seen_from_front": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "clear"
+   },
+   "T4.4.2_halo_seen_from_side": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "clear"
+   },
+   "T4.4.3_halo_seen_from_top": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "clear"
+   },
+   "T8.7_front_wing_clear_air_all_parts": {
+    "margin": 0.5095559433153269,
+    "pass": true,
+    "note": "5.51 mm to nose"
+   },
+   "T9.6_rear_wing_clear_air_all_parts": {
+    "margin": 0.4454426688496822,
+    "pass": true,
+    "note": "5.45 mm to machined_body"
+   },
+   "T4.6_logo_decal_room": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "30 x 15 mm decal fits on the side"
+   },
+   "T4.7_team_number_room": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "8 mm number fits ahead of the halo"
+   },
+   "T6.1_tether_line_clear": {
+    "margin": 0.0,
+    "pass": true,
+    "note": "line at z 6.00 mm clear from nose to tail"
+   }
+  },
+  "body_build": {
+   "tool_r_mm": 3.175,
+   "cells_added": 7789,
+   "cells_removed": 10619,
+   "zone_cells_grown_for_cutter": 10627,
+   "zone_corner_mm3": 1222.0,
+   "legal_air_violated": 0,
+   "legal_air_unmachinable_mm3": 172.5,
+   "mill_spacing_mm": 0.5,
+   "islands_removed_mm3": 0.0,
+   "pinch_cells_filled": 0,
+   "bore_cells_stamped": 36076,
+   "zone_cells_stamped": 17028,
+   "islands_after_stamp_mm3": 0.0,
+   "pinch_cells_after_stamp": 0,
+   "wall_held_in_build": true,
+   "skin_offset_mm": 0.0,
+   "join_rounds": 0,
+   "min_machined_wall_mm": 0.6448451895266771,
+   "skin_lo_mm": -8.0,
+   "cut_attempts": 1,
+   "cut_s": 3.51,
+   "cut_exact_new_zones": true,
+   "cut_slivers_dropped": 0,
+   "cut_failed": false,
+   "cut_failures": 0
+  },
+  "field_bodies": 1,
+  "rear_wing": {
+   "z_chord_mm": 50.1689453125,
+   "x_le_mm": 212.9,
+   "half_span_mm": 25.6,
+   "chord_mm": 15.3,
+   "supported": true,
+   "narrowed_for_supports_mm": null,
+   "moved_forward_for_supports_mm": null
+  },
+  "rw_support_wheel_clear": [
+   19.366512499450515
+  ],
+  "front_wing": {
+   "x_le_root_mm": 11.4989517,
+   "front_x_mm": 11.4989517,
+   "te_gap_used_mm": 5.9999993,
+   "z_mm": 8.0000025,
+   "nose_cut_y_mm": 0.0,
+   "nose_cut_min_y_mm": 0.0,
+   "nose_half_width_mm": 10.049755909732168,
+   "tip_y_mm": 38.205810546875,
+   "held_by_nose": false,
+   "root_in_nose": false,
+   "supported": true,
+   "fw_nose_clear_mm": 5.4852647561165035,
+   "tip_moved_for_T8.6.1_mm": 1.705810546875
+  }
+ },
+ "png": {
+  "render": "/home/runner/work/stem-racing-evolution/stem-racing-evolution/out/evo_S0006/evo_S0006_render.png",
+  "supports": "/home/runner/work/stem-racing-evolution/stem-racing-evolution/out/evo_S0006/evo_S0006_supports.png"
+ }
+}

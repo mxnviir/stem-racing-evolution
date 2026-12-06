@@ -1,0 +1,73 @@
+{
+ "case": "evo_L0007",
+ "what": "make_car.py . --genome carhybrid/evolve/evo_v1/genomes/L0007.json",
+ "build": {
+  "rc": 2,
+  "build_s": 1013,
+  "legal": false,
+  "failed": null,
+  "failed_all": null,
+  "why": "build failed (1): [run_car 08:04:32] 1-2 BODY + PARTS: parametric body sized against the manufactured parts [peak 0.1 GB]\n[run_car 08:07:18]   nose: printed ahead of x 39.40 mm (thin), foam 0.00 mm to Ref A, tenon yes [peak 0.6 GB]\n[run_car 08:21:24]   pass 1: body 28.472 g, car 51.258 g (+3.058); joints ; supports each [np.float64(2.28), np.float64(2.12)] [peak 15.5 GB]\n[run_car 08:21:24]   fixed skin, not sized: car 51.258 g as built [peak 15.5 GB]\ncar refused: exact_zones.cut_boxes failed; body left uncut\n",
+  "mass": null,
+  "cfd": {},
+  "support": null,
+  "summary": null,
+  "checks": {},
+  "body_build": {
+   "tool_r_mm": 3.175,
+   "cells_added": 6026,
+   "cells_removed": 31920,
+   "zone_cells_grown_for_cutter": 32254,
+   "zone_corner_mm3": 1222.0,
+   "legal_air_violated": 0,
+   "legal_air_unmachinable_mm3": 159.5,
+   "mill_spacing_mm": 0.5,
+   "islands_removed_mm3": 0.0,
+   "pinch_cells_filled": 0,
+   "bore_cells_stamped": 36076,
+   "zone_cells_stamped": 32925,
+   "islands_after_stamp_mm3": 0.0,
+   "pinch_cells_after_stamp": 0,
+   "wall_held_in_build": true,
+   "skin_offset_mm": 0.0,
+   "join_rounds": 0,
+   "min_machined_wall_mm": 1.5330224996432662,
+   "skin_lo_mm": -8.0,
+   "cut_attempts": 46,
+   "cut_s": 37.16,
+   "cut_failed": true,
+   "cut_failures": 1
+  },
+  "field_bodies": 1,
+  "rear_wing": {
+   "z_chord_mm": 58.3330078125,
+   "x_le_mm": 213.27698191461457,
+   "half_span_mm": 25.6,
+   "chord_mm": 15.3,
+   "supported": true,
+   "narrowed_for_supports_mm": null,
+   "moved_forward_for_supports_mm": null
+  },
+  "rw_support_wheel_clear": [
+   13.390860946106969
+  ],
+  "front_wing": {
+   "x_le_root_mm": 17.8924887,
+   "front_x_mm": 17.8924887,
+   "te_gap_used_mm": 5.9999993,
+   "z_mm": 14.250192601823237,
+   "nose_cut_y_mm": 14.799999237060547,
+   "nose_cut_min_y_mm": 14.07085106942215,
+   "nose_half_width_mm": 14.799999237060547,
+   "tip_y_mm": 40.39999923706054,
+   "held_by_nose": true,
+   "root_in_nose": true,
+   "supported": true,
+   "fw_nose_clear_mm": 5.481524096520413
+  }
+ },
+ "png": {
+  "render": "/home/runner/work/stem-racing-evolution/stem-racing-evolution/out/evo_L0007/evo_L0007_render.png",
+  "supports": "/home/runner/work/stem-racing-evolution/stem-racing-evolution/out/evo_L0007/evo_L0007_supports.png"
+ }
+}
