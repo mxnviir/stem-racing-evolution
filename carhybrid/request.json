@@ -14,7 +14,7 @@
  ],
  "bg_div": 12.889,
  "_domain_note": "the trial car's frame (-0.005..0.265 m) is too short for whole cars (team layout: x 16.5..270.2 mm); background cell kept at the audited 22.5 mm: 12 x 0.290/0.270",
- "launch": "fz_upwind_t1_gh",
+ "launch": "fz_dafoam_org_gh",
  "batches": {
   "p0": [
    {
@@ -4072,6 +4072,94 @@
     "funcs": "D",
     "gmres_iters": 6000
    }
+  ],
+  "fz_dafoam_org_gh": [
+   {
+    "name": "fz_dafoam_team",
+    "type": "dafoam",
+    "kind": "surfaces",
+    "layout": "team",
+    "u": "zero",
+    "fixture": "team",
+    "genome": "carhybrid/results/support_field_test_2026-11-29/genomes2/team_u0_base.json",
+    "gmres_iters": 6000
+   },
+   {
+    "name": "fz_dafoam_OS0",
+    "type": "dafoam",
+    "kind": "surfaces",
+    "layout": "team",
+    "u": "zero",
+    "fixture": "OS0",
+    "genome": "carhybrid/evolve/org/genomes/OS0.json",
+    "gmres_iters": 6000
+   },
+   {
+    "name": "fz_dafoam_OS1",
+    "type": "dafoam",
+    "kind": "surfaces",
+    "layout": "team",
+    "u": "zero",
+    "fixture": "OS1",
+    "genome": "carhybrid/evolve/org/genomes/OS1.json",
+    "gmres_iters": 6000
+   },
+   {
+    "name": "fz_dafoam_OL0",
+    "type": "dafoam",
+    "kind": "levelset",
+    "layout": "team",
+    "u": "zero",
+    "fixture": "OL0",
+    "genome": "carhybrid/evolve/org/genomes/OL0.json",
+    "gmres_iters": 6000
+   },
+   {
+    "name": "fz_dafoam_OL1",
+    "type": "dafoam",
+    "kind": "levelset",
+    "layout": "team",
+    "u": "zero",
+    "fixture": "OL1",
+    "genome": "carhybrid/evolve/org/genomes/OL1.json",
+    "gmres_iters": 6000
+   },
+   {
+    "name": "fz_dafoam_OL4",
+    "type": "dafoam",
+    "kind": "levelset",
+    "layout": "team",
+    "u": "zero",
+    "fixture": "OL4",
+    "genome": "carhybrid/evolve/org/genomes/OL4.json",
+    "gmres_iters": 6000
+   }
+  ],
+  "fz_unlayered_2m_gcp": [
+   {
+    "name": "fz_unlayered_2m_team_k0",
+    "type": "evo",
+    "mode": "grad",
+    "kind": "surfaces",
+    "genome": "carhybrid/results/support_field_test_2026-11-29/genomes2/team_u0_base.json",
+    "id": "team",
+    "fixture": "team",
+    "k": 0,
+    "bg_div": 12.889,
+    "grid": "24,9,12,9",
+    "np": 32,
+    "no_layers": true,
+    "score_res": "resolved",
+    "cfd_div_u": "bounded Gauss upwind",
+    "daf_upwind": true,
+    "score_iters": 1500,
+    "daf_primal_iters": 300,
+    "pc_fill": 0,
+    "funcs": "D",
+    "gmres_iters": 6000,
+    "fd": true,
+    "fd_only_if_f3": true
+   }
   ]
  },
  "_sweep1_note": "readiness sweep, build only (no CFD): 24 scrambled-Sobol layouts over the 12 stage-1 genes (seed 20261128) and 8 stage-2 perturbations of the team layout (45 free-form numbers ~ N(0, 0.5), clipped +-2, as CMA's sigma 0.5)",
@@ -4128,5 +4216,8 @@
  "_fz_upwind_t1_gh_note": "owner 2026-12-05 (DECISIONS Z35): Test 1B \u2014 first-order upwind steady adjoint on coarse (~65k, bg_div 3.4) team car on GitHub (free), apples-to-apples against plumb4_team_fa_bg3.4_k0 (linearUpwind, stalled).",
  "_fz_upwind_t2_gcp_note": "owner 2026-12-05 (DECISIONS Z35): Test 2A \u2014 first-order upwind steady adjoint + 2.12 M linearUpwind fd_check on the 4 organic fixtures (OS0, OS1, OL0, OL1) on GCP. Run only after Test 1A.",
  "_fz_upwind_t2_gcp_aws_max_hours": 20,
- "_fz_upwind_t2_gh_note": "owner 2026-12-05 (DECISIONS Z35): Test 2B \u2014 first-order upwind steady adjoint on coarse (~65k, bg_div 3.4) organic fixtures (OS0, OS1, OL0, OL1) on GitHub (free). Run only after Test 1B."
+ "_fz_upwind_t2_gh_note": "owner 2026-12-05 (DECISIONS Z35): Test 2B \u2014 first-order upwind steady adjoint on coarse (~65k, bg_div 3.4) organic fixtures (OS0, OS1, OL0, OL1) on GitHub (free). Run only after Test 1B.",
+ "_fz_dafoam_org_gh_note": "owner 2026-12-06 (DECISIONS Z37): unlayered coarse upwind DAFoam (GATE_RES=coarse, ~113k cells, GMRES cap 6000) on all 6 frozen fixtures (team, OS0, OS1, OL0, OL1, OL4) on GitHub (free). Tests proposal-gradient convergence on organic shapes.",
+ "_fz_unlayered_2m_gcp_note": "owner 2026-12-06 (DECISIONS Z37): ~2M fine, UNLAYERED (no_layers=true), bounded Gauss upwind steady adjoint on team car (32 ranks, fill 0, drag only), validated as proposal by fd_check scored on the untouched 2.12 M wall-resolved layered linearUpwind production protocol.",
+ "_fz_unlayered_2m_gcp_aws_max_hours": 6
 }

@@ -186,12 +186,16 @@ jobs:
           GATE_RES=coarse GATE_RESULTS=/tmp/gr CFD_DIV_U="bounded Gauss upwind" \
             python -W ignore -u hybrid/coarse_state.py /tmp/car/cfd gate/refA_hyb 5000 $O/state.json 2>&1 | tail -3
           python dafoam/make_case.py --src gate/refA_hyb --out gate/dafoam_case --iters 300 | tail -1
-          env DAF_ADJ=Krylov DAF_PC_FILL=0 DAF_PC_LEVEL=1 DAF_GMRES_ITERS=2000 DAF_GMRES_RESTART=200 \
+          env DAF_ADJ=Krylov DAF_PC_FILL=0 DAF_PC_LEVEL=1 DAF_GMRES_ITERS=${{ matrix.case.gmres_iters || 6000 }} DAF_GMRES_RESTART=200 \
             dafoam/run_docker.sh gate/dafoam_case 4 > $O/dafoam.out 2>&1 || true
-          grep -E "DAFOAM|Killed|Maximum resident" $O/dafoam.out || tail -30 $O/dafoam.out
+          grep -E "DAFOAM|Killed|Maximum resident|Main iteration|Completed\*\*" $O/dafoam.out | tail -40 || tail -30 $O/dafoam.out
           cp gate/dafoam_case/dafoam_sens.npz gate/dafoam_case/dafoam_sens.json $O/ 2>/dev/null || { echo "no gradient"; exit 0; }
           cd $GITHUB_WORKSPACE
-          python -W ignore carhybrid/grad.py . /tmp/car/rec.json $O/dafoam_sens.npz "$U" $O/grad.json --body /tmp/car/evo ${{ matrix.case.d20 && format('--d20 {0}', matrix.case.d20) || '' }} || echo "grad mapping failed"
+          if [ "${{ matrix.case.kind }}" = "levelset" ]; then
+            python -W ignore carhybrid/genome_grad.py . /tmp/car/rec.json $O/dafoam_sens.npz /tmp/car/genome.json $O/grad.json --body /tmp/car/evo || echo "genome_grad mapping failed"
+          else
+            python -W ignore carhybrid/grad.py . /tmp/car/rec.json $O/dafoam_sens.npz "$U" $O/grad.json --body /tmp/car/evo ${{ matrix.case.d20 && format('--d20 {0}', matrix.case.d20) || '' }} || echo "grad mapping failed"
+          fi
           cat $O/grad.json | head -c 1500 || true
       - name: fine adjoint (production-mesh score with its state kept -> DAFoam D and L on that state -> gradient)
         if: matrix.case.type == 'fine_adjoint' || (matrix.case.type == 'evo' && matrix.case.mode == 'grad')

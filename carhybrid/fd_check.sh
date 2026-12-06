@@ -26,7 +26,8 @@ json.dump({"name": "fd_$S", "design": "folder:$FD/$S", "k": int("$K"), "bg_div":
            "timeout_s": int("${SCORE_TIMEOUT_S:-60000}")}, open(sys.argv[1], "w"))
 PY
     for TRY in 1 2 3 4; do
-      $PY -W ignore audit/run_case.py "$ADJ" "$FD/$S/case.json" "$FD/$S/score" > "$FD/$S/score.log" 2>&1
+      env -u CARHYBRID_NO_LAYERS -u CARHYBRID_SCORE_RES -u CFD_DIV_U -u CARHYBRID_MEANFLOW_START \
+        $PY -W ignore audit/run_case.py "$ADJ" "$FD/$S/case.json" "$FD/$S/score" > "$FD/$S/score.log" 2>&1
       if grep -q -E "decomposePar -force' died with <Signals.SIGFPE|failed \(exit -8\): decomposePar" "$FD/$S/score/prodcheck.log" 2>/dev/null && [ $TRY -lt 4 ]; then
         continue
       fi

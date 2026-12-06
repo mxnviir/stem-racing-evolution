@@ -296,7 +296,11 @@ for i, c in enumerate(m["cases"]):
            # owner 2026-12-01 (DECISIONS Z17): start from another case's stored score, mean flow and colouring
            "SEED_CKPT": g("seed_ckpt"), "FD_ONLY_IF_F3": "1" if c.get("fd_only_if_f3") else "",
            # owner 2026-12-05 (DECISIONS Z35): first-order upwind steady adjoint (fd_check stays production linearUpwind)
-           "DAF_UPWIND": "1" if c.get("daf_upwind") else ""}
+           "DAF_UPWIND": "1" if c.get("daf_upwind") else "",
+           # owner 2026-12-06 (DECISIONS Z37): unlayered fine mesh + upwind primal for adjoint (fd_check stays layered linearUpwind)
+           "CARHYBRID_NO_LAYERS": "1" if c.get("no_layers") else "",
+           "CARHYBRID_SCORE_RES": g("score_res"),
+           "CFD_DIV_U": g("cfd_div_u")}
     (d / f"{i:02d}_{c['name']}.env").write_text("".join(f"export {k}={shlex.quote(v)}\n" for k, v in env.items()))
 PY
 STOP_ON_FAIL=$(python3 -c "import json; print(1 if json.load(open('$M')).get('stop_on_fail', True) else 0)")

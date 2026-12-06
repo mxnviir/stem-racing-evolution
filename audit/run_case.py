@@ -245,7 +245,9 @@ def main(adj, case, out):
     iters = int(c.get("iters") or iters)   # the protocol is 1000; longer only for the convergence tests (score = last 800)
     if iters != 1000:
         rec["protocol"] = f"fresh wall-resolved mesh, production linearUpwind, cold, {iters} its, score = mean of the last 800 its"
-    env = dict(os.environ, GATE_DOMAIN_DX_MM=f"{frame_shift_mm(k, bg):.4f}", PRODCHECK_WALL_RESOLVED="1", PRODCHECK_RES="resolved",
+    wall_res = "0" if os.environ.get("CARHYBRID_NO_LAYERS") == "1" else "1"
+    res_name = os.environ.get("CARHYBRID_SCORE_RES") or "resolved"
+    env = dict(os.environ, GATE_DOMAIN_DX_MM=f"{frame_shift_mm(k, bg):.4f}", PRODCHECK_WALL_RESOLVED=wall_res, PRODCHECK_RES=res_name,
                PRODCHECK_RESULTS=str(out), PRODCHECK_KEEP=str(out / "state"), PRODCHECK_ITERS=str(iters),
                PRODCHECK_TIMEOUT=str(c.get("timeout_s", 19000)), P2_BG_DIV=f"{bg:g}", PRODCHECK_TURB=turb)
     if int(c.get("mesh_np") or 1) > 1:                         # parallel snappyHexMesh test (carhybrid/patch_mesh.py)

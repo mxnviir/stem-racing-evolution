@@ -345,6 +345,12 @@ def build_transport_properties(cfg: OpenFOAMRunConfig) -> str:
 }}
 """''',
     ),
+    dict(
+        id="NL1_no_layers",
+        file="part2-simulation/openfoam_case.py",
+        old='''    add_layers = True''',
+        new='''    add_layers = os.environ.get("CARHYBRID_NO_LAYERS") != "1"''',
+    ),
 ]
 
 
