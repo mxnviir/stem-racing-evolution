@@ -15,13 +15,13 @@ Living test ledger covering every verification stage from the repaired geometry 
 
 | Stage | Scope | Status | Owner Approval Gate |
 |---|---|---|---|
-| **Phase A** | Engine & driver fixes (`cut`, `referee`, `bolo`, `evo`) + unit/synthetic tests | **DONE** (`claude/geo-fix-engine @ 2fbd7038`: `tests.yml` `47624641007` 13/13 GREEN, `carhybrid_tests` `47624640248` 3/3 GREEN) | Complete |
-| **Phase B** | 54-car geometry integration sweep (`47625747416`) + 3 targeted follow-up fixes | **Sweep DONE**; 3 small fixes identified (`joints.py`, `support_engine.py`, `bo_children`) | Confirm & verify 3 fixes before Phase C |
-| **Phase C** | End-to-end driver smoke tests (`bo`, `evo`, `loop` + `adjx1`) | **NEXT (HARD STOP boundary for handoff agent)** | Owner approval before each smoke launch; **STOP & hand back after Phase C** |
-| **Stage 1 (Test R)** | Best 3D body representation (`surfaces` vs. `levelset`, `Q2` + `Q18`) | Pending post-Phase-C review | Requires explicit owner approval after Phase C verification |
-| **Stage 2 (Test L)** | Best BO placement or retire BO (`BO-0` vs. `BO-2/3/4`, `DECISIONS B8` / `Q3`) | Pending Test R | Requires explicit owner approval |
-| **Stage 3 (Hybrid Verification & Bake-off)** | Adjoint proposal gate (`G3`: 100k vs. 2M unlayered) → plumbing smokes (`B/D/polish/loop`) → `A` vs. `B` vs. `D` (vs. `C`) bake-off (`Q1`) | Pending `G3` + Test R/L | Requires explicit owner approval per layer |
-| **Stage 4 (Production & Finalist)** | Full campaign on winning method → final polish → CNC + 3D-print manufacturing verification | Pending Stage 3 | Requires explicit owner approval |
+| **Phase A** | Engine & driver fixes (`cut`, `referee`, `bolo`, `evo`) + unit/synthetic tests | **DONE** (`claude/geo-fix-engine @ a24ba69e`: `tests.yml` `47661345964` 13/13 GREEN, `carhybrid_tests` `47661345993` 3/3 GREEN) | Complete |
+| **Phase B** | 54-car geometry integration sweep (`47625747416`) + targeted follow-up fixes | **DONE** (`a24ba69e` verified green) | Complete |
+| **Phase C** | End-to-end driver smoke tests (`bo`, `evo + BO-4`, `adjx1` + `loop`) | **DONE — 100% PASS** (`$0.00` GCP, `0` errors / `0` OOMs across 96 builds + 74 `2.12 M` scores + 4 adjoints; `BG_DIV_HOSTED_COARSE = 10.0` locked; see [`RESULTS_PHASE_C_AND_TEST_R.md`](RESULTS_PHASE_C_AND_TEST_R.md)) | Complete |
+| **Stage 1 (Test R)** | Best 3D body representation (`surfaces` vs. `levelset`, `Q2` + `Q18`) | **DONE — `levelset` WINS (`-7.43 SE`)** (`claude/stage1-test-r @ d434dcd0`, 164 CFD jobs, `confirm_R` `48281584120` 30/30 GREEN: `L0094` `0.75222 s` beats `S0081` `0.75496 s` by `-2.734 ± 0.368 ms` across 4/4 frames and `REF_team` by `-35.54 ms`; see [`RESULTS_PHASE_C_AND_TEST_R.md`](RESULTS_PHASE_C_AND_TEST_R.md)) | Complete (`surfaces` retired) |
+| **Stage 2 (Test L)** | Best BO placement or retire BO (`BO-0` vs. `BO-2/3/4`, `DECISIONS B8` / `Q3`) — **`levelset` only** | **NEXT (Awaiting Owner Approval)** | Requires explicit owner approval (4-arm vs. 3-arm, GH vs. hybrid GH+GCP) |
+| **Stage 3 (Hybrid Verification & Bake-off)** | Adjoint proposal gate (`G3`: 100k vs. 2M unlayered) → `R5` level-set `loop.py` support + plumbing smokes (`B/D/polish/loop`) → `A` vs. `B` vs. `D` (vs. `C`) bake-off (`Q1`) on **`levelset` only** | Pending Stage 2 + `G3` | Requires explicit owner approval per layer |
+| **Stage 4 (Production & Finalist)** | Full campaign on winning method (`levelset` + Test L winner + Stage 3 winner) → final polish → CNC + 3D-print manufacturing verification | Pending Stage 3 | Requires explicit owner approval |
 
 ---
 
@@ -79,6 +79,10 @@ Purpose: prove each optimisation driver runs autonomously in real `2.12 M`-cell 
   - `Q20` (wing/support shape numbers): improvement rate of `shape` mutations vs. body moves.
   - `B8` diagnostic: whether evolution's own layout mutations already reduce race time without BO.
   - Code dependency check (`R5`/`I3`): if `levelset` wins, build level-set loop arm support (`loop.py` on level-set genomes, ~1 day) before running Arch A polish or Arch C in Stage 3.
+- **Verified Outcome (2026-12-09, `claude/stage1-test-r @ d434dcd0`, full details in [`docs/RESULTS_PHASE_C_AND_TEST_R.md`](RESULTS_PHASE_C_AND_TEST_R.md)):**
+  - **`levelset` WON decisively (`-7.43 SE`):** `L0094` (`0.75222 s`) beat `S0081` (`0.75496 s`) by **`-2.734 ± 0.368 ms`** across all `4/4` frames (`confirm_R`, Run `48281584120`, 30/30 GREEN), and beat `REF_team` (`0.78777 s`) by **`-35.54 ± 0.24 ms` (`-151.2 SE`)**. All 3 `levelset` finalists (`L0094`, `L0095`, `L0106`) beat `#1 surfaces`.
+  - **Consequence locked:** Stage 2 (Test L) and Stage 3 run on **`levelset` only**; **`R5` level-set `loop.py` support is now required** before Stage 3 polish/bake-off.
+  - **`Q18`:** `team` produced all 6 finalists; `pods` was the strongest non-team generator (`10` legal descendants into `g5–g6`). **`Q20`:** `shape` mutations hit `95.5%` legal and `57.1%` improved parent — kept. **`B8`:** evolution's own `layout` mutations improved parent `52.4%` of the time (best leap `-31.34 ms`).
 
 ---
 
