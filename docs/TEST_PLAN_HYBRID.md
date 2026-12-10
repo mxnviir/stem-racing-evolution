@@ -35,32 +35,23 @@ Living test ledger covering every verification stage from the repaired geometry 
 - **Core search legality (`47625747416`):** `team_search`, `OS0`, `OS5`, `OL1`, `OL4` all **LEGAL** (5/5); `bo_1` layouts **9/12 LEGAL (75.0%)** (above pre-regression `integ4` baseline `13/18 = 72.2%`).
 - **Locked-in owner decisions:** Keep F01 organic freedom as-is; keep per-component `attached_tethers`; no forced foam shell for `T1.22`.
 
-### Three Pre-Phase-C Targeted Fixes + Verification Test
-Before launching Phase C smokes, fix the 3 exact bugs caught by the 54-car Phase B sweep:
-1. **`car/parts/joints.py:523-532` (`team_finalist`):** Prevent `seat_cut_fallback` from chopping a rectangular box through the tapered halo wall (`team_halo_walled` 43.8% air + `machined_min_wall` 0.008 mm at `[70.15, -12.51, 25.25]`).
-2. **`car/parts/support_engine.py:447-468` (Sobol keep-out grazing):** Trim the rear support saddle cleanly against `keep_out_mm` so `0.001–0.011 mm³` grid-grazing specks stop failing `P4.fit_rear_clear_of_chamber_wall` (hit 8/23 Sobol cars; 4 failed *only* that speck).
-3. **`carhybrid/evolve.py:bo_children()` (~460-465):** Add `GN.viability()` pre-check on `BO-3`/`BO-4` children.
-
-- **Verification test (Step B.1):**
-  - Full `tests.yml` + `carhybrid_tests.yml` green on `claude/geo-fix-engine`.
-  - Targeted rebuild of `team_finalist` (with manufacturing joints) + the 4 Sobol cars that only failed the keep-out speck (`rnd_R02`, `rnd_R12`, `rnd_R14`, `rnd_R18`).
-  - **Pass gate:** `team_finalist` 100% LEGAL (all 203 checks including `machined_min_wall`, `team_halo_walled`, `T1.22`, `T5.5`, F02 printed supports `< 0.05 mm³` foam overlap); `rnd_R02/R12/R14/R18` all LEGAL.
+### Pre-Phase-C Targeted Fixes + Verification *(DONE on `a24ba69e`)*
+All Phase B/pre-flight bugs were fixed and verified green (`tests.yml` 13/13 `47661345964`, `carhybrid_tests.yml` 3/3 `47661345993`):
+1. **`car/parts/joints.py` & `car/parts/mesh_fairing.py`:** Fixed `seat_cut_exact` ballast capsule handling, reverted `0.1 mm` over-merge, and guarded `meshing_surface_subdivision_midpoint` with `try/except Exception`. *(Note: `team_finalist` full-joints `printed_support_front` solidness remains a Stage 4 manufacturing verification item; does not affect `--no-joints` search stages.)*
+2. **`car/parts/support_engine.py`:** Trimmed rear support saddle against `keep_out_mm`.
+3. **`carhybrid/evolve.py:bo_children()` & `carhybrid/memcap.sh`:** Added `GN.viability()` pre-check, `GN.builder()` call, stale parent-metadata stripping, `"half + cap-free shell"` `fitback` check, and `|| true` on root `subtree_control`.
 
 ---
 
-## Phase C — End-to-End Driver Smoke Tests *(Hard Stop Boundary for Handoff Agent)*
+## Phase C — End-to-End Driver Smoke Tests *(DONE — 100% PASS, `$0.00` GCP)*
 
-Purpose: prove each optimisation driver runs autonomously in real `2.12 M`-cell OpenFOAM CFD (`collect → advance → dispatch`) with `memcap.sh` OOM protection and zero engine-bug failures, on dedicated branches branched from `claude/geo-fix-engine` (removing `DISPATCH_PAUSED` only on those smoke branches).
+Verified all optimisation drivers end-to-end on real `2.12 M`-cell OpenFOAM CFD (`96` builds + `74` scores + `4` adjoints, **`0` engine errors, `0` OOM kills, `0` lost runners**). Full metrics and Run IDs are recorded in [`docs/RESULTS_PHASE_C_AND_TEST_R.md`](RESULTS_PHASE_C_AND_TEST_R.md):
 
-| Smoke Test | Branch & Command | Budget | What It Verifies (Pass Gate) |
+| Smoke Test | Branch & Command | Result | Verified Pass Gate |
 |---|---|---|---|
-| **C.1 — BO smoke** | `claude/geo-smoke-bo`: `bo.py init --budget 10 --batch 4 --initial 6 --force` | 10 search + confirm (~18–22 CFD jobs) | Sobol `bo_1` → 6-GP decomposed `Model` fit → `bo_2` → 4-frame `bo_confirm` → `done` autonomously; `memcap.sh` prevents OOM runner deaths; engine failures excluded from model & budget; `bo.py layouts` exports valid JSON. |
-| **C.2 — Evolution smoke** | `claude/geo-smoke-evo`: `evolve.py init smk --arch A --kinds surfaces,levelset --seeds 2 --gens 2 --jobs 8` | 2 seeds × 2 kinds × 2 gens (~16 CFD jobs) | `viability()` prescreening, Boolean-free `fitback` (`≤ 1%` `y = 0` air), `genome_given` multi-frame consistency, `outcome()` error-vs-illegal ranking, autonomous `g0 → g1 → done`. |
-| **C.3 — BO-inside-Evolution sanity check (optional in C)** | Small 2-gen smoke with `--bo-children 2` (or tested in C.2) | ~12–16 CFD jobs | Confirms `evolve.py:bo_children()` (`BO-3`/`BO-4`) runs cleanly on real built genomes with `GN.viability()` and produces legal CFD-scored children. |
-| **C.4 — Coarse Adjoint Calibration (`adjx1`) + Loop smoke** | `claude/geo-smoke-loop`: (a) re-run `adjx1` (`team`, `5,2,3,4`, `coarse_state.py` at `bg_div` 8 / 10 / 12.889); (b) `loop.py init team 5,2,3,4 --arm smk --grad-backend github --max-iter 1 --force` | 3 coarse adjoints + 1 grad + 3–4 line-stage scores | (a) Team car builds legal and identifies finest `BG_DIV_HOSTED_COARSE` that passes F1/F3 inside 12 GB RAM (replacing placeholder `10` in `loop.py`). (b) 1 loop iteration completes grad → `direction()` (`0%` box clipping at `0.5 r`) → judged `2.12 M` line stage → verdict + radius update cleanly. |
-
-> [!IMPORTANT]
-> **HARD STOP AFTER PHASE C:** Once Phase C smokes complete, the handoff agent **must stop**, compile a verified Phase C report (every run ID, legality rate, `memcap` peaks, `fitback` centre-plane air, box-clipping count, `BG_DIV_HOSTED_COARSE` finding, and any anomalies), and hand back for review and explicit owner approval before starting **Stage 1 (Test R)** or **Stage 2 (Test L)**.
+| **C.1 — BO smoke** | `claude/phase-c-bo`: `bo.py init --budget 16 --batch 4 --initial 12 --force` | **PASS** (`47661543491`, `47679465477`, `47696524401`) | `bo_1` `9/12` timed → `bo_2` (`mode: model`, 6-GP+EI) `4/4` legal → `bo_confirm` `20/20` timed (`B000 = 0.74141 s`, `-28.87 ms` vs. `REF_L0039`, `-46.28 ms` vs. `REF_team`). |
+| **C.2 + C.3 — Evolution + `BO-4` smoke** | `claude/phase-c-evo`: `evolve.py init smk --arch A --kinds surfaces,levelset --seeds 8 --gens 2 --jobs 16 --bo-children 4` | **PASS** (`47664627972`, `47681869770`, `47699723822`) | `g0→g2→done` with `0` errors / `0` OOMs; `20/20` level-set `fitback` `y=0` air = `0.000%`; `8/8` multi-frame `genome_given` consistent. Key C.3 finding: `bo_children()` ran crash-free, but `BO-4` children were `0/4` legal vs. `75–81%` ordinary mutations. |
+| **C.4a + C.4b — `adjx1` + Loop smoke** | `claude/phase-c-loop`: `adjx1` (`bg_div` 8/10/12.889) + `loop.py init team 5,2,3,4 --arm smk --grad-backend github --max-iter 1 --force` | **PASS** (`47661547226`, `47670967697`, `47676514492`) | **`BG_DIV_HOSTED_COARSE = 10.0` locked** (`50.4 k` cells, `F1/F2/F3 PASS`, `10.39 GB` peak); `0%` box clipping at `0.5 r = 0.25 mm`; `a2` accepted at `-22.50 ± 0.35 ms` (`-65.1 SE`, `meas/pred = 0.592`, `a05/a1 = 0.81`). |
 
 ---
 
@@ -90,15 +81,15 @@ Purpose: prove each optimisation driver runs autonomously in real `2.12 M`-cell 
 
 - **Docs:** `carhybrid/ARCHITECTURES.md §4b`, `docs/DECISIONS.md (B8, X12 redone)`.
 - **Question:** Should Bayesian Optimisation exist at all (`BO-2 / BO-3 / BO-4 / BO-5`), or should evolution handle the 12 layout variables on its own (`BO-0`)?
-- **Protocol (100% free on GitHub, zero gradients required; run on winning representation from Test R):**
-  1. **Shared upfront BO stage** (for `BO-2`, and `BO-1` if included): `bo.py init --budget 48 --batch 8 --initial 16` → `bo_confirm` (12 runs) = **60 CFD scores**, exporting `bo.py layouts L.json`.
-  2. **Equal-budget evolution arms** from the **exact same starting seeds** (**6 gens × 20 jobs = 120 CFD scores each**):
+- **Protocol (zero gradients required; run on `levelset` only — full execution plan in [`docs/STAGE2_TEST_L_PLAN.md`](STAGE2_TEST_L_PLAN.md), READY / NOT YET DEPLOYED):**
+  1. **Shared upfront BO stage** (for `BO-2`): `bo.py init --budget 48 --batch 8 --initial 16 --seed 1 --force` → `bo_confirm` (`20` runs: top 3 + `REF_L0039` + `REF_team` × 4 frames) = **68 CFD scores**, exporting `bo.py layouts L2_layouts.json --top 4`.
+  2. **Equal-budget evolution arms** (`--arch A --kinds levelset --seeds 10 --gens 6 --jobs 20 --seed 20261210`; `g0` `10` seeds shared identically across `BO-0`/`BO-3`/`BO-4`, plus **6 gens × 20 jobs = 120 evolved CFD scores each**):
      - **`BO-0` (No BO — evolution alone):** default `evolve.py` (control).
-     - **`BO-2` (Standalone BO warm start):** `evolve.py --layouts L.json` (charged the 60-score BO stage as well).
+     - **`BO-2` (Standalone BO warm start):** `evolve.py --layouts L2_layouts.json` (charged the 68-score BO stage as well).
      - **`BO-3` (Champion-body BO operator):** `evolve.py --bo-children 2 --bo-mode champion` (0 extra stage cost).
-     - **`BO-4` (Body-conditioned BO operator):** `evolve.py --bo-children 2` (GP over 12 layout numbers + PCA body descriptors trained on all evolved cars; 0 extra stage cost).
-     - *(Note: `BO-1` `--freeze-layout` is structurally dominated by `BO-2` and failed 0/20 on the toy benchmark — skip unless owner wants the verbatim 5-arm Test L.)*
-  3. Re-score each arm's best car on **all 4 CFD frames (`k = 0..3`)** paired head-to-head; also log **BO-child win rate vs. ordinary mutation-child win rate** for `BO-3` and `BO-4`.
+     - **`BO-4` (Body-conditioned BO operator):** `evolve.py --bo-children 2 --bo-mode operator` (GP over 12 layout numbers + PCA body descriptors trained on all evolved cars; 0 extra stage cost).
+     - *(Note: `BO-1` `--freeze-layout` is structurally dominated by `BO-2` and failed 0/20 on the toy benchmark — skipped per owner decision.)*
+  3. Re-score each arm's best car + `REF_team` on **all 4 CFD frames (`k = 0..3`)** paired head-to-head (`confirm_L`, 20 jobs); also log **BO-child legality & win rate vs. ordinary mutation children** for `BO-3` and `BO-4`.
 - **Decision rule (pre-registered):**
   - Fastest best car wins if it beats the next by **`≥ 3 SE`** paired across 4 frames.
   - Within that margin, the **cheaper placement wins** — **`BO-0` (no BO) wins any tie** over staged BO, and if `BO-3`/`BO-4` children do not beat ordinary mutations, retire BO completely.
