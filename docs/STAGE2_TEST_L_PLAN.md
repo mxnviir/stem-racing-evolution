@@ -1,6 +1,6 @@
 # Stage 2 — Test L Deployment & Execution Plan (`BO-0` vs. `BO-2` vs. `BO-3` vs. `BO-4`)
 
-**Status:** READY TO DEPLOY — **NOT LAUNCHED YET** (awaiting explicit owner go-ahead on compute mode).
+**Status:** READY TO LAUNCH — **NOT LAUNCHED YET** (Owner locked **Option A (`6` gens) + Hybrid GH/GCP** on 2026-12-10; hardened GCP scripts `carhybrid/cloud/gcp/test_l_{case,run}.sh` & `launch_test_l.sh` prepared; standing by for explicit launch go-ahead + `gh auth login`).
 **Base Branch:** `claude/geo-fix-engine` (`carhybrid/DISPATCH_PAUSED` intact)
 **Representation:** **`levelset` only** (winner of Stage 1 Test R at `t = -7.43 SE`; see [`RESULTS_PHASE_C_AND_TEST_R.md`](RESULTS_PHASE_C_AND_TEST_R.md))
 **Owner Scope Decision (2026-12-10):** Full **4-arm** Test L (`BO-0`, `BO-2`, `BO-3`, `BO-4`; skipping `BO-1` which is structurally dominated by `BO-2` and failed `0/20` on the coupled body-layout benchmark).

@@ -19,8 +19,8 @@ Living test ledger covering every verification stage from the repaired geometry 
 | **Phase B** | 54-car geometry integration sweep (`47625747416`) + targeted follow-up fixes | **DONE** (`a24ba69e` verified green) | Complete |
 | **Phase C** | End-to-end driver smoke tests (`bo`, `evo + BO-4`, `adjx1` + `loop`) | **DONE — 100% PASS** (`$0.00` GCP, `0` errors / `0` OOMs across 96 builds + 74 `2.12 M` scores + 4 adjoints; `BG_DIV_HOSTED_COARSE = 10.0` locked; see [`RESULTS_PHASE_C_AND_TEST_R.md`](RESULTS_PHASE_C_AND_TEST_R.md)) | Complete |
 | **Stage 1 (Test R)** | Best 3D body representation (`surfaces` vs. `levelset`, `Q2` + `Q18`) | **DONE — `levelset` WINS (`-7.43 SE`)** (`claude/stage1-test-r @ d434dcd0`, 164 CFD jobs, `confirm_R` `48281584120` 30/30 GREEN: `L0094` `0.75222 s` beats `S0081` `0.75496 s` by `-2.734 ± 0.368 ms` across 4/4 frames and `REF_team` by `-35.54 ms`; see [`RESULTS_PHASE_C_AND_TEST_R.md`](RESULTS_PHASE_C_AND_TEST_R.md)) | Complete (`surfaces` retired) |
-| **Stage 2 (Test L)** | Best BO placement or retire BO (`BO-0` vs. `BO-2/3/4`, `DECISIONS B8` / `Q3`) — **`levelset` only** | **NEXT (Awaiting Owner Approval)** | Requires explicit owner approval (4-arm vs. 3-arm, GH vs. hybrid GH+GCP) |
-| **Stage 3 (Hybrid Verification & Bake-off)** | Adjoint proposal gate (`G3`: 100k vs. 2M unlayered) → `R5` level-set `loop.py` support + plumbing smokes (`B/D/polish/loop`) → `A` vs. `B` vs. `D` (vs. `C`) bake-off (`Q1`) on **`levelset` only** | Pending Stage 2 + `G3` | Requires explicit owner approval per layer |
+| **Stage 2 (Test L)** | Best BO placement or retire BO (`BO-0` vs. `BO-2/3/4`, `DECISIONS B8` / `Q3`) — **`levelset` only** | **READY TO LAUNCH (Owner locked Option A + Hybrid)** | Standing by for explicit launch go-ahead |
+| **Stage 3 (Hybrid Verification & Bake-off)** | Adjoint proposal gate (`G3`: 100k vs. 2M unlayered) → `R5` level-set `loop.py` support + plumbing smokes (`B/D/polish/loop`) → `A` vs. `B` vs. `D` (vs. `C` if warranted) bake-off (`Q1`) on **`levelset` only** *(Arch E / GEK permanently dropped)* | Pending Stage 2 + `G3` | Requires explicit owner approval per layer |
 | **Stage 4 (Production & Finalist)** | Full campaign on winning method (`levelset` + Test L winner + Stage 3 winner) → final polish → CNC + 3D-print manufacturing verification | Pending Stage 3 | Requires explicit owner approval |
 
 ---
@@ -130,7 +130,7 @@ Verified all optimisation drivers end-to-end on real `2.12 M`-cell OpenFOAM CFD 
   - **Arch B (Memetic, `--arch B`):** Gradient children injected every generation on top elites.
   - **Arch D (Adjoint-Screened, `--arch D`):** 1 gradient per parent screens 200 mutations → CFD on top 6 predicted + 2 random calibration children.
   - **Arch C (`bilevel.py`, optional):** Full inner `loop.py` per individual (~3× cost; include only if B/D show large gradient gains).
-  - **Arch E (Gradient-enhanced surrogate, unbuilt):** Build (~2–3 days) **only** if A–D leave a clear gap.
+  - ~~**Arch E (Gradient-enhanced surrogate / GEK):**~~ **Permanently dropped by owner (2026-12-10)** — no GP on gradients.
 - **Budget:** Equal per architecture (e.g., `200` GitHub `2.12 M` scores + `30` gradients each, interleaved on runners).
 - **Measured metrics:**
   1. Best car by posterior mean, re-scored on **all 4 CFD frames (`k = 0..3`)** paired against every other architecture's best car and the team car.
