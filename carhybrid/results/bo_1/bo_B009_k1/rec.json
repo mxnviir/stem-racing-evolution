@@ -167,6 +167,14 @@
    "half_span_mm": 40.980828,
    "x_le_mm": 16.775761199999998,
    "lift_mm": 12.262215,
+   "camber": 0.0,
+   "camber_pos": 0.4,
+   "rise_mm": 0.0,
+   "rise_p": 2.0,
+   "sweep_mm": 0.0,
+   "sweep_p": 1.0,
+   "tip_chord_ratio": 1.0,
+   "tip_t_ratio": 1.0,
    "support": {
     "aim_out_deg": 0.0,
     "aim_fwd_deg": 0.0,
@@ -936,51 +944,58 @@
    ],
    "blend_mm": 1.5,
    "x_tip_mm": 0.0,
-   "x_rear_mm": 228.8
+   "x_rear_mm": 228.8,
+   "bspline": false
   }
  },
- "legal": true,
+ "legal": false,
  "lattice": null,
- "build_s": 424,
+ "shape": {},
+ "build_s": 681,
  "failed_all": [
-  "T3.6_mass"
+  "P4.rw_supported",
+  "T3.6_mass",
+  "attached_rwing"
  ],
- "failed": [],
+ "failed": [
+  "P4.rw_supported",
+  "attached_rwing"
+ ],
  "mass": {
   "nose_split": {
-   "x_cut_mm": 38.75,
-   "foam_len_mm": 0.6499999999999986,
+   "x_cut_mm": 39.0,
+   "foam_len_mm": 0.3999999999999986,
    "decided_by": "thin",
-   "foam_g": 0.03515174431190196,
-   "printed_g": 2.433952761967008
+   "foam_g": 0.0218265879075729,
+   "printed_g": 2.448597316831256
   },
-  "car_g": 44.90547303680944,
-  "foam_g": 21.484090299798197,
-  "lead_g": 3.294526963190563,
-  "lead_cap_g": 15.797829105582927,
+  "car_g": 42.904740233457616,
+  "foam_g": 21.08263923484313,
+  "lead_g": 5.295259766542387,
+  "lead_cap_g": 16.90690571467978,
   "race_mass_g": 69.35,
-  "com_x_car_mm": 149.71719489096432,
-  "com_z_mm": 24.827186249141846,
+  "com_x_car_mm": 147.25325634008627,
+  "com_z_mm": 24.06514503169271,
   "items": {
    "foam": [
-    21.484,
-    130.357,
-    20.646
+    21.083,
+    130.969,
+    20.78
    ],
    "printed": [
-    8.676,
-    124.211,
-    37.32
+    7.419,
+    107.405,
+    34.828
    ],
    "wheels_front": [
-    7.064,
+    7.043,
     55.4,
-    14.13
+    12.723
    ],
    "wheels_rear": [
-    6.611,
+    6.29,
     190.1,
-    14.13
+    14.321
    ],
    "halo": [
     1.07,
@@ -988,9 +1003,9 @@
     34.5
    ],
    "lead": [
-    3.295,
-    103.1,
-    20.825
+    5.295,
+    104.1,
+    18.917
    ],
    "cartridge": [
     21.15,
@@ -1012,56 +1027,25 @@
    "material_g_cm3": 1.04
   },
   "front": {
-   "t_mm": 2.7797345897999297,
+   "t_mm": 2.7731675497428605,
    "saddle_h_mm": 3.0,
    "chord_used_mm": 12.0,
-   "net_g_each": 2.3541305810346747,
-   "arm_span_mm": 9.252200995385646,
-   "sag_mm": 0.13599710208378618,
+   "net_g_each": 2.343483584526702,
+   "arm_span_mm": 9.229256142675876,
+   "sag_mm": 0.135674142653103,
    "sizing_iterations": 2.0
   },
   "rear": {
-   "t_mm": 2.776544446960245,
+   "t_mm": 2.0,
    "saddle_h_mm": 3.0,
    "chord_used_mm": 12.0,
-   "net_g_each": 1.983171114039983,
-   "arm_span_mm": 2.980572108924388,
-   "sag_mm": 0.07042529045889888,
-   "sizing_iterations": 1.0
+   "net_g_each": 1.8226883689855864,
+   "arm_span_mm": 2.863020655512809,
+   "sag_mm": 0.07986724413369717,
+   "sizing_iterations": 0.0
   }
  },
- "cfd": {
-  "body_specks_mm3": 0,
-  "pocket_fill_mm3": 2007.9,
-  "halo_back_slot_mm3": 31.9,
-  "supports_mm3": 4585.9,
-  "sunk_mm": {
-   "rwing": -0.2
-  },
-  "floating_mm3": 0.14,
-  "cavity_mm3": 0.14,
-  "wrap_pitch_mm": 0.3,
-  "cartridge": "official",
-  "cfd_faces": 943524,
-  "car_volume_mm3": 169800,
-  "merged_volume_mm3": 169275,
-  "wrap_p99_mm": 0.137,
-  "wrap_max_mm": 0.2,
-  "one_piece": true,
-  "watertight": true,
-  "wheels": {
-   "wheelF": [
-    0.0554,
-    0.029875,
-    0.013823324504849733
-   ],
-   "wheelR": [
-    0.1901,
-    0.024875,
-    0.013823324504849733
-   ]
-  }
- },
+ "wing": null,
  "u": null,
  "grid": null,
  "layout_name": "genes"
