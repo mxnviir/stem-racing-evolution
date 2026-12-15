@@ -715,7 +715,7 @@ def _project_levelset(body, masks, iters=60):
 
 
 # ------------------------------------------------------------------ the rules as field operations (CSG)
-CSG_BLEND_MM = 2.0
+CSG_BLEND_MM = 5.0
 
 
 def rule_csg(g, evo=None, masks=None):
