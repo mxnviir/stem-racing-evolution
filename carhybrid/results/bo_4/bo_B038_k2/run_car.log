@@ -1,0 +1,38 @@
+[run_car 02:46:50] 1-2 BODY + PARTS: parametric body sized against the manufactured parts [peak 0.1 GB]
+[run_car 02:47:55]   nose: printed ahead of x 37.00 mm (block), foam 2.40 mm to Ref A, tenon yes [peak 0.5 GB]
+Traceback (most recent call last):
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 556, in <module>
+    main()
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 485, in main
+    geom, S["body"], asm = build_car(a, out, **dict(p4kw))
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 175, in build_car
+    geom, info, asm, body, err = run(t, pass_)
+                                 ^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 161, in run
+    info.update(export_body(geom, out / "body_half.stl"))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/run_car.py", line 329, in export_body
+    _ns = _nsx.fit_to_block(half, _ns)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/body/nose_split.py", line 354, in fit_to_block
+    f = referee_block_front(half_m)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/body/nose_split.py", line 344, in referee_block_front
+    ch = legality.chamber_measures(full)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/legality.py", line 1028, in chamber_measures
+    hs = [q for q in _x_section_holes(body_mm, x) if q.distance(h.centroid) < r0]
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/car/build/legality.py", line 965, in _x_section_holes
+    polys = [q.buffer(0) for q in p.polygons_full]
+                                  ^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/trimesh/caching.py", line 133, in get_cached
+    value = function(*args, **kwargs)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/trimesh/path/path.py", line 1258, in polygons_full
+    full[i] = polygons.repair_invalid(Polygon(shell=shell, holes=holes))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/trimesh/path/polygons.py", line 738, in repair_invalid
+    raise ValueError("unable to recover polygon!")
+ValueError: unable to recover polygon!
