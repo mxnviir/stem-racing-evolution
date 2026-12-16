@@ -1,0 +1,12 @@
+Traceback (most recent call last):
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/adj/research/sidepod_opt/prodcheck.py", line 39, in <module>
+    half, health, secs = gate.solve(folder, n, iters, extra=extra, keep=True)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/adj/research/sidepod_opt/gate.py", line 71, in solve
+    half, health = run_half_car_cfd(str(body), n_subdomains=n_sub, extra_surfaces=SW.extra_surfaces(folder),
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/adj/part2-simulation/cfd_wrapper.py", line 266, in run_half_car_cfd
+    _assert_watertight_stl(str(path))
+  File "/home/runner/work/stem-racing-evolution/stem-racing-evolution/adj/part2-simulation/cfd_wrapper.py", line 197, in _assert_watertight_stl
+    raise CFDRunError("STL is not watertight: edge manifold check failed")
+cfd_wrapper.CFDRunError: STL is not watertight: edge manifold check failed
