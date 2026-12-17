@@ -1,0 +1,87 @@
+{
+ "name": "evo_S4A_g10_L0152_g",
+ "state_kind": "coarse",
+ "cells": 50837,
+ "y_plus_max": null,
+ "pipeline_drag_mN": 301.86044113073507,
+ "pipeline_drag_se_mN": 0.004093394475764347,
+ "pipeline_lift_mN": 249.20418301841298,
+ "dafoam_D_mN": 301.9080615519789,
+ "dafoam_L_mN": 249.225278851074,
+ "F1_dafoam_vs_pipeline_drag": 0.00015775641573134713,
+ "F1_pass": true,
+ "lift_dafoam_vs_pipeline": 8.465280319747137e-05,
+ "F2_span_mN": 0.028862864844143132,
+ "F2_pass": true,
+ "F3_gmres_converged": {
+  "D": false,
+  "L": false
+ },
+ "F3_pass": false,
+ "F3_lift_converged": false,
+ "lift_dropped": null,
+ "gmres": {
+  "D": {
+   "seconds": 2647.3,
+   "error": "AnalysisError('Adjoint solution failed!')",
+   "iterations": 6000,
+   "reason": -3,
+   "residual_norm": 7.023344690872183e-06,
+   "converged": false,
+   "gradient_kept_unconverged": true
+  },
+  "L": {
+   "seconds": 1783.2,
+   "error": "AnalysisError('Adjoint solution failed!')",
+   "iterations": 6000,
+   "reason": -3,
+   "residual_norm": 1.323866331740569e-05,
+   "converged": false,
+   "gradient_kept_unconverged": true
+  }
+ },
+ "gradients": [
+  "D",
+  "L"
+ ],
+ "primal_only": false,
+ "grad_json": true,
+ "norm_dT_du_s": null,
+ "resources": {
+  "cells": 50837,
+  "ranks": 4,
+  "score_ranks": 4,
+  "adjoint_states": 473046,
+  "peak_GB_whole_machine": 10.47,
+  "peak_GB_score": 1.58,
+  "peak_GB_dafoam": 10.47,
+  "baseline_GB": 1.15,
+  "kB_per_cell_dafoam_peak": 216.0,
+  "estimate_GB_at_150kB_per_cell": 7.6,
+  "gmres_restart": 200,
+  "estimate_GB_krylov_basis": 0.76,
+  "wall_s": {
+   "build": 0,
+   "score": 453,
+   "steady": 0,
+   "make_case": 0,
+   "dafoam": 4554,
+   "grad": 20
+  },
+  "score_wall_s": 452.0,
+  "dafoam_primal_s": 28.011863231658936,
+  "dafoam_adjoint_s": 4440.374177455902,
+  "dafoam_adjoint_s_per_function": {
+   "D": 2653.027000427246,
+   "L": 1787.3450558185577
+  },
+  "job_wall_s": 5027,
+  "host_cores": 4,
+  "host_mem_GB": 15.3,
+  "host_swap_GB": 13.0,
+  "runner": "GitHub Actions 1000014489",
+  "runner_environment": "github-hosted",
+  "memory_samples": 503,
+  "sample_interval_s": 10
+ }
+}
