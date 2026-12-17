@@ -516,11 +516,17 @@ def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=
         # the wings' and supports' shape numbers: each with p 0.3, an additive step of 10 % of its range (x strength),
         # clipped to the range (a multiplicative step could never move a number that starts at 0: rw_sweep, rw_rise)
         S = shape_params(evo)
+        for k, (lo, hi, default_val) in S.items():
+            if k not in c["shape"]:
+                c["shape"][k] = default_val
         for k in list(c["shape"]):
             if k in S and rng.random() < 0.3:
                 lo, hi, _ = S[k]
-                c["shape"][k] = round(float(np.clip(float(c["shape"][k]) + rng.normal(0, 0.1 * strength * (hi - lo)),
-                                                    lo, hi)), 6)
+                if k == "cargo_flip":
+                    c["shape"][k] = 0.0 if float(c["shape"][k]) >= 0.5 else 1.0
+                else:
+                    c["shape"][k] = round(float(np.clip(float(c["shape"][k]) + rng.normal(0, 0.1 * strength * (hi - lo)),
+                                                        lo, hi)), 6)
         if "sup_hubcap_r" in S and rng.random() < 0.15:
             c["shape"].update(seed_hubcap(rng))
         if "fw_t_frac" in S and rng.random() < 0.15:
