@@ -1,0 +1,87 @@
+{
+ "name": "evo_S4A_g5_L0073_g",
+ "state_kind": "coarse",
+ "cells": 51205,
+ "y_plus_max": null,
+ "pipeline_drag_mN": 278.38249580797986,
+ "pipeline_drag_se_mN": 0.00023530962451399174,
+ "pipeline_lift_mN": 146.0030980802286,
+ "dafoam_D_mN": 278.39754447304057,
+ "dafoam_L_mN": 146.00491552159303,
+ "F1_dafoam_vs_pipeline_drag": 5.405751183107377e-05,
+ "F1_pass": true,
+ "lift_dafoam_vs_pipeline": 1.2447964381046006e-05,
+ "F2_span_mN": 0.0009060880236120283,
+ "F2_pass": true,
+ "F3_gmres_converged": {
+  "D": true,
+  "L": true
+ },
+ "F3_pass": true,
+ "F3_lift_converged": true,
+ "lift_dropped": null,
+ "gmres": {
+  "D": {
+   "seconds": 1857.1,
+   "error": null,
+   "iterations": 986,
+   "reason": 2,
+   "residual_norm": 4.0282108655312755e-08,
+   "converged": true,
+   "gradient_kept_unconverged": false
+  },
+  "L": {
+   "seconds": 335.2,
+   "error": null,
+   "iterations": 810,
+   "reason": 2,
+   "residual_norm": 8.872218450491635e-08,
+   "converged": true,
+   "gradient_kept_unconverged": false
+  }
+ },
+ "gradients": [
+  "D",
+  "L"
+ ],
+ "primal_only": false,
+ "grad_json": true,
+ "norm_dT_du_s": null,
+ "resources": {
+  "cells": 51205,
+  "ranks": 4,
+  "score_ranks": 4,
+  "adjoint_states": 476262,
+  "peak_GB_whole_machine": 11.06,
+  "peak_GB_score": 1.63,
+  "peak_GB_dafoam": 11.06,
+  "baseline_GB": 1.06,
+  "kB_per_cell_dafoam_peak": 226.5,
+  "estimate_GB_at_150kB_per_cell": 7.7,
+  "gmres_restart": 200,
+  "estimate_GB_krylov_basis": 0.77,
+  "wall_s": {
+   "build": 0,
+   "score": 658,
+   "steady": 0,
+   "make_case": 0,
+   "dafoam": 2369,
+   "grad": 26
+  },
+  "score_wall_s": 657.4,
+  "dafoam_primal_s": 40.82369256019592,
+  "dafoam_adjoint_s": 2207.059684276581,
+  "dafoam_adjoint_s_per_function": {
+   "D": 1865.3848989009857,
+   "L": 341.6716322898865
+  },
+  "job_wall_s": 3053,
+  "host_cores": 4,
+  "host_mem_GB": 15.6,
+  "host_swap_GB": 13.0,
+  "runner": "GitHub Actions 1000014349",
+  "runner_environment": "github-hosted",
+  "memory_samples": 305,
+  "sample_interval_s": 10
+ }
+}
