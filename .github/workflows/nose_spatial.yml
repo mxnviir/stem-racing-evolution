@@ -1,0 +1,84 @@
+name: nose-spatial
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch containing the spatial-nose experiment
+        required: true
+        default: claude/nose-spatial-actions
+
+concurrency:
+  group: nose-spatial-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  case:
+    name: "radius ${{ matrix.radius }} mm / core ${{ matrix.core }} mm"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { radius: 1.5, core: 1.5 }
+          - { radius: 2.0, core: 1.5 }
+          - { radius: 2.5, core: 1.5 }
+          - { radius: 3.0, core: 1.5 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install runtime libraries
+        run: |
+          (for i in 1 2 3 4 5 6; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
+          sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 || true
+          python -m pip install -q -r requirements.txt
+      - name: Run spatial nose case
+        run: |
+          python evo_tests/nose_spatial/run_case.py \
+            --radius ${{ matrix.radius }} --core ${{ matrix.core }} \
+            --output "$RUNNER_TEMP/nose-case"
+      - name: Upload case artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nose-r${{ matrix.radius }}-c${{ matrix.core }}
+          path: ${{ runner.temp }}/nose-case/
+          if-no-files-found: warn
+
+  summary:
+    name: Select minimum-ABS feasible case
+    if: always()
+    needs: case
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/nose-results
+          merge-multiple: false
+      - name: Collate results
+        run: |
+          python evo_tests/nose_spatial/summarize.py \
+            --input "$RUNNER_TEMP/nose-results" \
+            --output "$RUNNER_TEMP/nose-summary/summary.json"
+      - name: Upload summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nose-spatial-summary
+          path: ${{ runner.temp }}/nose-summary/
+          if-no-files-found: warn
