@@ -127,20 +127,31 @@ def joint_stress(sec, x_joint, load_at, n_halves=N_HALVES):
                 lever_mm=float(-r[0]), load_n=F.tolist())
 
 
-def _wing_contact_x(wing_mm, nose_mm, tol=0.3):
-    """The most rearward x at which the wing touches the nose (or runs inside it), or None."""
+def _contact_points(wing_mm, nose_mm, tol=0.3):
+    """Deterministic surface points inside the drawn nose or within tol of it, in mm.
+
+    trimesh.proximity.signed_distance is positive inside this builder's closed nose meshes.
+    """
     import trimesh
+    if wing_mm is None or not len(wing_mm.vertices):
+        return np.zeros((0, 3), dtype=float)
     pts = np.vstack([wing_mm.vertices, trimesh.sample.sample_surface(wing_mm, 6000, seed=7)[0]])
     near = np.abs(pts[:, 1]) <= nose_mm.bounds[1, 1] + tol
     pts = pts[near & (pts[:, 0] <= nose_mm.bounds[1, 0] + tol)]
     if not len(pts):
-        return None
-    sd = np.concatenate([trimesh.proximity.signed_distance(nose_mm, pts[i:i + 256]) for i in range(0, len(pts), 256)])
-    hit = pts[sd > -tol]
+        return np.zeros((0, 3), dtype=float)
+    sd = np.concatenate([trimesh.proximity.signed_distance(nose_mm, pts[i:i + 256])
+                         for i in range(0, len(pts), 256)])
+    return pts[sd > -tol]
+
+
+def _wing_contact_x(wing_mm, nose_mm, tol=0.3):
+    """The most rearward x at which the wing touches the nose (or runs inside it), or None."""
+    hit = _contact_points(wing_mm, nose_mm, tol)
     return float(hit[:, 0].max()) if len(hit) else None
 
 
-def attachment(ff, x_front_mm, fwing, nose_kw, wheel_design="team_stl"):
+def attachment(ff, x_front_mm, fwing, nose_kw, wheel_design="team_stl", _with_points=False):
     """The front wing as assembly.build makes it (front_wing_engine.build on freeform.build_nose: the same
     calls, so the same wing), and how far back it holds on to the nose."""
     import component_contract as cc
@@ -164,13 +175,21 @@ def attachment(ff, x_front_mm, fwing, nose_kw, wheel_design="team_stl"):
     if xw is not None:
         xs["wing"] = xw
     info = res["info"]
-    return dict(x_mm=max(xs.values()) if xs else None, by=xs,
-                load_at_mm=[float(info["x_le_root_mm"] + 0.5 * fwing["chord_mm"]), float(info["z_mm"])],
-                held_by_nose=bool(info.get("held_by_nose")), root_in_nose=bool(info.get("root_in_nose")),
-                struts=len(info.get("struts", [])))
+    out = dict(x_mm=max(xs.values()) if xs else None, by=xs,
+               load_at_mm=[float(info["x_le_root_mm"] + 0.5 * fwing["chord_mm"]), float(info["z_mm"])],
+               held_by_nose=bool(info.get("held_by_nose")), root_in_nose=bool(info.get("root_in_nose")),
+               struts=len(info.get("struts", [])))
+    if _with_points:
+        pylons = None
+        if res["pylons"] is not None:
+            pylons = res["pylons"].copy()
+            pylons.apply_scale(1e3)
+        out["_contacts"] = {"wing": _contact_points(wing, nose),
+                            "supports": _contact_points(pylons, nose)}
+    return out
 
 
-def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0, wheel_design="team_stl") -> dict:
+def plan_planar(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0, wheel_design="team_stl") -> dict:
     """Where the foam ends and the print begins (x_cut), and why. Deterministic: the same car, the same plan."""
     from scipy import ndimage
     ref_a = x_front_mm - 16.0
@@ -255,6 +274,22 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0, wheel_desig
             "decided_by": why, "limits_mm": {k_: float(v) for k_, v in limits.items()},
             "attachment": att, "bond": bond, "tenon": tenon, "tenon_walls_mm": walls,
             "foam_nose_drawn_cm3": foam_cm3}
+
+
+def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
+         wheel_design="team_stl", verbose=False, version=2):
+    """Plan a new nose; version=1 is retained only for legacy reproduction."""
+    if version == 1:
+        return plan_planar(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw,
+                           skin_mm, wheel_design)
+    if version != 2:
+        raise ValueError(f"unsupported nose plan version: {version}")
+    if __package__:
+        from .nose_spatial import plan as spatial_plan
+    else:
+        from nose_spatial import plan as spatial_plan
+    return spatial_plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw,
+                        skin_mm, wheel_design, verbose)
 
 
 def field_front(p) -> float:
