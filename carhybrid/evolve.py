@@ -51,7 +51,7 @@ import genome as GN  # noqa: E402
 # same mesh, so each counted about twice the independent information it had: 20 dof -> 10. The size is kept; it is
 # re-measured on the new frames (run_case.frame_shift_mm) by the next noise batch.
 NOISE_PRIOR_S, NOISE_PRIOR_DOF = 0.69e-3, 10
-GENERATORS = ("streamline", "blobs", "pods", "cppn", "team")
+GENERATORS = tuple(GN.GENERATORS.keys())
 N_ELITES = 12                                       # archive size per representation (the search's own diversity)
 LATENT_DIM = 2                                      # learned descriptor dimensions (AURORA-style)
 SHAPE_GRID_MM = 7.0                                 # the fixed grid each body's field is sampled on (car frame)
@@ -775,11 +775,17 @@ def init(campaign, kinds=("surfaces", "levelset"), seeds=8, gens=12, jobs=20, se
             else:
                 g_genes = None
             g = GN.seed(kind, gen, rng, genes=g_genes)
-            # Stratify hubcap + front/rear NACA (>= 0015) wing archetypes across g0 (keep first team seed as pure anchor)
-            if g.get("shape") and not (gen == "team" and j < len(GENERATORS)):
-                g["shape"].update(GN.seed_hubcap(rng, archetype=GN.HUBCAP_ARCHETYPES[j % len(GN.HUBCAP_ARCHETYPES)]))
-                g["shape"].update(GN.seed_airfoil(rng, "fw", archetype=GN.AIRFOIL_ARCHETYPES[j % len(GN.AIRFOIL_ARCHETYPES)]))
+            # Stratify front & rear hubcaps, NACA 00xx wings, and cargo placement across g0 (keep first team seed as pure anchor)
+            if g.get("shape") and gen != "team":
+                g["shape"].update(GN.seed_hubcap(rng, archetype=GN.HUBCAP_ARCHETYPES[j % len(GN.HUBCAP_ARCHETYPES)], prefix="sup_hubcap"))
+                g["shape"].update(GN.seed_hubcap(rng, archetype=GN.HUBCAP_ARCHETYPES[(j + 2) % len(GN.HUBCAP_ARCHETYPES)], prefix="sup_rear_hubcap"))
+                fw_arch = "0015" if (gen in GN.AERO_THIN_FW_SEEDS or j % 2 == 0) else GN.AIRFOIL_ARCHETYPES[j % len(GN.AIRFOIL_ARCHETYPES)]
+                g["shape"].update(GN.seed_airfoil(rng, "fw", archetype=fw_arch))
                 g["shape"].update(GN.seed_airfoil(rng, "rw", archetype=GN.AIRFOIL_ARCHETYPES[(j + 3) % len(GN.AIRFOIL_ARCHETYPES)]))
+                if "cargo_flip" in g["shape"]:
+                    g["shape"]["cargo_flip"] = 1.0 if (gen == "rearpods" or (j % 2 == 1)) else 0.0
+                if "cargo_x" in g["shape"]:
+                    g["shape"]["cargo_x"] = round(float(rng.uniform(0.15, 0.85)), 4)
             gid = add_design(S, g, 0, kind)
             cases.append(score_case(S, batch, gid, j % 4, screen=False))
             if int(frames) >= 2:

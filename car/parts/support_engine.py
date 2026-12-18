@@ -85,11 +85,17 @@ class SupportDesign:
     disc_r_mm: float = 12.0         # beam_support's disc
     disc_recess_mm: float = 1.0     # disc's outer face this far inside the wheel's inner face
     hubcap: bool = True
-    hubcap_r_mm: float = 12.0       # outer radius (mm); < 2.8 disables hubcap; <= 12.25 for rim & T3.7 clearance
-    hubcap_recess_mm: float = 0.0   # outer rim recess inboard of wheel outer face y_out (mm, >= 0)
-    hubcap_dome_mm: float = 0.0     # organic axial curvature (+ convex dome, - concave dish, mm; clipped <= y_out)
-    hubcap_edge_r_mm: float = 0.0   # outer edge rounding / bevel width (mm)
-    hubcap_p: float = 2.0           # superellipse profile exponent (1.2 conical -> 2.0 ellipsoid -> 4.0 flat-top)
+    hubcap_r_mm: float = 12.0       # front (default) outer radius (mm); < 2.8 disables hubcap; <= 12.25
+    hubcap_recess_mm: float = 0.0   # front (default) outer rim recess inboard of wheel outer face y_out (mm, >= 0)
+    hubcap_dome_mm: float = 0.0     # front (default) organic axial curvature (+ convex dome, - concave dish, mm)
+    hubcap_edge_r_mm: float = 0.0   # front (default) outer edge rounding / bevel width (mm)
+    hubcap_p: float = 2.0           # front (default) superellipse profile exponent (1.2..4.0)
+    # Optional independent rear-axle hubcap parameters (owner 2026-12-18); None falls back to front values.
+    rear_hubcap_r_mm: float | None = None
+    rear_hubcap_recess_mm: float | None = None
+    rear_hubcap_dome_mm: float | None = None
+    rear_hubcap_edge_r_mm: float | None = None
+    rear_hubcap_p: float | None = None
     material_g_cm3: float = bsm.ABS_G_CM3
 
 
@@ -478,6 +484,19 @@ def saddle(B, B_tm, xa, chord, h, z_axle=None, R=None, keep_out_tm=None):
     return _clean(sad), rep
 
 
+def _hubcap_cfg(sd: SupportDesign, tag: str) -> tuple[bool, float, float, float, float, float]:
+    """Return (has_cap, R_mm, recess_mm, dome_mm, edge_r_mm, p) for 'front' or 'rear' axle."""
+    is_rear = (tag == "rear")
+    r = sd.rear_hubcap_r_mm if (is_rear and sd.rear_hubcap_r_mm is not None) else sd.hubcap_r_mm
+    recess = sd.rear_hubcap_recess_mm if (is_rear and sd.rear_hubcap_recess_mm is not None) else sd.hubcap_recess_mm
+    dome = sd.rear_hubcap_dome_mm if (is_rear and sd.rear_hubcap_dome_mm is not None) else sd.hubcap_dome_mm
+    edge_r = sd.rear_hubcap_edge_r_mm if (is_rear and sd.rear_hubcap_edge_r_mm is not None) else sd.hubcap_edge_r_mm
+    p = sd.rear_hubcap_p if (is_rear and sd.rear_hubcap_p is not None) else sd.hubcap_p
+    r, recess, dome, edge_r, p = float(r), float(recess), float(dome), float(edge_r), float(p)
+    has_cap = bool(sd.hubcap and r >= 2.8)
+    return has_cap, r, recess, dome, edge_r, p
+
+
 # --------------------------------------------------------------- one axle
 def build_axle(sd: SupportDesign, body_mm, x_axle, z_axle, R, y_inner, wheel_width, hub_mm,
                tag="front", t_mm=None, h_mm=None, chord_mm=None, disc_t_min=None, keep_out_tm=None):
@@ -488,14 +507,14 @@ def build_axle(sd: SupportDesign, body_mm, x_axle, z_axle, R, y_inner, wheel_wid
     h0 = max(sd.saddle_h_mm if h_mm is None else h_mm, bsm.PRINT_MIN_MM)
     chord = sd.chord_mm if chord_mm is None else chord_mm
     st = {"tag": tag, "t_mm": t0, "saddle_h_mm": h0, "chord_mm": chord}
-    has_cap = bool(sd.hubcap and sd.hubcap_r_mm >= 2.8)
+    has_cap, cap_r, cap_recess, cap_dome, cap_edge_r, cap_p = _hubcap_cfg(sd, tag)
     cap_t = bsm.BeamSupport().hubcap_t_mm
     y_out = y_inner + wheel_width
     y_disc = y_inner + sd.disc_recess_mm
     y_bear = y_inner + 0.5 * (hub_mm[0] + hub_mm[1])
     y_bear_end = y_bear + bsm.BEARING_W_MM / 2.0 + 0.5
     if has_cap:
-        y_tip = max(y_out - (cap_t + max(0.0, float(sd.hubcap_recess_mm))), y_bear_end)
+        y_tip = max(y_out - (cap_t + max(0.0, cap_recess)), y_bear_end)
     else:
         # No hubcap (bare open wheel): terminate axle stub cleanly right past the bearing (no wasted pin)
         y_tip = y_bear_end
@@ -632,7 +651,7 @@ def build_axle(sd: SupportDesign, body_mm, x_axle, z_axle, R, y_inner, wheel_wid
     st["arm_dropped_mm3"] = round(float(sum(abs(q.volume()) for q in pcs[1:])), 4)   # specks where the plate grazes the body
     arm = _clean(pcs[0])
     # disc + axle (beam_support's)
-    bs = bsm.BeamSupport(disc_r_mm=sd.disc_r_mm, disc_recess_mm=sd.disc_recess_mm, hubcap=sd.hubcap)
+    bs = bsm.BeamSupport(disc_r_mm=sd.disc_r_mm, disc_recess_mm=sd.disc_recess_mm, hubcap=has_cap)
     line = bsm.stub_outline(bs, y_disc, y_bear, y_tip, root_d)
     prof = [(0.0, y_d0 - 0.05), (sd.disc_r_mm, y_d0 - 0.05), (sd.disc_r_mm, y_disc)] + line + [(0.0, y_tip)]
     stub = _revolve(prof, x_axle, z_axle)
@@ -657,8 +676,8 @@ def build_axle(sd: SupportDesign, body_mm, x_axle, z_axle, R, y_inner, wheel_wid
     part = _clean(part ^ keep ^ _box(x_axle - half - 3, x_axle + half + 3, 0.0, y_out + 2.0, TRACK_MIN_MM + 0.1, bb[5] + 2.0))
     cap = None
     if has_cap:
-        cap = _build_organic_hubcap(sd, x_axle, z_axle, y_tip, y_out, cap_t)
-    st["hubcap_r_mm"] = float(sd.hubcap_r_mm) if has_cap else 0.0
+        cap = _build_organic_hubcap(sd, x_axle, z_axle, y_tip, y_out, cap_t, tag=tag)
+    st["hubcap_r_mm"] = float(cap_r) if has_cap else 0.0
     slot, _ = _closed(_clean(part ^ Bbig))                   # the foam the slot removes
     st["slot_mm3"] = slot.volume()
     st.update(_structure(part, x_axle, y_side, y_d0, y_bear, R, st))
@@ -668,15 +687,15 @@ def build_axle(sd: SupportDesign, body_mm, x_axle, z_axle, R, y_inner, wheel_wid
                                          y_flare=y_d0 - sd.fillet_mm)}
 
 
-def _build_organic_hubcap(sd: SupportDesign, x_axle: float, z_axle: float, y_tip: float, y_out: float, t_min: float):
+def _build_organic_hubcap(sd: SupportDesign, x_axle: float, z_axle: float, y_tip: float, y_out: float, t_min: float, tag: str = "front"):
     """Organic revolved wheel hubcap (manifold, mm): flat, full-diameter, small-boss, concave dish, or convex
     dome/spinner, with smooth outer edge rounding and guaranteed >= t_min wall and y <= y_out."""
-    R = float(sd.hubcap_r_mm)
+    _has, R, recess_raw, dome_raw, edge_raw, p_raw = _hubcap_cfg(sd, tag)
     hub_r, hub_len = 2.5, 2.0
-    recess = max(0.0, float(sd.hubcap_recess_mm))
-    dome = float(sd.hubcap_dome_mm)
-    edge_r = max(0.0, min(float(sd.hubcap_edge_r_mm), max(0.0, R - hub_r - 0.3)))
-    p = max(1.1, min(6.0, float(sd.hubcap_p)))
+    recess = max(0.0, recess_raw)
+    dome = float(dome_raw)
+    edge_r = max(0.0, min(edge_raw, max(0.0, R - hub_r - 0.3)))
+    p = max(1.1, min(6.0, p_raw))
 
     # If flat defaults (team car), keep exact original 8-point profile bit-for-bit
     if abs(recess) < 1e-6 and abs(dome) < 1e-6 and abs(edge_r) < 1e-6:

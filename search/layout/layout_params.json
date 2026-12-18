@@ -2107,6 +2107,66 @@
       "what": "superellipse exponent of hubcap dome/dish (1.2 conical -> 2.0 ellipsoid -> 4.0 flat-top)",
       "rule": "",
       "why": "controls fullness of organic hubcap profile"
+    },
+    {
+      "group": "wheel supports",
+      "name": "sup_rear_hubcap_r",
+      "value": 12.0,
+      "lo": 0.0,
+      "hi": 12.2,
+      "mode": "shape",
+      "unit": "mm",
+      "what": "rear outer wheel hubcap radius (< 2.8 disables hubcap; up to 12.2 full diameter with clearance)",
+      "rule": "inside the rim and T3.7 track clearance (>= 1.5 mm)",
+      "why": "independent rear wheel outer aero cover (owner 2026-12-18)"
+    },
+    {
+      "group": "wheel supports",
+      "name": "sup_rear_hubcap_recess",
+      "value": 0.0,
+      "lo": 0.0,
+      "hi": 2.5,
+      "mode": "shape",
+      "unit": "mm",
+      "what": "rear hubcap outer rim recess inboard of wheel outer face (0 = flush)",
+      "rule": "never protrudes past wheel outer face (T3.4)",
+      "why": "allows flush, recessed dish, or space for convex aero dome on rear wheel"
+    },
+    {
+      "group": "wheel supports",
+      "name": "sup_rear_hubcap_dome",
+      "value": 0.0,
+      "lo": -1.5,
+      "hi": 1.5,
+      "mode": "shape",
+      "unit": "mm",
+      "what": "rear hubcap organic axial curvature (+ convex dome, - concave dish)",
+      "rule": "clamped inside y_out and >= minimum print wall",
+      "why": "independent organic 3D aero shaping of rear wheel outer face"
+    },
+    {
+      "group": "wheel supports",
+      "name": "sup_rear_hubcap_edge_r",
+      "value": 0.0,
+      "lo": 0.0,
+      "hi": 2.5,
+      "mode": "shape",
+      "unit": "mm",
+      "what": "rear hubcap organic outer rim bevel / rounding width",
+      "rule": "",
+      "why": "smooths edge separation between rear hubcap and spinning rim"
+    },
+    {
+      "group": "wheel supports",
+      "name": "sup_rear_hubcap_p",
+      "value": 2.0,
+      "lo": 1.2,
+      "hi": 4.0,
+      "mode": "shape",
+      "unit": "",
+      "what": "rear hubcap superellipse dome/dish exponent (1.2 conical -> 4.0 flat-top)",
+      "rule": "",
+      "why": "controls fullness of rear organic hubcap profile"
     }
   ],
   "_owner_2026_11_28": "Layout search (Bayesian) moves the wheelbase, the rear axle -> rear face, the halo -> rear face and every placement and size number of both wings within the rules; the cargo and the nose are fixed; no cone: the nose is the organic free-form nose (organic_seed.json). Stage 2 (CMA-ES) keeps these at stage 1's values. Front wing (owner 2026-11-28, later): a straight, parallel NACA 0015 at its fixed chord; the search may split it (one piece or two halves) and place it (height, gap to Ref A, root and tip across the car); its struts' shape is fixed. The rear wing is straight, one piece; its place, height, span and chord are searched."

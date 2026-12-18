@@ -159,6 +159,200 @@ def gen_cppn(rng, d):
     return f
 
 
+def gen_thin_nose_dart(rng, d):
+    """Slim tapered dart nose + low narrow forward body: narrow width (8.5-10.5 mm at Ref A) and low crown
+    (19.5-21.5 mm at Ref A) tapering smoothly forward to a sharp dart tip, with slim sculpted mid-body."""
+    x_tip, x_rear = frame(d)
+    L = x_rear - x_tip
+    ref_a = d["x_front"] - 16.0
+    t_ref = np.clip((ref_a - x_tip) / L, 0.05, 0.35)
+    hw_ref = rng.uniform(8.8, 10.6)
+    z_top_ref = rng.uniform(19.8, 21.8)
+    zc_ref = 0.5 * (4.0 + z_top_ref)
+    hh_ref = 0.5 * (z_top_ref - 4.0)
+    mid_w = rng.uniform(18.0, 27.0)
+    rear_w = rng.uniform(14.5, 19.0)
+    rear_hh = rng.uniform(11.0, 14.5)
+
+    def f(X, Y, Z):
+        t = np.clip((X - x_tip) / L, 0.0, 1.0)
+        # Sharp dart nose ahead of Ref A, smoothly flaring into mid-body and pinching before rear wheels
+        s_front = np.clip(t / max(t_ref, 1e-3), 0.0, 1.0)
+        w_nose = hw_ref * (0.28 + 0.72 * (s_front ** 0.72))
+        h_nose = hh_ref * (0.35 + 0.65 * (s_front ** 0.75))
+        s_aft = np.clip((t - t_ref) / max(1.0 - t_ref, 1e-3), 0.0, 1.0)
+        pinch = 1.0 - 0.35 * np.exp(-((s_aft - 0.68) / 0.16) ** 2)
+        bell = np.sin(np.pi * np.clip(s_aft * 1.15, 0.0, 1.0)) ** 0.85
+        W_ = np.where(t <= t_ref, w_nose, (hw_ref + (mid_w - hw_ref) * bell) * pinch * (1.0 - 0.18 * s_aft) + rear_w * (s_aft ** 2.2) * 0.25)
+        H_ = np.where(t <= t_ref, h_nose, hh_ref + (rear_hh - hh_ref) * (s_aft ** 1.3))
+        zc = zc_ref + 9.0 * (s_aft ** 1.5)
+        p = 2.1 + 0.6 * bell
+        r = ((np.abs(Y) / np.maximum(W_, 1.5)) ** p + (np.abs(Z - zc) / np.maximum(H_, 1.5)) ** p) ** (1.0 / p)
+        return (r - 1.0) * np.minimum(W_, H_)
+    return f
+
+
+def gen_sidepod_tunnels(rng, d):
+    """Streamlined thin-nosed fuselage with wide undercut aerodynamic sidepods and longitudinal side tunnels."""
+    base = gen_thin_nose_dart(rng, d)
+    xa = rng.uniform(d["x_front"] + 6.0, d["x_front"] + 26.0)
+    xb = rng.uniform(d["x_front"] + d["W"] - 30.0, d["x_front"] + d["W"] - 6.0)
+    yc = rng.uniform(15.5, 20.5)
+    zc = rng.uniform(15.0, 18.5)
+    pw = rng.uniform(7.5, 11.0)
+    ph = rng.uniform(6.5, 9.0)
+    tun_y = rng.uniform(13.5, 17.5)
+    tun_z = rng.uniform(3.8, 6.0)
+    tun_ry = rng.uniform(3.2, 4.8)
+    tun_rz = rng.uniform(2.6, 3.6)
+
+    def f(X, Y, Z):
+        t = np.clip((X - xa) / max(xb - xa, 1.0), 0.0, 1.0)
+        prof = np.sin(np.pi * np.clip(t, 0.02, 0.98)) ** 0.50
+        pod = (np.sqrt(((np.abs(Y) - yc) / (pw * prof + 0.5)) ** 2 + ((Z - zc) / (ph * prof + 0.5)) ** 2) - 1.0) * min(pw, ph) * prof
+        pod = np.maximum(pod, np.maximum(xa - X, X - xb))
+        hull = _smin(base(X, Y, Z), pod, 4.0)
+        # Carve an undercut channel / side tunnel strictly below the upper sidepod bridge (z < 10 mm)
+        in_x = np.maximum((xa + 6.0) - X, X - (xb + 12.0))
+        tun = (np.sqrt(((np.abs(Y) - tun_y) / tun_ry) ** 2 + ((Z - tun_z) / tun_rz) ** 2) - 1.0) * min(tun_ry, tun_rz)
+        tun = np.maximum(tun, in_x)
+        return -_smin(-hull, tun, 1.8)
+    return f
+
+
+def gen_catamaran_tunnels(rng, d):
+    """True twin-hull catamaran body: slim nose branching into two outer pontoons (|y| = 14..21 mm) with a
+    central underbody air tunnel along y = 0 behind Ref A while keeping upper halo/cargo roof deck intact."""
+    base = gen_thin_nose_dart(rng, d)
+    x_tip, x_rear = frame(d)
+    xf, xr = d["x_front"], d["x_front"] + d["W"]
+    y_hull = rng.uniform(13.5, 20.0)
+    z_hull = rng.uniform(9.5, 13.5)
+    w_hull = rng.uniform(6.0, 8.8)
+    h_hull = rng.uniform(6.5, 9.0)
+    tun_top = rng.uniform(9.5, 12.2)
+    tun_hw = rng.uniform(5.5, 9.0)
+    tx0 = rng.uniform(xf + 12.0, xf + 28.0)
+    tx1 = rng.uniform(xr - 24.0, xr + 6.0)
+
+    def f(X, Y, Z):
+        t_h = np.clip((X - (xf - 5.0)) / max((xr + 15.0) - (xf - 5.0), 1.0), 0.0, 1.0)
+        prof = 0.55 + 0.45 * np.sin(np.pi * t_h)
+        sponson = (np.sqrt(((np.abs(Y) - y_hull) / (w_hull * prof)) ** 2 + ((Z - z_hull) / h_hull) ** 2) - 1.0) * min(w_hull, h_hull)
+        sponson = np.maximum(sponson, np.maximum((xf - 5.0) - X, X - (xr + 15.0)))
+        cat = _smin(base(X, Y, Z), sponson, 3.0)
+        # Central catamaran underbody tunnel from bottom up to tun_top (preserves T4.2 cargo deck above z=13.5 mm)
+        tun = np.maximum.reduce([np.abs(Y) - tun_hw, Z - tun_top, tx0 - X, X - tx1])
+        return np.maximum(cat, -tun + 1.5)
+    return f
+
+
+def gen_rearpods(rng, d):
+    """Slim dart front fuselage transitioning into bold twin aerodynamic rear pods fairing into and past the rear wheels,
+    naturally matched with rearward cargo placement."""
+    base = gen_thin_nose_dart(rng, d)
+    xf, xr = d["x_front"], d["x_front"] + d["W"]
+    x_rear = frame(d)[1]
+    xa = rng.uniform(xf + 0.34 * d["W"], xf + 0.48 * d["W"])
+    xb = rng.uniform(xr - 10.0, xr - 2.0)
+    yc = rng.uniform(17.5, 22.5)
+    zc = rng.uniform(13.0, 17.5)
+    pw = rng.uniform(8.0, 11.0)
+    ph = rng.uniform(7.5, 10.0)
+    ay = rng.uniform(11.5, 14.5)
+    az = rng.uniform(21.0, 26.0)
+
+    def f(X, Y, Z):
+        t = np.clip((X - xa) / max(xb - xa, 1.0), 0.0, 1.0)
+        # Bold tear-drop rear pod peaking ahead of the rear wheels + twin tail pods behind the rear wheels
+        prof = (np.sin(np.pi * np.clip(t, 0.02, 0.98)) ** 0.38) * (0.45 + 0.55 * (t ** 0.4))
+        pod = (np.sqrt(((np.abs(Y) - yc) / (pw * prof + 0.5)) ** 2 + ((Z - zc) / (ph * prof + 0.5)) ** 2) - 1.0) * min(pw, ph) * prof
+        pod = np.maximum(pod, np.maximum(xa - X, X - xb))
+        ta = np.clip((X - (xr + 14.0)) / max((x_rear - 4.0) - (xr + 14.0), 1.0), 0.0, 1.0)
+        aprof = np.sin(np.pi * np.clip(ta, 0.02, 0.98)) ** 0.55
+        aft = (np.sqrt(((np.abs(Y) - ay) / (5.5 * aprof + 0.5)) ** 2 + ((Z - az) / (6.5 * aprof + 0.5)) ** 2) - 1.0) * 5.5 * aprof
+        aft = np.maximum(aft, np.maximum((xr + 14.0) - X, X - (x_rear - 4.0)))
+        return _smin(_smin(base(X, Y, Z), pod, 4.0), aft, 3.0)
+    return f
+
+
+def gen_venturi_floor(rng, d):
+    """Full-length ground-effect Venturi throat behind the front axle bounded by twin side skirts ramping to a rear diffuser."""
+    base = gen_thin_nose_dart(rng, d)
+    xf, xr = d["x_front"], d["x_front"] + d["W"]
+    x_rear = frame(d)[1]
+    y_sk = rng.uniform(12.5, 16.5)
+    w_sk = rng.uniform(5.5, 8.0)
+    z_sk = rng.uniform(9.5, 12.2)
+    h_sk = rng.uniform(5.5, 7.5)
+    hw = rng.uniform(5.2, 8.0)
+    z_throat = rng.uniform(6.2, 8.0)
+    z_diff = rng.uniform(8.8, 10.4)
+
+    def f(X, Y, Z):
+        t = np.clip((X - (xf + 8.0)) / max((x_rear - 10.0) - (xf + 8.0), 1.0), 0.0, 1.0)
+        # Sealed Venturi side skirts / sponsons keeping the side walls solid around the central throat
+        sk_prof = 0.65 + 0.35 * np.sin(np.pi * t)
+        skirt = (np.sqrt(((np.abs(Y) - y_sk) / (w_sk * sk_prof)) ** 2 + ((Z - z_sk) / h_sk) ** 2) - 1.0) * min(w_sk, h_sk)
+        skirt = np.maximum(skirt, np.maximum((xf + 8.0) - X, X - (x_rear - 10.0)))
+        hull = _smin(base(X, Y, Z), skirt, 3.5)
+        z_arch = z_throat + (z_diff - z_throat) * (t ** 1.6)
+        vent = np.maximum.reduce([np.abs(Y) - hw, Z - z_arch, (xf + 10.0) - X, X - (x_rear - 14.0)])
+        return np.maximum(hull, -vent + 1.0)
+    return f
+
+
+def gen_coke_bottle(rng, d):
+    """Sleek F1 coke-bottle waist pinching sharply behind the mid-body cargo, flanked by tapered wheel shields."""
+    x_tip, x_rear = frame(d)
+    L = x_rear - x_tip
+    ref_a = d["x_front"] - 16.0
+    t_ref = np.clip((ref_a - x_tip) / L, 0.05, 0.35)
+    hw_ref = rng.uniform(9.0, 10.8)
+    z_top_ref = rng.uniform(20.0, 22.0)
+    mid_w = rng.uniform(22.0, 29.0)
+    waist_w = rng.uniform(11.5, 15.0)
+
+    def f(X, Y, Z):
+        t = np.clip((X - x_tip) / L, 0.0, 1.0)
+        s_f = np.clip(t / max(t_ref, 1e-3), 0.0, 1.0)
+        s_a = np.clip((t - t_ref) / max(1.0 - t_ref, 1e-3), 0.0, 1.0)
+        W_mid = hw_ref + (mid_w - hw_ref) * np.exp(-((s_a - 0.35) / 0.22) ** 2)
+        W_waist = W_mid * (1.0 - 0.45 * np.exp(-((s_a - 0.72) / 0.14) ** 2))
+        W_ = np.where(t <= t_ref, hw_ref * (0.25 + 0.75 * (s_f ** 0.7)), np.maximum(waist_w, W_waist))
+        zc = 12.5 + 10.5 * (s_a ** 1.35)
+        hh = np.where(t <= t_ref, 0.5 * (z_top_ref - 4.0) * (0.35 + 0.65 * (s_f ** 0.75)), 9.5 + 4.5 * s_a)
+        p = 2.2
+        r = ((np.abs(Y) / np.maximum(W_, 1.5)) ** p + (np.abs(Z - zc) / np.maximum(hh, 1.5)) ** p) ** (1.0 / p)
+        return (r - 1.0) * np.minimum(W_, hh)
+    return f
+
+
+def gen_blended_chine(rng, d):
+    """Sharp aero chine / delta-planform body transitioning cleanly from a slim nose into wide outer chines."""
+    x_tip, x_rear = frame(d)
+    L = x_rear - x_tip
+    ref_a = d["x_front"] - 16.0
+    t_ref = np.clip((ref_a - x_tip) / L, 0.05, 0.35)
+    hw_ref = rng.uniform(9.0, 11.0)
+    z_top_ref = rng.uniform(20.0, 22.2)
+
+    def f(X, Y, Z):
+        t = np.clip((X - x_tip) / L, 0.0, 1.0)
+        s_f = np.clip(t / max(t_ref, 1e-3), 0.0, 1.0)
+        s_a = np.clip((t - t_ref) / max(1.0 - t_ref, 1e-3), 0.0, 1.0)
+        chine_w = hw_ref + rng.uniform(14.0, 20.0) * (np.sin(np.pi * np.clip(s_a, 0.0, 1.0)) ** 0.75)
+        W_ = np.where(t <= t_ref, hw_ref * (0.28 + 0.72 * (s_f ** 0.7)), chine_w)
+        # Asymmetric cross-section: flat chine floor (slight pinch up at outer edge), domed spine
+        zc = 11.5 + 11.0 * (s_a ** 1.4) - 2.0 * (np.abs(Y) / np.maximum(W_, 2.0))
+        hh = np.where(t <= t_ref, 0.5 * (z_top_ref - 4.0) * (0.35 + 0.65 * (s_f ** 0.75)),
+                      8.5 + 4.5 * s_a - 3.5 * (np.abs(Y) / np.maximum(W_, 2.0)))
+        hh = np.maximum(hh, 3.0)
+        r = ((np.abs(Y) / np.maximum(W_, 1.5)) ** 2.6 + (np.abs(Z - zc) / hh) ** 2.0) ** 0.5
+        return (r - 1.0) * np.minimum(W_, hh)
+    return f
+
+
 def gen_team(rng, d):
     """The team car's own body (the layout's seed Freeform): the incumbent, as one seed among the organic ones."""
     import freeform as fr
@@ -166,7 +360,20 @@ def gen_team(rng, d):
     return lambda X, Y, Z: fr.field(ff, X, Y, Z, ff.x_tip_mm, ff.x_rear_mm)
 
 
-GENERATORS = {"streamline": gen_streamline, "blobs": gen_blobs, "pods": gen_pods, "cppn": gen_cppn, "team": gen_team}
+GENERATORS = {
+    "streamline": gen_streamline,
+    "thin_nose_dart": gen_thin_nose_dart,
+    "sidepod_tunnels": gen_sidepod_tunnels,
+    "catamaran_tunnels": gen_catamaran_tunnels,
+    "rearpods": gen_rearpods,
+    "venturi_floor": gen_venturi_floor,
+    "coke_bottle": gen_coke_bottle,
+    "blended_chine": gen_blended_chine,
+    "pods": gen_pods,
+    "cppn": gen_cppn,
+    "blobs": gen_blobs,
+    "team": gen_team,
+}
 
 
 # ------------------------------------------------------------------ an implicit body -> either representation
@@ -211,48 +418,54 @@ def shape_params(evo=None):
     return {q["name"]: (float(q["lo"]), float(q["hi"]), float(q["value"])) for q in LG.PARAMS if q.get("mode") == "shape"}
 
 
-def seed_hubcap(rng, archetype=None):
-    """Diverse wheel hubcap seed archetypes (owner 2026-12-15):
-      - no_hubcap:      open bare wheel (sup_hubcap_r = 0.0)
-      - full_diameter:  full wheel diameter (12.0-12.2 mm, tiny rim & T3.7 clearance), flush aero cover
-      - small_boss:     compact center-hub cap (4.0-6.8 mm)
+HUBCAP_ARCHETYPES = ("no_hubcap", "full_diameter", "small_boss", "dished_aero", "domed_spinner", "free_radius")
+AIRFOIL_ARCHETYPES = ("0015", "0018", "0021", "0024", "0028", "0032", "free_00xx")
+AERO_THIN_FW_SEEDS = ("thin_nose_dart", "sidepod_tunnels", "catamaran_tunnels", "rearpods", "venturi_floor", "coke_bottle", "blended_chine")
+
+
+def seed_hubcap(rng, archetype=None, prefix="sup_hubcap"):
+    """Diverse wheel hubcap seed archetypes (front 'sup_hubcap' or rear 'sup_rear_hubcap'; owner 2026-12-18):
+      - no_hubcap:      open bare wheel (r = 0.0)
+      - full_diameter:  full wheel diameter (11.9-12.2 mm, tiny rim & T3.7 clearance), flush aero cover
+      - small_boss:     compact center-hub cap (3.8-6.8 mm)
       - dished_aero:    recessed concave aero dish (9.5-12.1 mm)
       - domed_spinner:  organic convex aero dome/spinner (8.5-12.1 mm)
     """
-    archetypes = ("no_hubcap", "full_diameter", "small_boss", "dished_aero", "domed_spinner", "free_radius")
-    kind = archetype or archetypes[int(rng.integers(len(archetypes)))]
+    archetypes = HUBCAP_ARCHETYPES
+    idx = int(rng.integers(len(archetypes))) if hasattr(rng, "integers") else rng.randrange(len(archetypes))
+    kind = archetype or archetypes[idx]
     if kind == "free_radius":
-        return {"sup_hubcap_r": round(float(rng.uniform(2.8, 12.2)), 4),
-                "sup_hubcap_recess": round(float(rng.uniform(0.0, 2.5)), 4),
-                "sup_hubcap_dome": round(float(rng.uniform(-1.5, 1.5)), 4),
-                "sup_hubcap_edge_r": round(float(rng.uniform(0.0, 2.5)), 4),
-                "sup_hubcap_p": round(float(rng.uniform(1.2, 4.0)), 4)}
+        return {f"{prefix}_r": round(float(rng.uniform(2.8, 12.2)), 4),
+                f"{prefix}_recess": round(float(rng.uniform(0.0, 2.5)), 4),
+                f"{prefix}_dome": round(float(rng.uniform(-1.5, 1.5)), 4),
+                f"{prefix}_edge_r": round(float(rng.uniform(0.0, 2.5)), 4),
+                f"{prefix}_p": round(float(rng.uniform(1.2, 4.0)), 4)}
     if kind == "no_hubcap":
-        return {"sup_hubcap_r": 0.0, "sup_hubcap_recess": 0.0, "sup_hubcap_dome": 0.0,
-                "sup_hubcap_edge_r": 0.0, "sup_hubcap_p": 2.0}
+        return {f"{prefix}_r": 0.0, f"{prefix}_recess": 0.0, f"{prefix}_dome": 0.0,
+                f"{prefix}_edge_r": 0.0, f"{prefix}_p": 2.0}
     if kind == "full_diameter":
-        return {"sup_hubcap_r": round(float(rng.uniform(11.9, 12.2)), 4),
-                "sup_hubcap_recess": round(float(rng.uniform(0.0, 0.3)), 4),
-                "sup_hubcap_dome": round(float(rng.uniform(0.0, 0.4)), 4),
-                "sup_hubcap_edge_r": round(float(rng.uniform(0.0, 0.8)), 4),
-                "sup_hubcap_p": round(float(rng.uniform(2.0, 3.8)), 4)}
+        return {f"{prefix}_r": round(float(rng.uniform(11.9, 12.2)), 4),
+                f"{prefix}_recess": round(float(rng.uniform(0.0, 0.3)), 4),
+                f"{prefix}_dome": round(float(rng.uniform(0.0, 0.4)), 4),
+                f"{prefix}_edge_r": round(float(rng.uniform(0.0, 0.8)), 4),
+                f"{prefix}_p": round(float(rng.uniform(2.0, 3.8)), 4)}
     if kind == "small_boss":
-        return {"sup_hubcap_r": round(float(rng.uniform(3.8, 6.8)), 4),
-                "sup_hubcap_recess": round(float(rng.uniform(0.0, 1.0)), 4),
-                "sup_hubcap_dome": round(float(rng.uniform(-0.3, 0.9)), 4),
-                "sup_hubcap_edge_r": round(float(rng.uniform(0.3, 1.5)), 4),
-                "sup_hubcap_p": round(float(rng.uniform(1.4, 2.6)), 4)}
+        return {f"{prefix}_r": round(float(rng.uniform(3.8, 6.8)), 4),
+                f"{prefix}_recess": round(float(rng.uniform(0.0, 1.0)), 4),
+                f"{prefix}_dome": round(float(rng.uniform(-0.3, 0.9)), 4),
+                f"{prefix}_edge_r": round(float(rng.uniform(0.3, 1.5)), 4),
+                f"{prefix}_p": round(float(rng.uniform(1.4, 2.6)), 4)}
     if kind == "dished_aero":
-        return {"sup_hubcap_r": round(float(rng.uniform(9.5, 12.1)), 4),
-                "sup_hubcap_recess": round(float(rng.uniform(0.5, 1.8)), 4),
-                "sup_hubcap_dome": round(float(rng.uniform(-1.3, -0.4)), 4),
-                "sup_hubcap_edge_r": round(float(rng.uniform(0.4, 1.6)), 4),
-                "sup_hubcap_p": round(float(rng.uniform(1.8, 3.2)), 4)}
-    return {"sup_hubcap_r": round(float(rng.uniform(8.5, 12.1)), 4),
-            "sup_hubcap_recess": round(float(rng.uniform(0.4, 1.5)), 4),
-            "sup_hubcap_dome": round(float(rng.uniform(0.5, 1.4)), 4),
-            "sup_hubcap_edge_r": round(float(rng.uniform(0.8, 2.2)), 4),
-            "sup_hubcap_p": round(float(rng.uniform(1.2, 2.4)), 4)}
+        return {f"{prefix}_r": round(float(rng.uniform(9.5, 12.1)), 4),
+                f"{prefix}_recess": round(float(rng.uniform(0.5, 1.8)), 4),
+                f"{prefix}_dome": round(float(rng.uniform(-1.3, -0.4)), 4),
+                f"{prefix}_edge_r": round(float(rng.uniform(0.4, 1.6)), 4),
+                f"{prefix}_p": round(float(rng.uniform(1.8, 3.2)), 4)}
+    return {f"{prefix}_r": round(float(rng.uniform(8.5, 12.1)), 4),
+            f"{prefix}_recess": round(float(rng.uniform(0.4, 1.5)), 4),
+            f"{prefix}_dome": round(float(rng.uniform(0.5, 1.4)), 4),
+            f"{prefix}_edge_r": round(float(rng.uniform(0.8, 2.2)), 4),
+            f"{prefix}_p": round(float(rng.uniform(1.2, 2.4)), 4)}
 
 
 HUBCAP_ARCHETYPES = ("no_hubcap", "full_diameter", "small_boss", "dished_aero", "domed_spinner", "free_radius")
@@ -261,7 +474,8 @@ AIRFOIL_ARCHETYPES = ("0015", "0018", "0021", "0024", "0028", "0032", "free_00xx
 
 def seed_airfoil(rng, prefix="fw", archetype=None):
     """Diverse legal symmetric NACA 00xx wing airfoil archetypes (>= 0015, camber=0, thickness clamped to 2-6 mm at build; owner 2026-12-16)."""
-    kind = archetype or AIRFOIL_ARCHETYPES[int(rng.integers(len(AIRFOIL_ARCHETYPES)))]
+    idx = int(rng.integers(len(AIRFOIL_ARCHETYPES))) if hasattr(rng, "integers") else rng.randrange(len(AIRFOIL_ARCHETYPES))
+    kind = archetype or AIRFOIL_ARCHETYPES[idx]
     presets = {
         "0015": 0.15,
         "0018": 0.18,
@@ -275,18 +489,25 @@ def seed_airfoil(rng, prefix="fw", archetype=None):
 
 
 def seed_shape(gen, rng, evo=None):
-    """A seed's shape numbers: the team seed keeps the team's values; every other seed draws each one uniformly in its
-    range, with diverse hubcap archetypes and NACA 4-digit (>= 0015) front/rear wing airfoils."""
+    """A seed's shape numbers: the team seed keeps the team's values; every other seed draws diverse front/rear
+    hubcap archetypes, symmetric NACA 00xx airfoils (biasing aero starter seeds to NACA 0015 FW), and both
+    cargo forward/rear placements."""
     S = shape_params(evo)
     if gen == "team":
         return {k: v for k, (lo, hi, v) in S.items()}
     out = {k: round(float(rng.uniform(lo, hi)), 6) for k, (lo, hi, v) in S.items()}
     if "sup_hubcap_r" in S:
-        out.update(seed_hubcap(rng))
+        out.update(seed_hubcap(rng, prefix="sup_hubcap"))
+    if "sup_rear_hubcap_r" in S:
+        out.update(seed_hubcap(rng, prefix="sup_rear_hubcap"))
     if "fw_t_frac" in S:
-        out.update(seed_airfoil(rng, "fw"))
+        out.update(seed_airfoil(rng, "fw", archetype=("0015" if gen in AERO_THIN_FW_SEEDS else None)))
     if "rw_t_frac" in S:
         out.update(seed_airfoil(rng, "rw"))
+    if "cargo_flip" in S:
+        out["cargo_flip"] = 1.0 if (gen == "rearpods" or rng.random() < 0.5) else 0.0
+    if "cargo_x" in S:
+        out["cargo_x"] = round(float(rng.uniform(0.15, 0.85)), 4)
     return out
 
 
@@ -528,7 +749,9 @@ def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=
                     c["shape"][k] = round(float(np.clip(float(c["shape"][k]) + rng.normal(0, 0.1 * strength * (hi - lo)),
                                                         lo, hi)), 6)
         if "sup_hubcap_r" in S and rng.random() < 0.15:
-            c["shape"].update(seed_hubcap(rng))
+            c["shape"].update(seed_hubcap(rng, prefix="sup_hubcap"))
+        if "sup_rear_hubcap_r" in S and rng.random() < 0.15:
+            c["shape"].update(seed_hubcap(rng, prefix="sup_rear_hubcap"))
         if "fw_t_frac" in S and rng.random() < 0.15:
             c["shape"].update(seed_airfoil(rng, "fw"))
         if "rw_t_frac" in S and rng.random() < 0.15:

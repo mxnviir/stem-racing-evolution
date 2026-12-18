@@ -207,15 +207,21 @@ def support_design(v=None) -> dict:
     """support_engine.SupportDesign's numbers from parameter values (the catalogue's values by default)."""
     v = v or {p["name"]: p["value"] for p in PARAMS}
     hr = float(v.get("sup_hubcap_r", 12.0))
+    rr = float(v.get("sup_rear_hubcap_r", hr))
     return dict(chord_mm=float(v["sup_chord"]), t_mm=float(v["sup_t"]), taper=float(v["sup_taper"]),
                 fillet_mm=float(v["sup_fillet"]),
                 saddle_h_mm=float(v["sup_saddle_h"]), disc_r_mm=float(v["sup_disc_r"]),
                 disc_recess_mm=float(v["sup_disc_recess"]),
-                hubcap=bool(hr >= 2.8), hubcap_r_mm=hr,
+                hubcap=bool(hr >= 2.8 or rr >= 2.8), hubcap_r_mm=hr,
                 hubcap_recess_mm=float(v.get("sup_hubcap_recess", 0.0)),
                 hubcap_dome_mm=float(v.get("sup_hubcap_dome", 0.0)),
                 hubcap_edge_r_mm=float(v.get("sup_hubcap_edge_r", 0.0)),
-                hubcap_p=float(v.get("sup_hubcap_p", 2.0)))
+                hubcap_p=float(v.get("sup_hubcap_p", 2.0)),
+                rear_hubcap_r_mm=rr,
+                rear_hubcap_recess_mm=float(v.get("sup_rear_hubcap_recess", v.get("sup_hubcap_recess", 0.0))),
+                rear_hubcap_dome_mm=float(v.get("sup_rear_hubcap_dome", v.get("sup_hubcap_dome", 0.0))),
+                rear_hubcap_edge_r_mm=float(v.get("sup_rear_hubcap_edge_r", v.get("sup_hubcap_edge_r", 0.0))),
+                rear_hubcap_p=float(v.get("sup_rear_hubcap_p", v.get("sup_hubcap_p", 2.0))))
 
 
 def _strut(v, prefix):
