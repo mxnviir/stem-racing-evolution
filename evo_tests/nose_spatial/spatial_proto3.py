@@ -184,6 +184,39 @@ def run(radius_mm=1.5, core_mm=1.5):
     else:
         raise RuntimeError('foam cleanup did not converge after 20 iterations')
     ABSS = S & mask & ahead
+    # Cleanup can leave tiny ABS islands where opening removed thin foam.
+    # Adopt only unprotected, sub-0.25 mm3 islands that touch root-connected
+    # foam.  This preserves the drawn-solid partition without hiding any
+    # significant disconnected ABS or contact/attachment requirement.
+    protected = required | seed | att
+    for repair_iteration in range(20):
+        labA, nA = components(ABSS)
+        idsA = np.unique(labA[root & (labA > 0)])
+        idsA = idsA[idsA > 0]
+        connectedA = np.isin(labA, idsA) if len(idsA) else np.zeros(ABSS.shape, bool)
+        disconnected = ABSS & ~connectedA
+        labD, nD = components(disconnected)
+        labF, nF = components(keep)
+        idsF = np.unique(labF[root & (labF > 0)])
+        idsF = idsF[idsF > 0]
+        connectedF = np.isin(labF, idsF) if len(idsF) else np.zeros(keep.shape, bool)
+        changed = False
+        for di in range(1, nD + 1):
+            q = labD == di
+            if q.sum() * H ** 3 >= 0.25 or np.any(q & protected):
+                continue
+            touches_foam = np.any(ndimage.binary_dilation(q, structure=np.ones((3, 3, 3), bool)) & connectedF)
+            if not touches_foam:
+                continue
+            ABSS &= ~q
+            keep |= q
+            mask &= ~q
+            changed = True
+            print('adopt ABS speck to foam', di, 'mm3', q.sum() * H ** 3)
+        if not changed:
+            break
+    else:
+        raise RuntimeError('ABS speck repair did not converge after 20 iterations')
     labA,nA=components(ABSS)
     idsA=np.unique(labA[kref][ABSS[kref]&(labA[kref]>0)]); idsA=idsA[idsA>0]
     print('FINAL ABS mm3',ABSS.sum()*H**3,'components',nA,'root ids',idsA,'sizes',ndimage.sum(ABSS,labA,index=np.arange(1,nA+1))*H**3)
