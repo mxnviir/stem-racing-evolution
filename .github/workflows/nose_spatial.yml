@@ -2,11 +2,11 @@ name: nose-spatial
 
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/nose-spatial-actions]
-    paths:
-      - "evo_tests/nose_spatial/**"
-      - ".github/workflows/nose_spatial.yml"
+    inputs:
+      ref:
+        description: Branch containing the spatial-nose experiment
+        required: true
+        default: claude/nose-spatial-actions
 
 concurrency:
   group: nose-spatial-${{ github.ref }}
@@ -30,6 +30,8 @@ jobs:
           - { radius: 3.0, core: 1.5 }
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref_name }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -59,6 +61,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref_name }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
