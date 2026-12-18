@@ -233,7 +233,7 @@ def gen_catamaran_tunnels(rng, d):
     tun_top = rng.uniform(9.5, 12.2)
     tun_hw = rng.uniform(5.5, 9.0)
     tx0 = rng.uniform(xf + 12.0, xf + 28.0)
-    tx1 = rng.uniform(xr - 24.0, xr + 6.0)
+    tx1 = rng.uniform(xr - 34.0, xr - 20.0)   # close catamaran arch ahead of rear axle saddle (P4 underside flush)
 
     def f(X, Y, Z):
         t_h = np.clip((X - (xf - 5.0)) / max((xr + 15.0) - (xf - 5.0), 1.0), 0.0, 1.0)

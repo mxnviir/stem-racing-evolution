@@ -703,10 +703,11 @@ def _build_organic_hubcap(sd: SupportDesign, x_axle: float, z_axle: float, y_tip
                          (hub_r, y_tip - hub_len), (hub_r, y_tip), (R, y_tip),
                          (R, y_out), (0.0, y_out)], x_axle, z_axle)
 
-    y_rim_out = min(y_out, max(y_tip + t_min, y_out - recess))
-    # Clamp dome so centre stays <= y_out and never thins below t_min over the back face
+    y_cap = y_out - 0.005    # 5 um inside wheel outer face so float32 STL rounding stays within T7.12.1
+    y_rim_out = min(y_cap, max(y_tip + t_min, y_cap - recess))
+    # Clamp dome so centre stays <= y_cap and never thins below t_min over the back face
     if dome > 0:
-        dome = min(dome, max(0.0, y_out - y_rim_out))
+        dome = min(dome, max(0.0, y_cap - y_rim_out))
     else:
         dome = max(dome, -(y_rim_out - (y_tip + t_min)))
 
@@ -721,7 +722,7 @@ def _build_organic_hubcap(sd: SupportDesign, x_axle: float, z_axle: float, y_tip
             # Smooth quarter-ellipse bevel into the rim edge (keeping >= t_min)
             drop = min(0.6 * (y_face - y_tip), edge_r * 0.45)
             y_face = max(y_tip + 0.5 * t_min, y_face - drop * (1.0 - math.sqrt(max(0.0, 1.0 - t_e * t_e))))
-        outer.append((float(r), float(min(y_out, y_face))))
+        outer.append((float(r), float(min(y_cap, y_face))))
 
     # Back face: press-fit sleeve around stub, then flat/sloped inner face out to R
     prof = [
