@@ -192,31 +192,124 @@ def gen_thin_nose_dart(rng, d):
     return f
 
 
-def gen_sidepod_tunnels(rng, d):
-    """Streamlined thin-nosed fuselage with wide undercut aerodynamic sidepods and longitudinal side tunnels."""
+def _gen_sidepod_channel(rng, d, mode="straight"):
+    """Team-style flat-deck sidepod (between front and rear wheels, |y| up to ~27-28.5 mm, z up to ~25-27 mm)
+    that is hollow from the bottom with a carved aerodynamic flow channel:
+      - straight: longitudinal front-to-back channel under each sidepod
+      - outwash:  inside-to-outside catamaran channel curving from inner hull out ahead of rear wheel
+      - inwash:   outside-to-inside scoop curving from outer leading edge into rear waist
+    """
     base = gen_thin_nose_dart(rng, d)
-    xa = rng.uniform(d["x_front"] + 6.0, d["x_front"] + 26.0)
-    xb = rng.uniform(d["x_front"] + d["W"] - 30.0, d["x_front"] + d["W"] - 6.0)
-    yc = rng.uniform(15.5, 20.5)
-    zc = rng.uniform(15.0, 18.5)
-    pw = rng.uniform(7.5, 11.0)
-    ph = rng.uniform(6.5, 9.0)
-    tun_y = rng.uniform(13.5, 17.5)
-    tun_z = rng.uniform(3.8, 6.0)
-    tun_ry = rng.uniform(3.2, 4.8)
-    tun_rz = rng.uniform(2.6, 3.6)
+    xf, xr = d["x_front"], d["x_front"] + d["W"]
+    xa = rng.uniform(xf + 16.0, xf + 24.0)
+    xb = rng.uniform(xr - 24.0, xr - 16.0)
+    pod_outer = rng.uniform(25.5, 28.5)
+    pod_inner = 7.5
+    z_bot = rng.uniform(3.2, 4.2)
+    z_top = rng.uniform(24.2, 26.8)
+    z_mid = 0.5 * (z_bot + z_top)
+    hh_pod = 0.5 * (z_top - z_bot)
+    hw_pod = 0.5 * (pod_outer - pod_inner)
+    ym_pod = 0.5 * (pod_outer + pod_inner)
+    z_arch = rng.uniform(13.0, 17.0)
+
+    if mode == "straight":
+        yc0 = yc1 = rng.uniform(16.5, 20.0)
+        cw = rng.uniform(4.5, 6.2)
+        x_c0, x_c1 = xa - 4.0, xb + 4.0
+    elif mode == "outwash":
+        yc0 = rng.uniform(7.5, 10.5)
+        yc1 = rng.uniform(21.5, 25.5)
+        cw = rng.uniform(4.2, 5.8)
+        x_c0, x_c1 = xa - 4.0, xb + 2.0
+    else:  # inwash
+        yc0 = rng.uniform(19.5, 23.5)
+        yc1 = rng.uniform(9.5, 13.0)
+        cw = rng.uniform(4.2, 5.8)
+        x_c0, x_c1 = xa - 8.0, xb + 6.0
 
     def f(X, Y, Z):
-        t = np.clip((X - xa) / max(xb - xa, 1.0), 0.0, 1.0)
-        prof = np.sin(np.pi * np.clip(t, 0.02, 0.98)) ** 0.50
-        pod = (np.sqrt(((np.abs(Y) - yc) / (pw * prof + 0.5)) ** 2 + ((Z - zc) / (ph * prof + 0.5)) ** 2) - 1.0) * min(pw, ph) * prof
+        # Team-style sidepod envelope: steep flat-sided block tapering cleanly at front/rear edges
+        end_tap = np.minimum(1.0, np.minimum((X - xa) / 10.0, (xb - X) / 10.0))
+        w_eff = hw_pod * np.clip(0.35 + 0.65 * np.maximum(end_tap, 0.0), 0.25, 1.0)
+        pod_r = ((np.abs(np.abs(Y) - ym_pod) / np.maximum(w_eff, 1.5)) ** 3.6 + (np.abs(Z - z_mid) / hh_pod) ** 3.2) ** (1.0 / 3.4)
+        pod = (pod_r - 1.0) * min(hw_pod, hh_pod)
         pod = np.maximum(pod, np.maximum(xa - X, X - xb))
-        hull = _smin(base(X, Y, Z), pod, 4.0)
-        # Carve an undercut channel / side tunnel strictly below the upper sidepod bridge (z < 10 mm)
-        in_x = np.maximum((xa + 6.0) - X, X - (xb + 12.0))
-        tun = (np.sqrt(((np.abs(Y) - tun_y) / tun_ry) ** 2 + ((Z - tun_z) / tun_rz) ** 2) - 1.0) * min(tun_ry, tun_rz)
-        tun = np.maximum(tun, in_x)
-        return -_smin(-hull, tun, 1.8)
+        hull = _smin(base(X, Y, Z), pod, 3.0)
+        # Carve hollow-bottom channel strictly open from the track (no floor cut wall) along y_c(x)
+        tc = np.clip((X - x_c0) / max(x_c1 - x_c0, 1.0), 0.0, 1.0)
+        yc = yc0 + (yc1 - yc0) * (tc ** 1.05)
+        # Keep arch higher through middle of pod, smoothly tapering down before exiting behind/ahead
+        arch_z = z_arch - 2.5 * ((2.0 * tc - 1.0) ** 2)
+        chan = np.maximum.reduce([np.abs(np.abs(Y) - yc) - cw, Z - arch_z, x_c0 - X, X - x_c1])
+        if mode == "outwash":
+            # Blend from central catamaran intake behind the front axle into the two outwash channels
+            cat_in = np.maximum.reduce([np.abs(Y) - (yc0 + 2.0), Z - (z_arch - 2.5), (xa - 6.0) - X, X - (xa + 12.0)])
+            chan = np.minimum(chan, cat_in)
+        return -_smin(-hull, chan, 1.8)
+    return f
+
+
+def gen_sidepod_channel_straight(rng, d):
+    return _gen_sidepod_channel(rng, d, "straight")
+
+
+def gen_sidepod_channel_outwash(rng, d):
+    return _gen_sidepod_channel(rng, d, "outwash")
+
+
+def gen_sidepod_channel_inwash(rng, d):
+    return _gen_sidepod_channel(rng, d, "inwash")
+
+
+def gen_minimal_halo(rng, d):
+    """Minimalist shrink-wrapped 'essentials-only' fuselage: very small compact nose (not a long cone, sized cleanly
+    to carry the front wing and Ref A joint), ultra-slim central spine, and a softly blended ('baked in') halo pocket
+    and canister shroud with smooth rear-wing mounting shoulders."""
+    x_tip, x_rear = frame(d)
+    ref_a = d["x_front"] - 16.0
+    xf, xr = d["x_front"], d["x_front"] + d["W"]
+    xh0 = ref_a + d["d_halo"]
+    xh1 = xh0 + 50.0
+    # Compact blunt/oval stub nose just ahead of Ref A (around 22-32 mm overhang, sized for FW & joint)
+    nose_len = rng.uniform(22.0, 32.0)
+    x_nose = max(x_tip + 2.0, ref_a - nose_len)
+    hw_nose = rng.uniform(6.5, 9.2)
+    zc_nose = rng.uniform(12.0, 14.0)
+    hh_nose = rng.uniform(5.2, 6.8)
+    hw_spine = rng.uniform(9.5, 11.5)
+    halo_w = rng.uniform(13.2, 14.8)
+
+    def f(X, Y, Z):
+        # 1. Small compact nose stub ahead of Ref A
+        tn = np.clip((X - x_nose) / max((ref_a + 12.0) - x_nose, 1.0), 0.0, 1.0)
+        ns_prof = (tn ** 0.35) * np.clip(1.0, 0.0, 1.0)
+        nose = (np.sqrt(((Y) / np.maximum(hw_nose * ns_prof, 1.5)) ** 2 + ((Z - zc_nose) / np.maximum(hh_nose * ns_prof, 1.5)) ** 2) - 1.0) * min(hw_nose, hh_nose)
+        nose = np.maximum(nose, x_nose - X)
+        # 2. Minimal narrow spine / chassis beam carrying axles & canister
+        ta = np.clip((X - ref_a) / max(x_rear - ref_a, 1.0), 0.0, 1.0)
+        zc_sp = 12.5 + 14.0 * (ta ** 1.65)
+        hh_sp = 8.2 + 5.8 * (ta ** 1.4)
+        w_sp = hw_nose + (hw_spine - hw_nose) * np.clip(ta / 0.25, 0.0, 1.0) + 2.5 * (ta ** 2.2)
+        sp_r = ((np.abs(Y) / w_sp) ** 2.4 + (np.abs(Z - zc_sp) / hh_sp) ** 2.2) ** (1.0 / 2.3)
+        spine = np.maximum((sp_r - 1.0) * min(hw_spine, 8.2), ref_a - 4.0 - X)
+        hull = _smin(nose, spine, 4.0)
+        # 3. Softly blended / baked-in halo fairing wrapping the halo pocket and flowing smoothly into the rear shroud
+        halo_cx = 0.5 * (xh0 + xh1)
+        halo_rx = 0.5 * (xh1 - xh0) + 18.0
+        th = np.clip((X - (halo_cx - halo_rx)) / (2.0 * halo_rx), 0.0, 1.0)
+        h_prof = np.sin(np.pi * th) ** 0.55
+        hw_h = np.maximum(halo_w * h_prof, 2.0)
+        hh_h = np.maximum(9.0 * h_prof, 2.0)
+        halo_f = (np.sqrt((Y / hw_h) ** 2 + ((Z - 18.5) / hh_h) ** 2) - 1.0) * 5.0
+        halo_f = np.maximum(halo_f, np.maximum((halo_cx - halo_rx) - X, X - (halo_cx + halo_rx)))
+        hull = _smin(hull, halo_f, 5.0)
+        # 4. Softened ramp from halo trailing edge up to canister top deck (no sharp step behind halo)
+        tr = np.clip((X - (xh1 - 10.0)) / max((xr + 18.0) - (xh1 - 10.0), 1.0), 0.0, 1.0)
+        z_ramp = 23.0 + 13.0 * (tr * tr * (3.0 - 2.0 * tr))
+        ramp = (np.sqrt((Y / 11.8) ** 2 + ((Z - z_ramp) / 9.5) ** 2) - 1.0) * 9.5
+        ramp = np.maximum(ramp, np.maximum((xh1 - 12.0) - X, X - x_rear))
+        return _smin(hull, ramp, 5.0)
     return f
 
 
@@ -363,7 +456,10 @@ def gen_team(rng, d):
 GENERATORS = {
     "streamline": gen_streamline,
     "thin_nose_dart": gen_thin_nose_dart,
-    "sidepod_tunnels": gen_sidepod_tunnels,
+    "minimal_halo": gen_minimal_halo,
+    "sidepod_channel_straight": gen_sidepod_channel_straight,
+    "sidepod_channel_outwash": gen_sidepod_channel_outwash,
+    "sidepod_channel_inwash": gen_sidepod_channel_inwash,
     "catamaran_tunnels": gen_catamaran_tunnels,
     "rearpods": gen_rearpods,
     "venturi_floor": gen_venturi_floor,
@@ -420,7 +516,18 @@ def shape_params(evo=None):
 
 HUBCAP_ARCHETYPES = ("no_hubcap", "full_diameter", "small_boss", "dished_aero", "domed_spinner", "free_radius")
 AIRFOIL_ARCHETYPES = ("0015", "0018", "0021", "0024", "0028", "0032", "free_00xx")
-AERO_THIN_FW_SEEDS = ("thin_nose_dart", "sidepod_tunnels", "catamaran_tunnels", "rearpods", "venturi_floor", "coke_bottle", "blended_chine")
+AERO_THIN_FW_SEEDS = (
+    "thin_nose_dart",
+    "minimal_halo",
+    "sidepod_channel_straight",
+    "sidepod_channel_outwash",
+    "sidepod_channel_inwash",
+    "catamaran_tunnels",
+    "rearpods",
+    "venturi_floor",
+    "coke_bottle",
+    "blended_chine",
+)
 
 
 def seed_hubcap(rng, archetype=None, prefix="sup_hubcap"):
