@@ -16,6 +16,7 @@ SHORT = np.array([0.0, 0.0, 0.5, 0.1304, 0.5, 1.0,
                   0.6562, 0.5172, 0.0, 0.0, 0.175, 0.0])
 MAX_FLIP_ITERATIONS = 16
 MAX_FLIP_CELLS_PER_ITERATION = 64
+LOCAL_RADIUS_MM = 1.5
 
 
 class BaselineCaptured(Exception):
@@ -214,6 +215,69 @@ def local_wall_flips(nsp, ctx, abs_mask, foam,
     return abs_mask, foam, history, "iteration_limit"
 
 
+def local_foam_growth(nsp, ctx, abs_mask, foam,
+                     max_iterations=MAX_FLIP_ITERATIONS):
+    """Grow connected foam into the nearest unprotected ABS, never add ABS."""
+    abs_mask = abs_mask.copy()
+    foam = foam.copy()
+    face = nsp.ndimage.generate_binary_structure(3, 1)
+    ahead = np.broadcast_to(ctx["ahead"], abs_mask.shape)
+    protected = ctx["required"] | ctx["seed"] | ctx["att_mask"]
+    history = []
+    total_flipped = 0
+    radius_mm = LOCAL_RADIUS_MM
+    for iteration in range(max_iterations):
+        metrics, checks = evaluate(nsp, ctx, abs_mask, foam)
+        row = {"iteration": iteration, **summary(metrics, checks)}
+        history.append(row)
+        if all(checks.values()):
+            return abs_mask, foam, history, "voxel_feasible"
+        failed = [k for k, ok in checks.items() if not ok]
+        if failed != ["foam_wall"]:
+            return abs_mask, foam, history, "stopped_new_failure"
+        opened = nsp.opening(foam | ctx["fixed"],
+                             radius_mm=ctx.get("foam_radius", nsp.PATH_RADIUS_MM)) & ahead
+        thin = foam & ~opened
+        areas = thin.sum(axis=(1, 2)) * nsp.H_MM ** 2
+        worst = int(np.argmax(areas))
+        x_worst = (np.arange(len(ctx["xs"])) == worst)[:, None, None]
+        thin_worst = thin & x_worst & ahead
+        distance = nsp.ndimage.distance_transform_edt(~thin_worst) * nsp.H_MM
+        adjacent = nsp.ndimage.binary_dilation(foam, structure=face) & abs_mask
+        x_window = (np.abs(ctx["xs"] - ctx["xs"][worst]) <= radius_mm)[:, None, None]
+        eligible = (adjacent & ahead & ctx["block_ok"] & ~protected & x_window
+                    & (distance <= radius_mm + 1e-9))
+        row["worst_x_mm"] = float(ctx["xs"][worst])
+        row["eligible_cells"] = int(eligible.sum())
+        row["local_radius_mm"] = float(radius_mm)
+        if not eligible.any():
+            return abs_mask, foam, history, "no_local_foam_growth"
+        nearest = float(distance[eligible].min())
+        nearest_mask = eligible & (distance <= nearest + 1e-9)
+        flip = nearest_mask | nearest_mask[:, ::-1, :]
+        flip &= nearest_mask
+        row["nearest_abs_mm"] = nearest
+        row["candidate_cells"] = int(flip.sum())
+        if not np.array_equal(flip, flip[:, ::-1, :]):
+            return abs_mask, foam, history, "asymmetric_local_foam_growth"
+        if flip.sum() > MAX_FLIP_CELLS_PER_ITERATION:
+            row["max_cells_per_iteration"] = MAX_FLIP_CELLS_PER_ITERATION
+            return abs_mask, foam, history, "local_foam_growth_too_large"
+        new_abs = abs_mask & ~flip
+        new_foam = foam | flip
+        try:
+            require_symmetric(new_abs, "foam-growth ABS")
+            require_symmetric(new_foam, "foam-growth foam")
+        except ValueError:
+            return abs_mask, foam, history, "asymmetric_foam_growth"
+        abs_mask, foam = new_abs, new_foam
+        total_flipped += int(flip.sum())
+        row["removed_abs_cells"] = int(flip.sum())
+        row["removed_abs_mm3"] = float(flip.sum() * nsp.H_MM ** 3)
+        row["total_removed_abs_mm3"] = float(total_flipped * nsp.H_MM ** 3)
+    return abs_mask, foam, history, "iteration_limit"
+
+
 def candidate_plan(nsp, ctx, abs_mask, foam, checks, metrics):
     require_symmetric(ctx["drawn"], "drawn")
     require_symmetric(abs_mask, "ABS")
@@ -248,6 +312,8 @@ def main():
         "max_iterations": MAX_FLIP_ITERATIONS,
         "max_cells_per_iteration": MAX_FLIP_CELLS_PER_ITERATION,
         "max_added_abs_mm3": MAX_FLIP_ITERATIONS * MAX_FLIP_CELLS_PER_ITERATION * 0.25 ** 3,
+        "max_removed_abs_mm3": MAX_FLIP_ITERATIONS * MAX_FLIP_CELLS_PER_ITERATION * 0.25 ** 3,
+        "local_radius_mm": LOCAL_RADIUS_MM,
     }}
     try:
         sys.path.insert(0, str(ROOT))
@@ -273,6 +339,12 @@ def main():
         repaired_abs, repaired_foam, history, outcome = local_wall_flips(
             nsp, ctx, candidate_abs, candidate_foam)
         report["local_wall_flips"] = history
+        report["strategy"] = "local_wall_flips"
+        if outcome == "no_local_face_connected_flip":
+            repaired_abs, repaired_foam, growth_history, outcome = local_foam_growth(
+                nsp, ctx, candidate_abs, candidate_foam)
+            report["local_foam_growth"] = growth_history
+            report["strategy"] = "local_foam_growth_after_no_abs_adjacent_flip"
         report["outcome"] = outcome
         np.savez_compressed(args.output.with_name("repair_experiment_masks.npz"),
                             xs=ctx["xs"], ys=ctx["ys"], zs=ctx["zs"],
@@ -283,23 +355,42 @@ def main():
                             repaired_abs=repaired_abs, repaired_foam=repaired_foam)
         if outcome == "voxel_feasible":
             final_metrics, final_checks = evaluate(nsp, ctx, repaired_abs, repaired_foam)
+            plan = candidate_plan(nsp, ctx, repaired_abs, repaired_foam,
+                                  final_checks, final_metrics)
+            direct = {}
+            report["direct_meshes"] = direct
             try:
-                plan = candidate_plan(nsp, ctx, repaired_abs, repaired_foam,
-                                      final_checks, final_metrics)
-                base_mesh, print_mesh, mesh_report = nsp.material_meshes(ff, plan)
-                del base_mesh, print_mesh
+                for name, mask in (("ABS", repaired_abs), ("foam", repaired_foam)):
+                    mesh = nsp._mesh_from_field(nsp._signed_distance_mm(mask),
+                                                ctx["xs"], ctx["ys"], ctx["zs"])
+                    checked, direct_report = nsp._checked_material(
+                        nsp._manifold_mm(mesh), "direct packed " + name)
+                    direct[name] = {"report": direct_report,
+                                    "volume_mm3": float(checked.volume())}
+                    del mesh, checked
             except Exception as exc:
-                report["outcome"] = "mesh_failed"
-                report["mesh_error"] = {
+                report["outcome"] = "direct_mesh_failed"
+                report["direct_mesh_error"] = {
                     "type": type(exc).__name__, "message": str(exc),
                     "metrics": getattr(exc, "metrics", None),
                     "traceback": traceback.format_exc(),
                 }
             else:
-                report["outcome"] = "feasible"
-                report["mesh"] = mesh_report
-                (args.output.with_name("repair_experiment_plan.json")).write_text(
-                    json.dumps(plan, indent=2, default=float, allow_nan=False))
+                try:
+                    base_mesh, print_mesh, mesh_report = nsp.material_meshes(ff, plan)
+                    del base_mesh, print_mesh
+                except Exception as exc:
+                    report["outcome"] = "smooth_mesh_failed"
+                    report["mesh_error"] = {
+                        "type": type(exc).__name__, "message": str(exc),
+                        "metrics": getattr(exc, "metrics", None),
+                        "traceback": traceback.format_exc(),
+                    }
+                else:
+                    report["outcome"] = "feasible"
+                    report["mesh"] = mesh_report
+                    (args.output.with_name("repair_experiment_plan.json")).write_text(
+                        json.dumps(plan, indent=2, default=float, allow_nan=False))
         report["status"] = "completed"
         report["feasible"] = report["outcome"] == "feasible"
     except Exception as exc:
@@ -314,7 +405,10 @@ def main():
     print("REPAIR_EXPERIMENT " + json.dumps({
         "status": report["status"], "feasible": report.get("feasible"),
         "outcome": report.get("outcome"), "candidate": report.get("candidate"),
+        "strategy": report.get("strategy"),
         "last": (report.get("local_wall_flips") or [None])[-1],
+        "growth_last": (report.get("local_foam_growth") or [None])[-1],
+        "direct_mesh_error": report.get("direct_mesh_error"),
         "mesh_error": report.get("mesh_error")}, default=float))
 
 
