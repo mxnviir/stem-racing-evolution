@@ -111,7 +111,8 @@ jobs:
           python -m py_compile car/body/nose_spatial.py car/build/run_car.py \
             carhybrid/nose_material_genes.py carhybrid/genome.py carhybrid/make_car.py \
             search/layout/layout_car.py evo_tests/nose_spatial/material_genes_test.py \
-            evo_tests/nose_spatial/material_motion.py evo_tests/nose_spatial/render_example.py
+            evo_tests/nose_spatial/material_motion.py evo_tests/nose_spatial/render_example.py \
+            evo_tests/nose_spatial/render_spatial.py
       - name: Test material genes and real evolution operators
         run: |
           mkdir -p "$RUNNER_TEMP/nose-material"
@@ -120,6 +121,12 @@ jobs:
       - name: Measure feasible foam and ABS mask motion
         run: |
           python evo_tests/nose_spatial/material_motion.py \
+            --output "$RUNNER_TEMP/nose-material"
+      - name: Render feasible spatial-v2 nose cones
+        if: always()
+        run: |
+          python evo_tests/nose_spatial/render_spatial.py \
+            --plans-dir "$RUNNER_TEMP/nose-material" \
             --output "$RUNNER_TEMP/nose-material"
       - name: Upload material-gene tests
         if: always()

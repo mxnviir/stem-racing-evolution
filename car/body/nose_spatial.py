@@ -642,11 +642,22 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     adopted = 0.0
     bridged = 0.0
 
-    def root_connection(mask):
-        """Root-band connectivity during repair; final evaluation requires one component."""
+    def root_connection(mask, require_mask=None):
+        """Root-band connectivity during repair; final evaluation requires one component.
+
+        When require_mask is given, only root-touching components that also contain
+        at least one cell of require_mask count as connected, so stray specks lying
+        on the Ref A slice with no load-path cells are repaired instead of skipped.
+        """
         lab, _n = components(mask)
         ids = np.unique(lab[root & (lab > 0)])
         ids = ids[ids > 0]
+        if require_mask is not None and len(ids):
+            prot_ids = np.unique(lab[require_mask & (lab > 0)])
+            prot_ids = prot_ids[prot_ids > 0]
+            kept = np.intersect1d(ids, prot_ids)
+            if len(kept):
+                ids = kept
         return np.isin(lab, ids) if len(ids) else np.zeros(mask.shape, bool)
 
     # Foam cleanup and ABS fragment repair are one coupled problem.  In
@@ -684,7 +695,7 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         # With no extra cells, keep is exactly the opened root-connected foam.
         # Only tiny, unprotected, in-block fragments may be adopted, and only
         # through face contact.  Every other fragment needs a real ABS path.
-        connected_a = root_connection(abs_full)
+        connected_a = root_connection(abs_full, require_mask=protected)
         disconnected = abs_full & ~connected_a
         if not disconnected.any():
             break
@@ -707,7 +718,7 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         # Recompute connectivity after each path: one path can absorb several
         # old fragments, and must not cause redundant material to be added.
         for q in deferred:
-            connected_a = root_connection(abs_full)
+            connected_a = root_connection(abs_full, require_mask=protected)
             if np.any(q & connected_a):
                 continue
             targets = connected_a if connected_a.any() else (root & allowed_full)
@@ -878,17 +889,25 @@ def drawn_manifold(ff, p):
 def material_clip_manifold(p, printed=False):
     """A clip solid for the base ABS or its mesh-only print overlap.
 
-    Every cell outside the drawn shape belongs to the clip.  Consequently the
-    subsequent intersection with drawn_manifold gets its exterior exclusively
-    from smooth drawn_phi; only internal foam/ABS boundaries come from the mask.
+    Exterior cells (~drawn) are assigned to the clip only when they are closer
+    to the ABS seed than to the remaining foam.  That keeps the smooth drawn_phi
+    exterior over ABS while preventing ~drawn cells next to foam from poking
+    across curved drawn_phi patches and creating phantom ABS slivers.
     """
-    xs, ys, zs, drawn, _foam, abs_mask = decode_material_mask(p)
+    xs, ys, zs, drawn, foam, abs_mask = decode_material_mask(p)
     if printed:
         distance = ndimage.distance_transform_edt(~abs_mask) * H_MM
         overlap = float(p.get("boolean_overlap_mm", NS.OVERLAP_MM))
-        clip = (distance <= overlap) | abs_mask | ~drawn
+        clip_seed = (distance <= overlap) | abs_mask
     else:
-        clip = abs_mask | ~drawn
+        clip_seed = abs_mask
+    foam_seed = foam & ~clip_seed
+    if foam_seed.any():
+        d_abs = ndimage.distance_transform_edt(~clip_seed)
+        d_foam = ndimage.distance_transform_edt(~foam_seed)
+        clip = clip_seed | (~drawn & (d_abs < d_foam))
+    else:
+        clip = clip_seed | ~drawn
     field = _signed_distance_mm(clip)
     return _manifold_mm(_mesh_from_field(field, xs, ys, zs))
 
