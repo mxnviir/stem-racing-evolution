@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Render verified spatial-v2 nose cones produced by material_motion.py.
 
-Every pixel comes directly from the feasible packed material_mask and the
-manifold3d meshes built from nose_spatial.material_meshes().  Foam is pale
-yellow (#E7D8A0) and printed ABS is orange (#E64A19).
+Uses clean voxel-surface ray/height rendering (no point-cloud speckling) plus
+centre-plane and transverse y-z cross-sections so the real solid thickness of
+both printed ABS (#E64A19) and milled foam (#E7D8A0) is immediately legible.
 """
 import argparse
 import json
@@ -19,41 +19,138 @@ SHORT = np.array([0.0, 0.0, 0.5, 0.1304, 0.5, 1.0,
                   0.6562, 0.5172, 0.0, 0.0, 0.175, 0.0])
 FOAM = "#E7D8A0"
 ABS = "#E64A19"
+REAR = "#D5C58A"
 
 
-def _manifold_to_trimesh(M, trimesh):
-    m = M.to_mesh()
-    verts = np.asarray(m.vert_properties[:, :3], dtype=float)
-    faces = np.asarray(m.tri_verts, dtype=np.int64)
-    return trimesh.Trimesh(verts, faces, process=False)
+def _hex_rgb(h):
+    h = h.lstrip("#")
+    return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], dtype=float) / 255.0
 
 
-def _shade_meshes(meshes, rotation, lr, n_per_mm2=14, clip=None):
-    return lr.shaded(meshes, rotation, n_per_mm2=n_per_mm2, clip=clip)
-
-
-def _draw_centre_slice(ax, plan, nsp, title):
-    from matplotlib.colors import ListedColormap
+def _material_labels(plan, nsp):
+    """0=air, 1=foam (ahead of Ref A), 2=ABS (ahead of Ref A), 3=fixed rear body."""
     xs, ys, zs, drawn, foam, abs_mask = nsp.decode_material_mask(plan)
-    j0 = int(np.argmin(np.abs(ys)))
     ref = float(plan["ref_a_mm"])
-    # 0 = air (white), 1 = foam (#E7D8A0), 2 = ABS (#E64A19), 3 = rear fixed body (muted foam)
-    img = np.zeros((len(zs), len(xs)), dtype=int)
-    ahead = xs < ref
-    img[:, ~ahead] = np.where(drawn[:, j0, :].T[:, ~ahead], 3, 0)
-    img[:, ahead] = np.where(foam[:, j0, :].T[:, ahead], 1, 0)
-    img[:, ahead] = np.where(abs_mask[:, j0, :].T[:, ahead], 2, img[:, ahead])
-    cmap = ListedColormap(["#FFFFFF", FOAM, ABS, "#D5C58A"])
-    extent = [float(xs[0] - nsp.H_MM / 2), float(xs[-1] + nsp.H_MM / 2),
-              float(zs[0] - nsp.H_MM / 2), float(zs[-1] + nsp.H_MM / 2)]
+    ahead = (xs < ref)[:, None, None]
+    lab = np.zeros(drawn.shape, dtype=np.uint8)
+    lab[(~ahead) & drawn] = 3
+    lab[ahead & foam] = 1
+    lab[ahead & abs_mask] = 2
+    return xs, ys, zs, lab, ref
+
+
+def _shade_grid_view(lab, xs, ys, zs, direction, up, clip_mask=None, step_mm=0.22):
+    """Crisp orthographic surface render of the 3D material label grid (zero speckling)."""
+    from scipy import ndimage
+    vol = lab if clip_mask is None else np.where(clip_mask, lab, 0).astype(np.uint8)
+    solid = vol > 0
+    if not solid.any():
+        return np.ones((20, 20, 3)), [0, 1, 0, 1]
+
+    # Build orthonormal camera basis: u (right), v (up), w (towards viewer)
+    w = np.asarray(direction, dtype=float)
+    w /= np.linalg.norm(w)
+    u = np.cross(np.asarray(up, dtype=float), w)
+    u /= np.linalg.norm(u)
+    v = np.cross(w, u)
+
+    h = float(xs[1] - xs[0])
+    origin = np.array([xs[0], ys[0], zs[0]])
+    # Bounding box corners in camera space
+    corners = np.array([[x, y, z]
+                        for x in (xs[0], xs[-1])
+                        for y in (ys[0], ys[-1])
+                        for z in (zs[0], zs[-1])])
+    cu, cv, cw = corners @ u, corners @ v, corners @ w
+    u_grid = np.arange(cu.min() - 1.0, cu.max() + 1.0, step_mm)
+    v_grid = np.arange(cv.min() - 1.0, cv.max() + 1.0, step_mm)
+    w_grid = np.arange(cw.max() + 1.0, cw.min() - 1.0, -h * 0.6)
+
+    # First-hit march from front (max w) to back (min w)
+    nu, nv = len(u_grid), len(v_grid)
+    U, V = np.meshgrid(u_grid, v_grid, indexing="xy")  # (nv, nu)
+    hit_lab = np.zeros((nv, nu), dtype=np.uint8)
+    hit_pt = np.zeros((nv, nu, 3), dtype=float)
+    hit_done = np.zeros((nv, nu), dtype=bool)
+    base_xy = U[..., None] * u + V[..., None] * v
+    shape = np.array(vol.shape)
+    for w_val in w_grid:
+        if hit_done.all():
+            break
+        pts = base_xy + w_val * w
+        ijk = np.rint((pts - origin) / h).astype(int)
+        inside = np.all((ijk >= 0) & (ijk < shape), axis=-1) & ~hit_done
+        if not inside.any():
+            continue
+        ii, jj, kk = ijk[inside].T
+        vals = vol[ii, jj, kk]
+        got = vals > 0
+        if not got.any():
+            continue
+        rows, cols = np.nonzero(inside)
+        rows, cols = rows[got], cols[got]
+        hit_lab[rows, cols] = vals[got]
+        hit_pt[rows, cols] = pts[rows, cols]
+        hit_done[rows, cols] = True
+
+    # Smooth outward surface normals from Gaussian-filtered binary occupancy
+    occ = ndimage.gaussian_filter(solid.astype(float), sigma=0.9)
+    gx, gy, gz = np.gradient(occ, h)
+    # Flip sign so normal points outward (towards air)
+    nfield = np.stack([-gx, -gy, -gz], axis=-1)
+    nrm = np.linalg.norm(nfield, axis=-1, keepdims=True)
+    nfield /= np.maximum(nrm, 1e-6)
+
+    img = np.ones((nv, nu, 3), dtype=float)
+    palette = {1: _hex_rgb(FOAM), 2: _hex_rgb(ABS), 3: _hex_rgb(REAR)}
+    light = (w * 0.72 + v * 0.55 + u * 0.42)
+    light /= np.linalg.norm(light)
+    if hit_done.any():
+        hijk = np.clip(np.rint((hit_pt[hit_done] - origin) / h).astype(int), 0, shape - 1)
+        normals = nfield[hijk[:, 0], hijk[:, 1], hijk[:, 2]]
+        ndotl = np.clip(normals @ light, 0.0, 1.0)
+        shade = 0.40 + 0.60 * ndotl
+        # Subtle edge outline on cut plane where normal is mostly flat
+        for code, colour in palette.items():
+            sel = hit_lab[hit_done] == code
+            if sel.any():
+                rows, cols = np.nonzero(hit_done)
+                img[rows[sel], cols[sel]] = np.clip(colour[None, :] * shade[sel, None], 0.0, 1.0)
+    extent = [float(u_grid[0]), float(u_grid[-1]), float(v_grid[0]), float(v_grid[-1])]
+    return img, extent
+
+
+def _draw_centre_slice(ax, xs, zs, lab, j0, ref, h, title):
+    from matplotlib.colors import ListedColormap
+    img = lab[:, j0, :].T
+    cmap = ListedColormap(["#FFFFFF", FOAM, ABS, REAR])
+    extent = [float(xs[0] - h / 2), float(xs[-1] + h / 2),
+              float(zs[0] - h / 2), float(zs[-1] + h / 2)]
     ax.imshow(img, origin="lower", extent=extent, cmap=cmap, vmin=0, vmax=3,
               interpolation="nearest", aspect="equal")
-    ax.axvline(ref, color="black", lw=1.1, ls=":", label="Ref A")
+    ax.axvline(ref, color="black", lw=1.1, ls=":")
     ax.set_xlim(float(xs[0]), ref + 3.5)
     ax.set_ylim(float(zs[0]) - 0.5, float(zs[-1]) + 0.5)
     ax.set_xlabel("x (mm)")
     ax.set_ylabel("z (mm)")
     ax.set_title(title, fontsize=10)
+
+
+def _draw_yz_section(ax, ys, zs, lab, k, x_mm, h):
+    from matplotlib.colors import ListedColormap
+    img = lab[k, :, :].T
+    cmap = ListedColormap(["#FFFFFF", FOAM, ABS, REAR])
+    extent = [float(ys[0] - h / 2), float(ys[-1] + h / 2),
+              float(zs[0] - h / 2), float(zs[-1] + h / 2)]
+    ax.imshow(img, origin="lower", extent=extent, cmap=cmap, vmin=0, vmax=3,
+              interpolation="nearest", aspect="equal")
+    ax.set_xlim(-14.5, 14.5)
+    ax.set_ylim(3.0, 25.0)
+    ax.set_xlabel("y (mm)", fontsize=8)
+    ax.set_ylabel("z (mm)", fontsize=8)
+    abs_a = float((lab[k] == 2).sum() * h * h)
+    foam_a = float((lab[k] == 1).sum() * h * h)
+    ax.set_title(f"x = {x_mm:.1f} mm\nABS {abs_a:.0f} | foam {foam_a:.0f} mm²", fontsize=9)
 
 
 def main():
@@ -70,9 +167,7 @@ def main():
         repo_paths.add()
         import freeform as fr
         import layout_genes as LG
-        import layout_render as LR
         import nose_spatial as nsp
-        import trimesh
 
         import matplotlib
         matplotlib.use("Agg")
@@ -100,57 +195,47 @@ def main():
 
         decoded = LG.decode(SHORT)
         ff = fr.Freeform.from_dict(decoded["freeform"])
-        LR.COLOURS.update({"body": FOAM, "nose": ABS})
 
         legend = [
-            Patch(facecolor=FOAM, edgecolor="#888888", lw=0.4, label="Foam (ahead of Ref A)"),
-            Patch(facecolor=ABS, edgecolor="#888888", lw=0.4, label="Printed ABS (spatial load path / contacts)"),
-            Patch(facecolor="#D5C58A", edgecolor="#888888", lw=0.4, label="Fixed body foam (behind Ref A)"),
+            Patch(facecolor=FOAM, edgecolor="#888888", lw=0.4, label="Milled foam (ahead of Ref A)"),
+            Patch(facecolor=ABS, edgecolor="#888888", lw=0.4, label="Printed ABS (solid printable insert)"),
+            Patch(facecolor=REAR, edgecolor="#888888", lw=0.4, label="Fixed body foam (behind Ref A)"),
         ]
 
-        # 1. Primary spatial-v2 nose cone hero figure (baseline, or first feasible)
+        # 1. Hero spatial-v2 nose cone views (crisp orthographic + cutaway + centre slice)
         hero_name = ordered[0]
         hero_plan = by_name[hero_name]
         base_m, _print_m, mesh_report = nsp.material_meshes(ff, hero_plan)
-        drawn_m = nsp.drawn_manifold(ff, hero_plan)
-        foam_m = drawn_m - base_m
-        abs_tm = _manifold_to_trimesh(base_m, trimesh)
-        foam_tm = _manifold_to_trimesh(foam_m, trimesh)
-        meshes = {"body": foam_tm, "nose": abs_tm}
+        del base_m, _print_m
 
-        ref = float(hero_plan["ref_a_mm"])
-        X, Y, Z = np.eye(3)
-        iso = np.array([[0.80, -0.60, 0.0], [0.26, 0.35, 0.90], [-0.54, -0.72, 0.44]])
-        iso /= np.linalg.norm(iso, axis=1)[:, None]
-        side = np.array([X, Z, -Y])
-        top = np.array([X, -Y, Z])
-
-        LR.PX = 0.12
-        clip_ext = lambda p: p[:, 0] <= ref + 3.5
-        clip_cut = lambda p: (p[:, 0] <= ref + 3.5) & (p[:, 1] <= 0.05)
+        xs, ys, zs, lab, ref = _material_labels(hero_plan, nsp)
+        j0 = int(np.argmin(np.abs(ys)))
+        h = float(nsp.H_MM)
+        cut_mask = (ys <= 0.05)[None, :, None]
+        hm = hero_plan["metrics"]
 
         fig = plt.figure(figsize=(18, 10))
         ax1 = fig.add_subplot(2, 2, 1)
-        im, ext = _shade_meshes(meshes, iso, LR, n_per_mm2=14, clip=clip_ext)
-        ax1.imshow(im, extent=ext); ax1.set_title(f"Isometric external ({hero_name})"); ax1.axis("off")
+        im, ext = _shade_grid_view(lab, xs, ys, zs, [-0.55, -0.72, 0.42], [0, 0, 1])
+        ax1.imshow(im, origin="lower", extent=ext); ax1.set_title(f"Isometric external ({hero_name})"); ax1.axis("off")
 
         ax2 = fig.add_subplot(2, 2, 2)
-        im, ext = _shade_meshes(meshes, top, LR, n_per_mm2=14, clip=clip_ext)
-        ax2.imshow(im, extent=ext); ax2.set_title(f"Top external ({hero_name})"); ax2.axis("off")
+        im, ext = _shade_grid_view(lab, xs, ys, zs, [0.0, 0.0, 1.0], [0, 1, 0])
+        ax2.imshow(im, origin="lower", extent=ext); ax2.set_title(f"Top external ({hero_name})"); ax2.axis("off")
 
         ax3 = fig.add_subplot(2, 2, 3)
-        im, ext = _shade_meshes(meshes, side, LR, n_per_mm2=16, clip=clip_cut)
-        ax3.imshow(im, extent=ext); ax3.set_title("Side cutaway (y <= 0, real mesh)"); ax3.axis("off")
+        im, ext = _shade_grid_view(lab, xs, ys, zs, [0.0, 1.0, 0.0], [0, 0, 1], clip_mask=cut_mask)
+        ax3.imshow(im, origin="lower", extent=ext); ax3.set_title("Side cutaway at y = 0 (solid surface)"); ax3.axis("off")
 
         ax4 = fig.add_subplot(2, 2, 4)
-        hm = hero_plan["metrics"]
         _draw_centre_slice(
-            ax4, hero_plan, nsp,
+            ax4, xs, zs, lab, j0, ref, h,
             f"Centre-plane (y=0) | ABS {hm['abs_volume_mm3']:.0f} mm3 | "
-            f"foam {hm['foam_volume_mm3']:.0f} mm3")
+            f"foam {hm['foam_volume_mm3']:.0f} mm3 | "
+            f"min ABS wall {hm.get('abs_wall_min_mm', 0):.1f} mm")
 
         fig.suptitle(
-            f"Spatial-v2 Nose Cone ({hero_name}) — SHORT body, face-connected foam & ABS",
+            f"Spatial-v2 Nose Cone ({hero_name}) — Printable Solid ABS & Continuous Foam",
             fontsize=15)
         fig.legend(handles=legend, loc="lower center", ncol=3, frameon=False)
         fig.tight_layout(rect=(0, 0.05, 1, 0.94))
@@ -158,7 +243,22 @@ def main():
         fig.savefig(views_png, dpi=160, facecolor="white")
         plt.close(fig)
 
-        # 2. Evolution comparison grid across all feasible material-gene variants
+        # 2. Transverse y-z cross-sections from tip to Ref A (shows actual ABS wall thickness!)
+        stations = [8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0, 36.0]
+        fig, axes = plt.subplots(2, 4, figsize=(16, 7.2))
+        for ax, x_req in zip(axes.ravel(), stations):
+            k = int(np.argmin(np.abs(xs - x_req)))
+            _draw_yz_section(ax, ys, zs, lab, k, float(xs[k]), h)
+        fig.suptitle(
+            f"Spatial-v2 Cross-Sections ({hero_name}) — Solid ABS & Foam Thickness Along Nose",
+            fontsize=14)
+        fig.legend(handles=legend, loc="lower center", ncol=3, frameon=False)
+        fig.tight_layout(rect=(0, 0.05, 1, 0.93))
+        sec_png = args.output / "spatial_nose_sections.png"
+        fig.savefig(sec_png, dpi=160, facecolor="white")
+        plt.close(fig)
+
+        # 3. Evolution comparison grid across all feasible material-gene variants
         ref_abs = float(by_name[hero_name]["metrics"]["abs_volume_mm3"])
         n = len(ordered)
         cols = 2
@@ -167,19 +267,21 @@ def main():
         for idx, name in enumerate(ordered):
             ax = axes[idx // cols][idx % cols]
             plan = by_name[name]
+            pxs, pys, pzs, plab, pref = _material_labels(plan, nsp)
+            pj0 = int(np.argmin(np.abs(pys)))
             m = plan["metrics"]
             d_abs = float(m["abs_volume_mm3"]) - ref_abs
             sign = "+" if d_abs >= 0 else ""
             title = (f"{name}\n"
                      f"ABS {m['abs_volume_mm3']:.0f} mm3 ({sign}{d_abs:.0f}) | "
                      f"foam {m['foam_volume_mm3']:.0f} mm3 | "
-                     f"foam_run {m['foam_run_length_mm']:.2f} mm")
-            _draw_centre_slice(ax, plan, nsp, title)
+                     f"thin ABS {m.get('abs_thin_max_section_area_mm2', 0):.2f} mm2")
+            _draw_centre_slice(ax, pxs, pzs, plab, pj0, pref, h, title)
         for idx in range(n, rows * cols):
             axes[idx // cols][idx % cols].axis("off")
         fig.suptitle(
-            "Spatial-v2 Evolution Material-Gene Comparison (identical outer shape)",
-            fontsize=15)
+            "Spatial-v2 Evolution Material-Gene Comparison (identical outer shape, >= 3 mm ABS wall)",
+            fontsize=14)
         fig.legend(handles=legend, loc="lower center", ncol=3, frameon=False)
         fig.tight_layout(rect=(0, 0.04, 1, 0.94))
         evo_png = args.output / "spatial_nose_evolution.png"
@@ -191,13 +293,13 @@ def main():
             hero=hero_name,
             rendered_plans=ordered,
             hero_mesh=mesh_report,
+            hero_abs_wall_min_mm=float(hm.get("abs_wall_min_mm", 0.0)),
+            hero_abs_thin_max_section_area_mm2=float(hm.get("abs_thin_max_section_area_mm2", 0.0)),
             hero_volumes_mm3={
-                "abs": float(hero_plan["metrics"]["abs_volume_mm3"]),
-                "foam": float(hero_plan["metrics"]["foam_volume_mm3"]),
-                "abs_mesh": float(abs_tm.volume),
-                "foam_mesh": float(foam_tm.volume),
+                "abs": float(hm["abs_volume_mm3"]),
+                "foam": float(hm["foam_volume_mm3"]),
             },
-            images=[views_png.name, evo_png.name],
+            images=[views_png.name, sec_png.name, evo_png.name],
         )
     except Exception as exc:
         report.update(status="error", error=f"{type(exc).__name__}: {exc}",

@@ -29,6 +29,7 @@ else:
 H_MM = NS.H_MM
 PATH_RADIUS_MM = 1.5
 CORE_RADIUS_MM = 1.5
+ABS_WALL_RADIUS_MM = 1.5     # 3.0 mm minimum solid printable ABS thickness
 MIN_FOAM_RUN_MM = 3.25       # 3 mm wall + one 0.25 mm cell
 LAYOUT_RESERVE_MM = 4.75     # run + 1.0 design-block + 0.5 referee-block margins
 SPECK_MM3 = 0.25
@@ -341,6 +342,12 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
     opened_foam = opening(foam | fixed, radius_mm=foam_radius_mm) & ahead
     thin_foam = foam & ~opened_foam
     thin_area = thin_foam.sum(axis=(1, 2)) * h * h
+    # Printable ABS wall check: no paper-thin shells sitting on thick drawn geometry.
+    # Naturally tapered tips where drawn itself is thinner than 2*ABS_WALL_RADIUS_MM are exempt.
+    opened_abs = opening(abs_mask, radius_mm=ABS_WALL_RADIUS_MM) & ahead
+    drawn_thick = opening(drawn, radius_mm=ABS_WALL_RADIUS_MM) & ahead
+    thin_abs = abs_mask & ~opened_abs & drawn_thick
+    thin_abs_area = thin_abs.sum(axis=(1, 2)) * h * h
     areas = connected_foam.sum(axis=(1, 2)) * h * h
     # The ABS path gene sizes load paths; it must not move the fixed foam-run acceptance threshold.
     good = areas >= math.pi * PATH_RADIUS_MM ** 2
@@ -408,6 +415,11 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
         "foam_thin_max_section_area_mm2": float(thin_area.max()) if thin_area.size else 0.0,
         "foam_thin_area_by_x_mm2": {f"{float(xs[k]):.3f}": float(value)
                                     for k, value in enumerate(thin_area) if value > 0},
+        "abs_wall_min_mm": float(2.0 * ABS_WALL_RADIUS_MM),
+        "abs_thin_volume_mm3": float(thin_abs.sum() * h ** 3),
+        "abs_thin_max_section_area_mm2": float(thin_abs_area.max()) if thin_abs_area.size else 0.0,
+        "abs_thin_area_by_x_mm2": {f"{float(xs[k]):.3f}": float(value)
+                                   for k, value in enumerate(thin_abs_area) if value > 0},
         "block_front_mm": float(block_front),
         "foam_radius_mm": float(foam_radius_mm),
         "path_radius_mm": float(path_radius_mm),
@@ -439,6 +451,7 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
         "foam_continuous_run": run_length >= MIN_FOAM_RUN_MM - 1e-9,
         "foam_inside_block": metrics["foam_outside_block_mm3"] <= 1e-9,
         "foam_wall": metrics["foam_thin_max_section_area_mm2"] <= NS.THIN_TOL_MM2,
+        "abs_wall": metrics["abs_thin_max_section_area_mm2"] <= NS.THIN_TOL_MM2,
         "foam_root_stress": foam_root_util is not None and foam_root_util <= NS.FOAM_BOND_MPA,
         "abs_inside_drawn": metrics["abs_outside_drawn_mm3"] <= 1e-9,
     }
@@ -613,6 +626,47 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
 
     half = ABS
     mask = np.concatenate([half[:, :0:-1], half], axis=1)
+
+    # Thicken any paper-thin ABS shells inward into solid printable ribs/caps
+    # (diameter >= 2 * ABS_WALL_RADIUS_MM = 3.0 mm) before foam cleanup runs.
+    # For each thin_abs cell inside thick drawn geometry, place the nearest
+    # sphere of radius ABS_WALL_RADIUS_MM contained inside drawn & ahead.
+    drawn_thick = opening(drawn, radius_mm=ABS_WALL_RADIUS_MM) & ahead
+    deep_drawn = (ndimage.distance_transform_edt(np.pad(drawn, 1))[1:-1, 1:-1, 1:-1]
+                  * H_MM > ABS_WALL_RADIUS_MM) & ahead
+    deep_idx = (ndimage.distance_transform_edt(~deep_drawn, return_indices=True)[1]
+                if deep_drawn.any() else None)
+
+    def thicken_abs(cur_mask):
+        """Thicken any significant thin ABS shell inward to >= 2*ABS_WALL_RADIUS_MM."""
+        if deep_idx is None:
+            return cur_mask, 0.0
+        added_total = 0.0
+        for _ in range(3):
+            abs_now = drawn & cur_mask & ahead
+            opened_abs = opening(abs_now, radius_mm=ABS_WALL_RADIUS_MM) & ahead
+            thin_abs = abs_now & ~opened_abs & drawn_thick
+            thin_abs_area = thin_abs.sum(axis=(1, 2)) * H_MM * H_MM
+            sig_thin_abs = thin_abs & (thin_abs_area > NS.THIN_TOL_MM2)[:, None, None]
+            if not sig_thin_abs.any():
+                break
+            ti = np.argwhere(sig_thin_abs)
+            centers = deep_idx[:, ti[:, 0], ti[:, 1], ti[:, 2]].T
+            seed_centers = np.zeros(drawn.shape, dtype=bool)
+            seed_centers[tuple(centers.T)] = True
+            seed_centers |= seed_centers[:, ::-1, :]
+            thick_add = (ndimage.distance_transform_edt(~seed_centers) * H_MM
+                         <= ABS_WALL_RADIUS_MM) & drawn & ahead
+            new_cells = thick_add & ~cur_mask
+            if not new_cells.any():
+                break
+            added_total += float(new_cells.sum() * H_MM ** 3)
+            cur_mask = cur_mask | thick_add
+        return cur_mask, added_total
+
+    mask, init_thick_mm3 = thicken_abs(mask)
+    log("initial ABS thicken added_mm3", init_thick_mm3)
+
     for clean in range(20):
         foam = drawn & block_ok & ~mask & (ahead | root)
         fo = opening(foam | fixed, radius_mm=foam_radius) & ahead
@@ -627,6 +681,10 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         log("clean", clean, "foam", foam.sum() * H_MM ** 3,
             "root", keep.sum() * H_MM ** 3, "extra ABS", extra.sum() * H_MM ** 3)
         if not extra.any():
+            mask, thick_added = thicken_abs(mask)
+            if thick_added > 0.0:
+                log("clean", clean, "thickened ABS added_mm3", thick_added)
+                continue
             foam = fo
             break
         mask |= extra
