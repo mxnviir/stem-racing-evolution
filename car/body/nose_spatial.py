@@ -1,7 +1,7 @@
 """Continuous-foam / minimal-ABS spatial nose planning (version 2).
 
 The drawn outer shape remains nose_split.drawn_phi.  This module assigns every
-0.25 mm cell ahead of Ref A to root-connected foam or printed ABS, using actual
+0.25 mm cell ahead of Ref A to face-root-connected foam or printed ABS, using actual
 wing/support contacts, sized structural paths, and non-millable regions.  The
 packed mask is the single base assignment for later cutting, printing and mass
 weighting.  Boolean-only print overlap is deliberately not part of this mask.
@@ -57,7 +57,9 @@ def opening(S, radius_mm=PATH_RADIUS_MM):
 
 
 def components(S):
-    return ndimage.label(S, structure=np.ones((3, 3, 3), dtype=bool))
+    """Face-connected solid components; edge/corner contact is not a load path."""
+    structure = ndimage.generate_binary_structure(S.ndim, 1)
+    return ndimage.label(S, structure=structure)
 
 
 def _pack_bits(a):
@@ -225,7 +227,7 @@ def _public_components(metrics):
 
 
 def _component_metrics(mask, xs, ys, zs, ref, h, contact=None):
-    structure = np.ones((3, 3, 3), dtype=bool)
+    structure = ndimage.generate_binary_structure(3, 1)
     lab, n = ndimage.label(mask, structure=structure)
     sizes = np.bincount(lab.ravel(), minlength=n + 1)[1:].astype(float) * h ** 3
     root = ((xs >= ref - h) & (xs <= ref + h))[:, None, None]
@@ -388,7 +390,7 @@ def _path_add(ABS, allowed, starts, ends, radius_mm=PATH_RADIUS_MM):
     cost = np.full(ABS.shape, np.inf, dtype=np.float32)
     cost[allowed] = 1.0
     cost[ABS & allowed] = 0.03
-    mcp = MCP_Geometric(cost, fully_connected=True)
+    mcp = MCP_Geometric(cost, fully_connected=False)
     cum, _trace = mcp.find_costs(starts, ends, find_all_ends=False)
     finite = np.isfinite(cum[tuple(ends.T)])
     if not finite.any():
@@ -574,12 +576,16 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         ids_f = ids_f[ids_f > 0]
         connected_f = np.isin(lab_f, ids_f) if len(ids_f) else np.zeros(keep.shape, bool)
         changed = False
+        face = ndimage.generate_binary_structure(3, 1)
         for di in range(1, n_d + 1):
             q = lab_d == di
             volume = float(q.sum() * H_MM ** 3)
-            if volume >= SPECK_MM3 or np.any(q & protected):
+            # A fragment with no required/contact/attachment cell is not a
+            # load path.  It can become foam only through a real face contact;
+            # the complete evaluation below still has to pass afterwards.
+            if np.any(q & protected):
                 continue
-            touches = np.any(ndimage.binary_dilation(q, structure=np.ones((3, 3, 3), bool)) & connected_f)
+            touches = np.any(ndimage.binary_dilation(q, structure=face) & connected_f)
             if not touches:
                 continue
             abs_full &= ~q
@@ -590,8 +596,8 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         if not changed:
             break
     else:
-        raise InfeasibleNoseError("infeasible spatial nose: ABS speck repair did not converge")
-    log("adopted cleanup specks to connected foam", adopted)
+        raise InfeasibleNoseError("infeasible spatial nose: ABS fragment repair did not converge")
+    log("adopted disconnected unprotected ABS fragments to connected foam", adopted)
 
     metrics, checks = evaluate_assignment(
         drawn, abs_full, keep, required, seed, att_mask, block_ok,
