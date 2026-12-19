@@ -121,7 +121,19 @@ def adopt_disconnected_to_foam(nsp, ctx):
     face = nsp.ndimage.generate_binary_structure(3, 1)
     history = []
     for iteration in range(20):
-        connected_a = root_connection(nsp, abs_mask, root)
+        lab_a, n_a = nsp.components(abs_mask)
+        root_ids = np.unique(lab_a[root & (lab_a > 0)])
+        root_ids = root_ids[root_ids > 0]
+        protected_ids = np.unique(lab_a[protected & (lab_a > 0)])
+        primary_ids = np.intersect1d(root_ids, protected_ids)
+        if len(primary_ids) != 1:
+            raise RuntimeError(
+                "expected exactly one root component containing protected load paths; got "
+                + str(primary_ids.tolist()))
+        primary_id = int(primary_ids[0])
+        # Other root-touching fragments are candidates for explicit foam
+        # reassignment only when they contain no protected load-path cell.
+        connected_a = lab_a == primary_id
         disconnected = abs_mask & ~connected_a
         lab_d, n_d = nsp.components(disconnected)
         connected_f = root_connection(nsp, foam, root)
@@ -137,7 +149,9 @@ def adopt_disconnected_to_foam(nsp, ctx):
             foam |= q
             connected_f |= q
         history.append({"iteration": iteration, "adopted_cells": changed,
-                        "disconnected_components": int(n_d)})
+                        "disconnected_components": int(n_d),
+                        "abs_components": int(n_a), "root_components": int(len(root_ids)),
+                        "protected_root_component": primary_id})
         if not changed:
             break
     else:
