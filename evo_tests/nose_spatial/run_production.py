@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Actions-only smoke test for the production SHORT spatial-nose planner."""
+"""Actions-only smoke tests for the production SHORT spatial-nose planner and meshes."""
 import argparse
 import copy
 import json
@@ -43,8 +43,13 @@ def main():
         import nose_spatial as nsp
 
         for source in (ROOT / "car/body/nose_split.py",
-                       ROOT / "car/body/nose_spatial.py", Path(__file__)):
+                       ROOT / "car/body/nose_spatial.py",
+                       ROOT / "car/build/run_car.py",
+                       ROOT / "car/build/legality.py",
+                       ROOT / "car/parts/assembly.py",
+                       ROOT / "car/parts/joints.py", Path(__file__)):
             py_compile.compile(str(source), doraise=True)
+        report["compiled_integration_modules"] = True
 
         # A zero-reserve layout must fail before geometry or any ABS fallback.
         try:
@@ -137,6 +142,212 @@ def main():
             report["checksum_rejection"] = True
         else:
             raise AssertionError("tampered mask checksum was accepted")
+
+        # Execute the real mesh integration. Memoization only avoids rebuilding the
+        # same immutable manifolds in several functions; every production code path runs.
+        import trimesh
+        cache = {}
+        original_drawn = nsp.drawn_manifold
+        original_clip = nsp.material_clip_manifold
+        original_material = nsp.material_manifold
+
+        def cached(key, fn, *args, **kwargs):
+            if key not in cache:
+                cache[key] = fn(*args, **kwargs)
+            return cache[key]
+
+        def drawn_cached(ff_, p_):
+            return cached(("drawn",), original_drawn, ff_, p_)
+
+        def clip_cached(p_, printed=False):
+            return cached(("clip", bool(printed)), original_clip, p_, printed=printed)
+
+        def material_cached(ff_, p_, printed=False):
+            return cached(("material", bool(printed)), original_material, ff_, p_, printed=printed)
+
+        nsp.drawn_manifold = drawn_cached
+        nsp.material_clip_manifold = clip_cached
+        nsp.material_manifold = material_cached
+        try:
+            base, base_report = nsp.material_manifold(ff, p1, printed=False)
+            printed, print_report = nsp.material_manifold(ff, p1, printed=True)
+            mesh_base, mesh_print, mesh_report = nsp.material_meshes(ff, p1)
+            assert abs(float(mesh_base.volume()) - float(base.volume())) <= 1e-6
+            assert abs(float(mesh_print.volume()) - float(printed.volume())) <= 1e-6
+            assert base_report["significant_component_count"] == 1
+            assert print_report["significant_component_count"] == 1
+            drawn_M = nsp.drawn_manifold(ff, p1)
+            assert mesh_report["base"]["significant_component_count"] == 1, mesh_report
+            assert mesh_report["print"]["significant_component_count"] == 1, mesh_report
+            assert mesh_report["boolean_overlap_only_mm3"] > 1e-6, mesh_report
+            packed_abs_volume = float(m["abs_volume_mm3"])
+            mesh_volume_error = abs(float(base.volume()) - packed_abs_volume)
+            assert mesh_volume_error <= max(5.0, 0.03 * packed_abs_volume), (
+                float(base.volume()), packed_abs_volume)
+
+            # Vertices away from the mask interface must lie on smooth drawn_phi,
+            # not on a stair-stepped exterior introduced by the Boolean clip.
+            base_tm = ns._tm(base, scale=1.0)
+            pts = np.asarray(base_tm.vertices, dtype=float)
+            if len(pts) > 12000:
+                pts = pts[np.linspace(0, len(pts) - 1, 12000, dtype=int)]
+            phi = ns.drawn_phi(ff, float(p1["ref_a_mm"]), pts[:, 0], pts[:, 1], pts[:, 2],
+                               p1.get("skin_mm", 0.0))
+            boundary_distance = nsp.material_boundary_distance_at_points(p1, pts)
+            exterior = boundary_distance > 0.75
+            assert int(exterior.sum()) >= 20, int(exterior.sum())
+            exterior_error = np.abs(phi[exterior])
+            max_exterior_error = float(exterior_error.max())
+            assert max_exterior_error <= 0.06, max_exterior_error
+
+            # A mock milled half-body: the real drawn nose fused to a root block.
+            ref = float(p1["ref_a_mm"])
+            root = ns._cube(ref - 1.0, ref + 5.0, -20.0, 20.0, -5.0, 30.0)
+            mock_full = drawn_M + root
+            half_box = ns._cube(-500.0, 500.0, 0.0, 500.0, -500.0, 500.0)
+            mock_half_M = mock_full & half_box
+            mock_half = ns._closed(mock_half_M)
+            foam_half, tenon = nsp.cut_body(mock_half, p1, ff)
+            assert tenon is None
+            print_parts = nsp.printed_nose(ff, p1)
+            mock_check = ns._man(mock_half)
+            union = ns._man(foam_half) + ns._man(print_parts["nose"])
+            missing = float((mock_check - union).volume())
+            extra = float((union - mock_check).volume())
+            assert -1e-6 <= missing <= 5.0, missing
+            assert -1e-6 <= extra <= 5.0, extra
+            union_significant = [q for q in union.decompose() if q.volume() > 5.0]
+            assert len(union_significant) == 1, [q.volume() for q in union.decompose()]
+            assert ns._tm(union, scale=1.0).is_volume
+
+            # This is joints.py's surface-bonded operation: print minus clean foam.
+            # The result must be base ABS only; the 0.3 mm construction overlap is gone.
+            base_half = base & half_box
+            final_abs = ns._man(print_parts["nose"]) - ns._man(foam_half)
+            abs_missing = float((base_half - final_abs).volume())
+            abs_extra = float((final_abs - base_half).volume())
+            assert -1e-6 <= abs_missing <= 5.0, abs_missing
+            assert -1e-6 <= abs_extra <= 5.0, abs_extra
+            final_pieces = [q for q in final_abs.decompose() if q.volume() > nsp.MESH_SPECK_MM3]
+            assert len(final_pieces) == 1, [q.volume() for q in final_abs.decompose()]
+
+            rho = 1.04
+            base_half_m = ns._closed(base_half)
+            mass_print, com_print = nsp.printed_mass_com(print_parts["nose"], p1, rho)
+            mass_base, com_base = nsp.printed_mass_com(base_half_m, p1, rho)
+            expected_mass = 2.0 * float(base_half.volume()) * rho * 1e-6
+            mass_tol = 5.0 * rho * 1e-6 + 1e-12
+            assert abs(mass_print - expected_mass) <= mass_tol, (mass_print, expected_mass)
+            assert abs(mass_print - mass_base) <= mass_tol, (mass_print, mass_base)
+            assert com_print[1] == 0.0 and com_base[1] == 0.0
+            try:
+                nsp.printed_mass_com(print_parts["nose"], p1, rho, shell_wall_mm=1.0)
+            except ValueError as exc:
+                assert "legacy-v1" in str(exc)
+            else:
+                raise AssertionError("spatial ABS accepted legacy shell weighting")
+            try:
+                nsp.printed_nose(ff, p1, tenon_half_m=print_parts["nose"])
+            except ValueError as exc:
+                assert "planar tenon" in str(exc)
+            else:
+                raise AssertionError("spatial print accepted a planar tenon")
+
+            ns._tm(base, scale=1.0).export(args.output / "production_base_abs_mm.stl")
+            ns._tm(printed, scale=1.0).export(args.output / "production_print_mm.stl")
+            ns._tm(mock_full, scale=1.0).export(args.output / "production_mock_body_mm.stl")
+            report["geometry"] = {
+                "mesh_report": mesh_report,
+                "base_mesh_volume_mm3": float(base.volume()),
+                "packed_abs_volume_mm3": packed_abs_volume,
+                "mesh_volume_error_mm3": mesh_volume_error,
+                "sampled_exterior_vertices": int(exterior.sum()),
+                "max_exterior_level_abs_mm": max_exterior_error,
+                "mock_union_missing_mm3": missing,
+                "mock_union_extra_mm3": extra,
+                "final_abs_missing_mm3": abs_missing,
+                "final_abs_extra_mm3": abs_extra,
+                "mass_print_kg": mass_print,
+                "mass_base_kg": mass_base,
+                "expected_base_mass_kg": expected_mass,
+                "overlap_mass_double_count_kg": abs(mass_print - mass_base),
+            }
+        finally:
+            nsp.drawn_manifold = original_drawn
+            nsp.material_clip_manifold = original_clip
+            nsp.material_manifold = original_material
+
+        # Referee fitting verifies the measured block and never remaps the mask.
+        from geometry_contract import CHAMBER_AXIS_Z_MM
+        before_fit = canonical(p1)
+        measurement = {"front_mm": float(p1["block_front_mm"]),
+                       "axis_z_mm": float(CHAMBER_AXIS_Z_MM)}
+        fitted = nsp.verify_referee_block(p1, measurement)
+        assert fitted["checks"]["referee_block"] is True
+        assert all(v >= -1e-6 for v in nsp.gates(fitted).values())
+        rejections = 0
+        for bad in (None,
+                    {"front_mm": float(p1["ref_a_mm"]), "axis_z_mm": float(CHAMBER_AXIS_Z_MM)},
+                    {"front_mm": float(p1["block_front_mm"]),
+                     "axis_z_mm": float(CHAMBER_AXIS_Z_MM + 100.0)}):
+            try:
+                nsp.verify_referee_block(p1, bad)
+            except nsp.InfeasibleNoseError:
+                rejections += 1
+            else:
+                raise AssertionError(f"invalid referee measurement accepted: {bad}")
+        assert rejections == 3
+        assert canonical(p1) == before_fit, "referee verification mutated the base plan"
+        report["referee_block"] = {"pass": fitted["referee_block"], "rejections": rejections}
+
+        # Analytic pylon overlap test: 500 mm3 remains after subtracting the bare
+        # insert, then 250 mm3 after subtracting foam; only that 250 mm3 half is added.
+        import assembly as part_assembly
+        def box_between(lo, hi):
+            lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+            mesh = trimesh.creation.box(extents=hi - lo)
+            mesh.apply_translation((lo + hi) / 2.0)
+            return mesh
+
+        bare_box = box_between([0.0, 0.0, 0.0], [0.01, 0.01, 0.01])
+        pylon_box = box_between([0.005, 0.0, 0.0], [0.015, 0.01, 0.01])
+        foam_box = box_between([0.0125, 0.0, 0.0], [0.0175, 0.01, 0.01])
+        nose_with_box = part_assembly._union_closed([bare_box, pylon_box])
+        pylon_mass, pylon_com = part_assembly._spatial_pylon_mass_com(
+            nose_with_box, bare_box, foam_box, 1.04)
+        expected_pylon_mass = 2.0 * 250.0 * 1.04 * 1e-6
+        assert abs(pylon_mass - expected_pylon_mass) <= 1e-12, (pylon_mass, expected_pylon_mass)
+        assert abs(pylon_com[0] - 0.01125) <= 1e-9 and abs(pylon_com[2] - 0.005) <= 1e-9
+        report["pylon_overlap_mass"] = {"mass_kg": pylon_mass, "expected_kg": expected_pylon_mass,
+                                        "com_m": pylon_com}
+
+        # File-level legality accepts both construction overlap and final touching
+        # contact, and rejects a plan whose own feasibility checks were tampered.
+        import legality
+        plan_path = args.output / "production_plan.json"
+        plan_path.write_text(json.dumps(p1, indent=2, default=float, allow_nan=False))
+        asm = {"info": {"nose_split": {
+            "version": 2, "ref_a_mm": p1["ref_a_mm"],
+            "material_mask_sha256": p1["material_mask"]["drawn_sha256"]}}}
+        foam_full = mock_full - base
+        touching_print = printed - foam_full
+        legality_report = {}
+        for label, nose_M in (("overlap", printed), ("touching", touching_print)):
+            checks = legality.spatial_nose_checks(
+                asm, ns._tm(foam_full, scale=1.0), ns._tm(nose_M, scale=1.0),
+                plan_path, prefix="test_" + label)
+            assert all(v["pass"] for v in checks.values()), checks
+            legality_report[label] = checks
+        bad_plan = copy.deepcopy(p1)
+        bad_plan["checks"]["foam_wall"] = False
+        bad_path = args.output / "tampered_plan.json"
+        bad_path.write_text(json.dumps(bad_plan, indent=2, default=float, allow_nan=False))
+        bad_checks = legality.spatial_nose_checks(
+            asm, ns._tm(foam_full, scale=1.0), ns._tm(printed, scale=1.0),
+            bad_path, prefix="tampered")
+        assert not bad_checks["tampered_plan"]["pass"], bad_checks
+        legality_report["tampered_rejection"] = bad_checks
+        report["legality"] = legality_report
 
         (args.output / "production_plan.json").write_text(
             json.dumps(p1, indent=2, default=float, allow_nan=False))

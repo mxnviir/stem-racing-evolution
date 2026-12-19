@@ -51,6 +51,29 @@ SPEED_MPS = 20.0
 SINK_MM = 0.3
 # evo_patches P3: ABS, as the team prints (team, 2026-11-14) and as joints.DENSITY_G_CM3 weighs the same parts.
 PART_MATERIAL = "ABS"           # nose, wings, mounts, tether guides: printed, solid
+
+
+def _is_spatial_split(p):
+    return bool(p and p.get("version") == 2)
+
+
+def _combined_mass_com(*items):
+    mass = sum(item[0] for item in items)
+    if mass <= 0:
+        return 0.0, (0.0, 0.0, 0.0)
+    centre = sum((item[0] * np.asarray(item[1]) for item in items), np.zeros(3)) / mass
+    return float(mass), tuple(float(v) for v in centre)
+
+
+def _spatial_pylon_mass_com(nose_with, bare_nose, foam_body, rho_g_cm3):
+    """Weigh only pylon material outside the base insert and the spatially cut foam body."""
+    import trimesh
+    extra = trimesh.boolean.difference([nose_with, bare_nose, foam_body], engine="manifold")
+    if extra is None or extra.is_empty:
+        return 0.0, (0.0, 0.0, 0.0)
+    if not extra.is_volume:
+        raise ValueError("illegal car: spatial pylon mass remainder is not a closed solid")
+    return _full_mass_com([extra], rho_g_cm3)
 # No separate axles (team spec 2026-09-27): 3 mm stubs printed as part of each
 # support, bearings pressed on. Their mass is in the support's.
 
@@ -400,15 +423,19 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
             if _pj.exists():
                 nose_split = json.loads(_pj.read_text())
             _tp = Path(body_half_stl).with_name("nose_tenon_half.stl")
-            nm = nsx.printed_nose(freeform, nose_split, trimesh.load(str(_tp), force="mesh") if _tp.exists() else None)
+            if _is_spatial_split(nose_split) and _tp.exists():
+                raise ValueError("stale planar tenon beside a version-2 spatial nose plan")
+            _tenon = trimesh.load(str(_tp), force="mesh") if _tp.exists() else None
+            nm = nsx.printed_nose(freeform, nose_split, _tenon)
             if nm is None:
                 raise ValueError("illegal car: no printed nose ahead of the foam")
             gates.update(nsx.gates(nose_split))
         _export_half(nm["nose"], out / "nose.stl")
         surfaces.append({"name": "nose", "stl": str(out / "nose.stl"), "rotating": None})
         if nm is not nm_drawn:       # (evo_patches/nose_material.py) the print, as nose_mass_com weighs a nose
-            parts_mass["nose"] = nsx.printed_mass_com(nm["nose"], nose_split, cc.DENSITY_G_CM3[nose.material],
-                                                      shell_wall_mm=nose.wall_mm)
+            parts_mass["nose"] = nsx.printed_mass_com(
+                nm["nose"], nose_split, cc.DENSITY_G_CM3[nose.material],
+                shell_wall_mm=None if _is_spatial_split(nose_split) else nose.wall_mm)
         else:
             parts_mass["nose"] = ns.nose_mass_com(nose, nm["_full"])
 
@@ -442,9 +469,16 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
             _export_half(nm["nose"], out / "nose_bare.stl")
             nose_with = _union_closed([nm["nose"], res["pylons"]])
             _export_half(nose_with, out / "nose.stl")
-            parts_mass["nose"] = _full_mass_com([nose_with], cc.DENSITY_G_CM3[PART_MATERIAL])
-            if nm is not nm_drawn:   # evo_patches/nose_material.py: the print only, not its 0.3 mm into the foam
-                parts_mass["nose"] = nsx.printed_mass_com(nose_with, nose_split, cc.DENSITY_G_CM3[PART_MATERIAL])
+            if nm is not nm_drawn and _is_spatial_split(nose_split):
+                # Base ABS is already weighed from the packed mask. Add only pylon material
+                # outside that insert and outside the foam, never their overlaps twice.
+                pylon_mass = _spatial_pylon_mass_com(
+                    nose_with, nm["nose"], body, cc.DENSITY_G_CM3[PART_MATERIAL])
+                parts_mass["nose"] = _combined_mass_com(parts_mass["nose"], pylon_mass)
+            else:
+                parts_mass["nose"] = _full_mass_com([nose_with], cc.DENSITY_G_CM3[PART_MATERIAL])
+                if nm is not nm_drawn:   # legacy-v1: the print only, not its 0.3 mm into the foam
+                    parts_mass["nose"] = nsx.printed_mass_com(nose_with, nose_split, cc.DENSITY_G_CM3[PART_MATERIAL])
         _export_half(res["wing"], out / "fwing.stl")
         surfaces.append({"name": "fwing", "stl": str(out / "fwing.stl"), "rotating": None})
         parts_mass["fwing"] = _full_mass_com([res["wing"]], cc.DENSITY_G_CM3[PART_MATERIAL])
@@ -454,9 +488,28 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
     if nm is not None and nm is not nm_drawn:
         # evo_patches/nose_material.py: the nose's two materials, for the reports and the race model's breakdown
         fk, fc = nsx.foam_mass_com(body, nose_split)
-        info["nose_split"] = dict(nose_split, foam_g=fk * 1e3, foam_com_mm=[v * 1e3 for v in fc],
-                                  printed_g=parts_mass["nose"][0] * 1e3,
-                                  printed_com_mm=[v * 1e3 for v in parts_mass["nose"][1]])
+        common = dict(foam_g=fk * 1e3, foam_com_mm=[v * 1e3 for v in fc],
+                      printed_g=parts_mass["nose"][0] * 1e3,
+                      printed_com_mm=[v * 1e3 for v in parts_mass["nose"][1]])
+        if _is_spatial_split(nose_split):
+            m = nose_split.get("metrics") or {}
+            # The full packed assignment stays in nose_split.json, not duplicated in assembly.json.
+            info["nose_split"] = dict(
+                version=2, ref_a_mm=nose_split["ref_a_mm"], x_cut_mm=None,
+                foam_len_mm=nose_split["foam_len_mm"], decided_by="spatial", tenon=None,
+                checks=nose_split.get("checks") or {},
+                abs_volume_mm3=m.get("abs_volume_mm3"),
+                foam_volume_mm3=m.get("foam_volume_mm3"),
+                abs_stress_max_mpa=m.get("abs_stress_max_mpa"),
+                foam_root_stress_mpa=m.get("foam_root_stress_mpa"),
+                foam_run_length_mm=m.get("foam_run_length_mm"),
+                layout_reserve_available_mm=m.get("layout_reserve_available_mm"),
+                referee_block=nose_split.get("referee_block"),
+                material_mask_version=(nose_split.get("material_mask") or {}).get("version"),
+                material_mask_sha256=(nose_split.get("material_mask") or {}).get("drawn_sha256"),
+                **common)
+        else:
+            info["nose_split"] = dict(nose_split, **common)
 
     # -- rear wing ---------------------------------------------------------
     forward = [body, halo, wheel_meshes["wheelF"], wheel_meshes["wheelR"]] + sup

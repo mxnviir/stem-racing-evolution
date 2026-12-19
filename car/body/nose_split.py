@@ -276,6 +276,14 @@ def plan_planar(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0, whee
             "foam_nose_drawn_cm3": foam_cm3}
 
 
+def _spatial_module():
+    if __package__:
+        from . import nose_spatial as module
+    else:
+        import nose_spatial as module
+    return module
+
+
 def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
          wheel_design="team_stl", verbose=False, version=2):
     """Plan a new nose; version=1 is retained only for legacy reproduction."""
@@ -284,12 +292,8 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
                            skin_mm, wheel_design)
     if version != 2:
         raise ValueError(f"unsupported nose plan version: {version}")
-    if __package__:
-        from .nose_spatial import plan as spatial_plan
-    else:
-        from nose_spatial import plan as spatial_plan
-    return spatial_plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw,
-                        skin_mm, wheel_design, verbose)
+    return _spatial_module().plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw,
+                                  skin_mm, wheel_design, verbose)
 
 
 def field_front(p) -> float:
@@ -306,6 +310,8 @@ def foam_weight(geom, p, dx_mm):
     xs = r.origin_m[0] * 1e3 + np.arange(r.shape[0]) * dx_mm
     ys = r.origin_m[1] * 1e3 + np.arange(r.shape[1]) * dx_mm
     zs = r.origin_m[2] * 1e3 + np.arange(r.shape[2]) * dx_mm
+    if p.get("version") == 2:
+        return _spatial_module().foam_weight_on_grid(p, xs, ys, zs)
     wx = np.clip((xs - p["x_cut_mm"]) / dx_mm + 0.5, 0.0, 1.0)[:, None, None]
     w = np.broadcast_to(wx, r.shape).copy()
     t = p.get("tenon")
@@ -357,10 +363,8 @@ def _closed(M, scale=1e-3):
     return t
 
 
-def referee_block_front(half_m):
-    """The official block's front (mm) exactly as the referee places it (legality.manufactured_checks): the
-    chamber measured on the body, both halves (legality.chamber_measures on as_drawn_solids' union), its rear face
-    at the bore's end + 52 mm, the block 223 mm long. None if the referee's module or the chamber is not found."""
+def referee_block_measurement(half_m):
+    """Measured referee-block front and chamber axis, or None when unavailable."""
     try:
         import legality
         import rules_constants as rc
@@ -379,13 +383,25 @@ def referee_block_front(half_m):
     ch = legality.chamber_measures(full)
     if ch is None:
         return None
-    return float(ch["rim_x_mm"] - ch["depth_mm"] + rc.BLOCK_BORE_DEPTH_MM - rc.BLOCK_LENGTH_MM)
+    return {"front_mm": float(ch["rim_x_mm"] - ch["depth_mm"]
+                               + rc.BLOCK_BORE_DEPTH_MM - rc.BLOCK_LENGTH_MM),
+            "axis_z_mm": float(ch["axis_z_mm"])}
+
+
+def referee_block_front(half_m):
+    """The measured block front in mm, retained for legacy-v1 fitting."""
+    measurement = referee_block_measurement(half_m)
+    return measurement["front_mm"] if measurement is not None else None
 
 
 def fit_to_block(half_m, p):
-    """The plan made to agree with the referee's block on the built body (half_m, the milled half before the cut,
-    m): the foam's face moved aft to REF_BLOCK_MARGIN_MM behind the block's front as the referee measures it (on
-    the H_MM grid, never behind Ref A), the tenon with it. Returns the (new) plan; the old one is not changed."""
+    """Verify a spatial plan, or fit a legacy planar plan to the measured block.
+
+    Legacy v1 moves its planar foam face and tenon. Version 2 never moves or
+    remaps the packed assignment; a measured-block violation is rejected.
+    """
+    if p.get("version") == 2:
+        return _spatial_module().verify_referee_block(p, referee_block_measurement(half_m))
     f = referee_block_front(half_m)
     q = dict(p)
     if f is None:
@@ -404,9 +420,10 @@ def fit_to_block(half_m, p):
     return q
 
 
-def cut_body(half_m, p):
-    """(the milled body's right half cut exactly at x_cut with the tenon's pocket, the tenon's right half) in
-    metres; the tenon is the body's own shape inside the pocket box (None if there is no tenon)."""
+def cut_body(half_m, p, freeform=None):
+    """Cut the milled right half by the version-appropriate material assignment."""
+    if p.get("version") == 2:
+        return _spatial_module().cut_body(half_m, p, freeform)
     M = _man(half_m)
     M = M ^ _cube(p["x_cut_mm"], 1e3, -1.0, 1e3, -1e3, 1e3)
     ten = None
@@ -421,8 +438,9 @@ def cut_body(half_m, p):
 
 
 def printed_nose(ff, p, tenon_half_m=None):
-    """The printed piece: the field ahead of x_cut + OVERLAP_MM (freeform.build_nose's mesh, the body's own
-    limits), with the tenon. {"nose": right half (m), "_full": both halves (m)} or None."""
+    """Build the printed insert from the version-appropriate material assignment."""
+    if p.get("version") == 2:
+        return _spatial_module().printed_nose(ff, p, tenon_half_m)
     import manifold3d as mf
     import trimesh
     from skimage import measure
@@ -471,6 +489,8 @@ def printed_mass_com(half_m, p, rho_g_cm3, shell_wall_mm=None):
     """(kg, COM m) of a printed nose (right half, m: the piece, its tenon, any pylons): what is ahead of x_cut and
     in the tenon's pocket, both halves; the OVERLAP_MM into the foam is the foam's. shell_wall_mm: weighed as a
     shell of that wall (nose.nose_mass_com's rule for a nose with no pylons), the tenon solid."""
+    if p.get("version") == 2:
+        return _spatial_module().printed_mass_com(half_m, p, rho_g_cm3, shell_wall_mm)
     M = _man(half_m)
     ahead = M ^ _cube(-1e3, p["x_cut_mm"], -1e3, 1e3, -1e3, 1e3)
     parts = [ahead]
@@ -503,6 +523,8 @@ def foam_mass_com(body_half_m, p, rho_g_cm3=0.163):
 
 def gates(p) -> dict:
     """Margins (+ passes) the builder measures on its own plan (the referee copies them in as P4.*)."""
+    if p.get("version") == 2:
+        return _spatial_module().gates(p)
     g = {}
     b = p.get("bond") or {}
     if b.get("util_mpa") is not None:

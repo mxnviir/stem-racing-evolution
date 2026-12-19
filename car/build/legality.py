@@ -223,6 +223,102 @@ def nose_joint_checks(assembly: dict, body_mm, nose_mm, fwing_mm) -> dict:
     return r
 
 
+SPATIAL_CONTACT_TOL_MM = 0.05
+
+
+def _spatial_contact_distance_mm(a, b) -> float:
+    """Deterministic surface-to-surface distance in mm, sampled in both directions."""
+    import trimesh
+
+    def points(m):
+        pts = np.asarray(m.vertices, dtype=float)
+        if len(m.faces):
+            pts = np.vstack([pts, trimesh.sample.sample_surface(m, 1200, seed=7)[0]])
+        if len(pts) > 2500:
+            pts = pts[np.linspace(0, len(pts) - 1, 2500, dtype=int)]
+        return pts
+
+    pa, pb = points(a), points(b)
+    if not len(pa) or not len(pb):
+        return float("inf")
+    dab = float(np.asarray(b.nearest.on_surface(pa)[1]).min())
+    dba = float(np.asarray(a.nearest.on_surface(pb)[1]).min())
+    return min(dab, dba)
+
+
+def spatial_nose_checks(assembly: dict, body_mm, nose_mm, plan_path, prefix="nose_spatial") -> dict:
+    """Version-2 plan integrity and measured body/print contact, never a planar tenon proxy."""
+    import json
+    import trimesh
+
+    prefix = prefix.rstrip("_")
+    try:
+        p = json.loads(Path(plan_path).read_text())
+        info = (assembly.get("info") or {}).get("nose_split") or {}
+        import nose_spatial as nsp
+        xs, _ys, _zs, drawn, foam, abs_mask = nsp.decode_material_mask(p)
+        problems = []
+        if p.get("version") != 2 or p.get("feasible") is not True:
+            problems.append("full plan is not a feasible version-2 plan")
+        if not p.get("checks") or not all(p["checks"].values()):
+            problems.append("failed plan checks: " + ", ".join(
+                k for k, v in (p.get("checks") or {}).items() if not v))
+        if "x_cut_mm" not in p or p["x_cut_mm"] is not None or p.get("tenon") is not None:
+            problems.append("version 2 must not contain a planar cut or tenon")
+        if info.get("version") != 2:
+            problems.append("assembly info is not version 2")
+        if info.get("material_mask_sha256") != p["material_mask"]["drawn_sha256"]:
+            problems.append("assembly info names a different packed mask")
+        if not math.isclose(float(info.get("ref_a_mm", float("nan"))), float(p["ref_a_mm"]), abs_tol=1e-9):
+            problems.append("assembly info names a different Ref A")
+        ahead = (xs < float(p["ref_a_mm"]))[:, None, None]
+        if np.any((foam | abs_mask) & ~drawn) or np.any(foam & abs_mask):
+            problems.append("packed materials overlap or lie outside the drawn mask")
+        if not np.array_equal(drawn & ahead, (foam | abs_mask) & ahead):
+            problems.append("packed materials do not partition the drawn nose ahead of Ref A")
+        h = float(p["material_mask"]["h_mm"])
+        for key, mask in (("abs_volume_mm3", abs_mask), ("foam_volume_mm3", foam)):
+            measured = float(mask.sum() * h ** 3)
+            if not math.isclose(float((p.get("metrics") or {}).get(key, float("nan"))), measured, abs_tol=1e-6):
+                problems.append(f"{key} does not match the packed mask")
+        gates = nsp.gates(p)
+        bad_gates = [k for k, v in gates.items() if not np.isfinite(v) or v < -1e-6]
+        if bad_gates:
+            problems.append("failed spatial gates: " + ", ".join(bad_gates))
+        if problems:
+            raise ValueError("; ".join(problems))
+    except Exception as exc:
+        return {prefix + "_plan": _entry(-1.0, f"{type(exc).__name__}: {exc}")}
+
+    r = {prefix + "_plan": _entry(
+        0.0, f"valid packed mask {drawn.shape}, {len(p['checks'])} plan checks and {len(gates)} gates")}
+    try:
+        union = trimesh.boolean.union([body_mm, nose_mm], engine="manifold")
+        if union is None or union.is_empty:
+            raise ValueError("empty body/print union")
+        pieces = list(union.split(only_watertight=False))
+        significant = [q for q in pieces if abs(float(q.volume)) > _ROUND_OFF_MM3]
+        closed = bool(union.is_volume and len(significant) == 1 and significant[0].is_volume)
+        r[prefix + "_union_closed"] = _entry(
+            0.0 if closed else -1.0,
+            f"{len(pieces)} pieces, {len(significant)} above {_ROUND_OFF_MM3:g} mm3; "
+            f"volumes {[round(abs(float(q.volume)), 6) for q in significant]}")
+    except Exception as exc:
+        r[prefix + "_union_closed"] = _entry(-1.0, f"{type(exc).__name__}: {exc}")
+    try:
+        overlap = _volume_in(body_mm, nose_mm)
+        distance = 0.0 if overlap > _ROUND_OFF_MM3 else _spatial_contact_distance_mm(body_mm, nose_mm)
+        contact = overlap > _ROUND_OFF_MM3 or distance <= SPATIAL_CONTACT_TOL_MM
+        margin = 0.0 if overlap > _ROUND_OFF_MM3 else SPATIAL_CONTACT_TOL_MM - distance
+        r[prefix + "_material_contact"] = _entry(
+            margin if contact else -1.0,
+            f"overlap {overlap:.6f} mm3, sampled surface gap {distance:.6f} mm "
+            f"(tolerance {SPATIAL_CONTACT_TOL_MM:g} mm)")
+    except Exception as exc:
+        r[prefix + "_material_contact"] = _entry(-1.0, f"{type(exc).__name__}: {exc}")
+    return r
+
+
 def _visibility_checks(assembly: dict, solids: dict) -> dict:
     """T4.4.2, T4.4.3, T7.10, T7.11, T8.7, T8.8, T9.6, T9.7, measured on the files that get made (mm)."""
     import math
@@ -1580,8 +1676,20 @@ def manufactured_checks(assembly: dict, solids: dict | None = None) -> dict:
                                              else f"line at z {z0:.2f} mm clear from nose to tail")
     if as_drawn:
         return r
+    split_info = (assembly.get("info") or {}).get("nose_split") or {}
+    spatial_split = split_info.get("version") == 2
+    if spatial_split:
+        front = solids.get("printed_front_assembly")
+        body_file = files.get("machined_body")
+        if front is None or body_file is None:
+            r["manufactured_nose_spatial_files"] = _entry(
+                -1.0, "version 2 requires the manufactured body and printed front assembly")
+        else:
+            plan_path = Path(body_file).resolve().parent.parent / "nose_split.json"
+            r.update(spatial_nose_checks(
+                assembly, body, front, plan_path, prefix="manufactured_nose_spatial"))
     nose_row = assembly["joints"]["parts"].get("nose")
-    if nose_row is not None:     # a nose only surface-bonded at Ref A has no tenon holding it
+    if nose_row is not None and not spatial_split:  # legacy v1: a surface bond alone has no tenon
         r["nose_has_tenon"] = _entry(0.0 if "pocket_cm3_per_side" in nose_row else -1.0, nose_row["joint"])
 
     printed = {k: m for k, m in solids.items() if k != "machined_body"}
@@ -1713,8 +1821,16 @@ def check(body_half_stl: str, assembly: dict, mass_state: dict | None = None,
     if zs:
         r["T8.5.1_nose_z"] = _entry(REGS["T8.5.1_nose_z"] - max(zs), f"{max(zs):.2f} mm high")
         r["T8.5.1_nose_half_width"] = _entry(REGS["T8.5.1_nose_half_width"] - max(ys), f"{max(ys):.2f} mm out")
-    if (assembly.get("info") or {}).get("nose_split") and "nose" in parts:      # evo_patches/nose_material.py
-        r.update(nose_joint_checks(assembly, mm(body), mm(parts["nose"]), mm(parts["fwing"]) if "fwing" in parts else None))
+    split_info = (assembly.get("info") or {}).get("nose_split") or {}
+    if split_info and "nose" in parts:
+        if split_info.get("version") == 2:
+            r.update(spatial_nose_checks(
+                assembly, mm(body), mm(parts["nose"]),
+                Path(body_half_stl).resolve().with_name("nose_split.json"),
+                prefix="as_drawn_nose_spatial"))
+        else:                                       # legacy-v1 planar glued face and tenon
+            r.update(nose_joint_checks(assembly, mm(body), mm(parts["nose"]),
+                                       mm(parts["fwing"]) if "fwing" in parts else None))
 
     # Model Block: milled body is everything aft of Ref A.
     milled = v[v[:, 0] >= ref_a - 0.5]

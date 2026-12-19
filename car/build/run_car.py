@@ -158,7 +158,7 @@ def build_car(a, out: Path, **p4kw):
     def run(target, pass_):
         a._body_target_kg = target
         geom, info = build_body(a, out)
-        info.update(export_body(geom, out / "body_half.stl"))
+        info.update(export_body(geom, out / "body_half.stl", freeform=_freeform(a)))
         # Pass 1 picks the support design; every later pass holds it (Part 4 f52a604), so the
         # parts' mass cannot jump between designs as the body is resized.
         asm = parts_and_joints(a, out, geom, out / "body_half.stl", "parts",
@@ -224,8 +224,12 @@ def _nose_split(a, nk):
         rear = a.rear_mm if getattr(a, "rear_mm", None) is not None else 56.0      # Ref B + 40
         plan = nsx.plan(ff, a.x_front, a.W, rear, fj, nk, a.skin_mm)
         (Path(a.out) / "nose_split.json").write_text(json.dumps(plan, indent=1, default=float))
-        log(f"  nose: printed ahead of x {plan['x_cut_mm']:.2f} mm ({plan['decided_by']}), foam "
-            f"{plan['foam_len_mm']:.2f} mm to Ref A, tenon {'yes' if plan.get('tenon') else 'no'}")
+        if plan.get("version") == 2:
+            log(f"  nose: spatial ABS {plan['abs_nose_drawn_cm3']:.4f} cm3, continuous foam run "
+                f"{plan['foam_len_mm']:.2f} mm to Ref A, no tenon")
+        else:
+            log(f"  nose: printed ahead of x {plan['x_cut_mm']:.2f} mm ({plan['decided_by']}), foam "
+                f"{plan['foam_len_mm']:.2f} mm to Ref A, tenon {'yes' if plan.get('tenon') else 'no'}")
     a._nose_split = plan
     return plan
 
@@ -317,25 +321,32 @@ def _clamp_to_official_block(half, path):
     return half
 
 
-def export_body(geom, path: Path) -> dict:
+def export_body(geom, path: Path, freeform=None) -> dict:
     import unified_phi as up
     from scipy.ndimage import label
     half = up.extract_half_surface(geom)
     half.vertices[half.vertices[:, 1] < 0, 1] = 0.0
     _ns = (getattr(geom, "landmarks", None) or {}).get("nose_split")
+    _spatial_nose = bool(_ns and _ns.get("version") == 2)
     if _ns:     # evo_patches/nose_material.py: the foam nose's face cut exactly at x_cut, the tenon's pocket
         import nose_split as _nsx
         # the foam inside the block as the referee places it on THIS body (its measured bore), the plan updated
         _ns = _nsx.fit_to_block(half, _ns)
         geom.landmarks["nose_split"] = _ns
         path.with_name("nose_split.json").write_text(json.dumps(_ns, indent=1, default=float))
-        half, _ten = _nsx.cut_body(half, _ns)
+        half, _ten = _nsx.cut_body(half, _ns, freeform=freeform)
         _tp = path.with_name("nose_tenon_half.stl")
         if _ten is not None:
             _ten.export(str(_tp))
         elif _tp.exists():
             _tp.unlink()
-    half = _clamp_to_official_block(half, path)      # evo_patches L2: inside the block the referee places
+    if _spatial_nose:
+        # fit_to_block verified the measured block without moving the mask. The legacy
+        # clamp must never remove foam afterwards and invalidate that assignment.
+        path.with_name("body_clamp.json").write_text(json.dumps({
+            "applied": False, "verified_by": "nose_split v2 fit_to_block"}, indent=1))
+    else:
+        half = _clamp_to_official_block(half, path)  # legacy: inside the block the referee places
     if len(half.faces) > MAX_BODY_FACES:      # a 0.3 mm grid otherwise runs a 16 GB machine out of memory
         # manifold's simplify keeps it a closed solid, which decimation does not (20 um)
         import manifold3d as m3

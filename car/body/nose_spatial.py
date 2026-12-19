@@ -129,19 +129,68 @@ def decode_material_mask(p):
     return axes[0], axes[1], axes[2], drawn, foam, abs_mask
 
 
-def foam_weight_at_points(p, points_mm):
-    """Trilinear foam fraction sampled from the same base mask used for cutting."""
+def _foam_weight_decoded(p, points_mm, decoded):
+    """Foam fraction normalized by the drawn fraction, so exterior cells are not attenuated twice."""
     pts = np.asarray(points_mm, dtype=float).reshape(-1, 3)
-    xs, ys, zs, _drawn, foam, _abs = decode_material_mask(p)
+    xs, ys, zs, drawn, foam, _abs = decoded
     h = float(p["material_mask"]["h_mm"])
     origin = np.array([xs[0], ys[0], zs[0]])
     out = np.ones(len(pts), dtype=float)       # the body behind Ref A is foam
     ahead = pts[:, 0] < float(p["ref_a_mm"])
-    if ahead.any():
-        coords = ((pts[ahead] - origin) / h).T
-        out[ahead] = ndimage.map_coordinates(
-            foam.astype(float), coords, order=1, mode="constant", cval=0.0, prefilter=False)
+    if not ahead.any():
+        return out
+    coords = ((pts[ahead] - origin) / h).T
+    kwargs = dict(order=1, mode="constant", cval=0.0, prefilter=False)
+    drawn_fraction = ndimage.map_coordinates(drawn.astype(float), coords, **kwargs)
+    foam_fraction = ndimage.map_coordinates(foam.astype(float), coords, **kwargs)
+    weight = np.zeros(len(coords.T), dtype=float)
+    valid = drawn_fraction > 1e-12
+    weight[valid] = foam_fraction[valid] / drawn_fraction[valid]
+    if (~valid).any():
+        nearest = dict(order=0, mode="constant", cval=0.0, prefilter=False)
+        weight[~valid] = ndimage.map_coordinates(
+            foam.astype(float), coords[:, ~valid], **nearest)
+    out[ahead] = weight
     return np.clip(out, 0.0, 1.0)
+
+
+def foam_weight_at_points(p, points_mm):
+    """Sample the same base assignment used for cutting, printing, and mass weighting."""
+    return _foam_weight_decoded(p, points_mm, decode_material_mask(p))
+
+
+def foam_weight_on_grid(p, xs, ys, zs):
+    """Foam weights on a body grid, decoded once and sampled one x slab at a time."""
+    decoded = decode_material_mask(p)
+    xs = np.asarray(xs, dtype=float)
+    ys = np.asarray(ys, dtype=float)
+    zs = np.asarray(zs, dtype=float)
+    out = np.ones((len(xs), len(ys), len(zs)), dtype=float)
+    for k in np.flatnonzero(xs < float(p["ref_a_mm"])):
+        X, Y, Z = np.meshgrid(xs[k:k + 1], ys, zs, indexing="ij")
+        points = np.column_stack([X.ravel(), Y.ravel(), Z.ravel()])
+        out[k] = _foam_weight_decoded(p, points, decoded).reshape(1, len(ys), len(zs))[0]
+    return out
+
+
+def material_boundary_distance_at_points(p, points_mm):
+    """Distance in mm to the internal foam/ABS interface; far behind Ref A it is infinite-like."""
+    pts = np.asarray(points_mm, dtype=float).reshape(-1, 3)
+    xs, ys, zs, _drawn, foam, abs_mask = decode_material_mask(p)
+    ahead = (xs < float(p["ref_a_mm"]))[:, None, None]
+    structure = np.ones((3, 3, 3), dtype=bool)
+    interface = ((ndimage.binary_dilation(abs_mask, structure=structure) & foam)
+                 | (ndimage.binary_dilation(foam, structure=structure) & abs_mask)) & ahead
+    distance = ndimage.distance_transform_edt(~interface) * H_MM
+    h = float(p["material_mask"]["h_mm"])
+    origin = np.array([xs[0], ys[0], zs[0]])
+    out = np.full(len(pts), 1e3, dtype=float)
+    ahead_pts = pts[:, 0] < float(p["ref_a_mm"])
+    if ahead_pts.any():
+        coords = ((pts[ahead_pts] - origin) / h).T
+        out[ahead_pts] = ndimage.map_coordinates(
+            distance, coords, order=1, mode="constant", cval=1e3, prefilter=False)
+    return out
 
 
 def _public_components(metrics):
@@ -554,4 +603,221 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         "metrics": metrics,
         "checks": checks,
         "material_mask": material_mask,
+    }
+
+
+MESH_SPECK_MM3 = 1e-6
+
+
+def _signed_distance_mm(mask):
+    """Negative inside a boolean grid, positive outside, with an explicit air border."""
+    padded = np.pad(np.asarray(mask, dtype=bool), 1, constant_values=False)
+    distance = (ndimage.distance_transform_edt(~padded)
+                - ndimage.distance_transform_edt(padded)) * H_MM
+    return distance[1:-1, 1:-1, 1:-1]
+
+
+def _mesh_from_field(field, xs, ys, zs):
+    """Marching cubes in mm, using the same orientation and padding as the planar builder."""
+    import trimesh
+    from skimage import measure
+    padded = np.pad(np.asarray(field, dtype=float), 1, constant_values=1.0)
+    vertices, faces, _normals, _values = measure.marching_cubes(
+        padded, 0.0, spacing=(H_MM, H_MM, H_MM))
+    vertices = vertices - H_MM + np.array([xs[0], ys[0], zs[0]])
+    mesh = trimesh.Trimesh(vertices, faces[:, ::-1], process=True)
+    if mesh.volume < 0:
+        mesh.invert()
+    if not len(mesh.faces) or not mesh.is_volume:
+        raise InfeasibleNoseError("infeasible spatial nose: material field did not make a closed volume")
+    return mesh
+
+
+def _manifold_mm(mesh):
+    import manifold3d as mf
+    return mf.Manifold(mf.Mesh(
+        vert_properties=np.asarray(mesh.vertices, dtype=np.float32),
+        tri_verts=np.asarray(mesh.faces, dtype=np.uint32)))
+
+
+def drawn_field(ff, p):
+    """Recompute and verify the exact drawn field associated with the packed mask."""
+    xs, ys, zs, drawn, _foam, _abs = decode_material_mask(p)
+    X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
+    phi = NS.drawn_phi(ff, float(p["ref_a_mm"]), X, Y, Z, p.get("skin_mm", 0.0))
+    del X, Y, Z
+    if not np.array_equal(phi < 0, drawn):
+        raise ValueError("freeform shape does not match the spatial plan's drawn-mask checksum")
+    return phi, (xs, ys, zs)
+
+
+def drawn_manifold(ff, p):
+    phi, (xs, ys, zs) = drawn_field(ff, p)
+    return _manifold_mm(_mesh_from_field(phi, xs, ys, zs))
+
+
+def material_clip_manifold(p, printed=False):
+    """A clip solid for the base ABS or its mesh-only print overlap.
+
+    Every cell outside the drawn shape belongs to the clip.  Consequently the
+    subsequent intersection with drawn_manifold gets its exterior exclusively
+    from smooth drawn_phi; only internal foam/ABS boundaries come from the mask.
+    """
+    xs, ys, zs, drawn, _foam, abs_mask = decode_material_mask(p)
+    if printed:
+        distance = ndimage.distance_transform_edt(~abs_mask) * H_MM
+        overlap = float(p.get("boolean_overlap_mm", NS.OVERLAP_MM))
+        clip = (distance <= overlap) | abs_mask | ~drawn
+    else:
+        clip = abs_mask | ~drawn
+    field = _signed_distance_mm(clip)
+    return _manifold_mm(_mesh_from_field(field, xs, ys, zs))
+
+
+def _checked_material(M, name):
+    pieces = sorted((q for q in M.decompose() if q.volume() > 0),
+                    key=lambda q: q.volume(), reverse=True)
+    if not pieces:
+        raise InfeasibleNoseError(f"infeasible spatial nose: empty {name} mesh")
+    significant = [q for q in pieces if q.volume() > MESH_SPECK_MM3]
+    if len(significant) != 1:
+        raise InfeasibleNoseError(
+            f"infeasible spatial nose: {name} mesh has {len(significant)} significant components",
+            metrics={"component_volumes_mm3": [float(q.volume()) for q in significant]})
+    report = {
+        "volume_mm3": float(sum(q.volume() for q in pieces)),
+        "component_count": int(len(pieces)),
+        "significant_component_count": int(len(significant)),
+        "speck_volume_mm3": float(sum(q.volume() for q in pieces if q.volume() <= MESH_SPECK_MM3)),
+    }
+    return M, report
+
+
+def material_manifold(ff, p, printed=False):
+    name = "print" if printed else "base ABS"
+    M = drawn_manifold(ff, p) & material_clip_manifold(p, printed=printed)
+    return _checked_material(M, name)
+
+
+def material_meshes(ff, p):
+    """Return base ABS and print manifolds in mm plus auditable mesh metrics."""
+    drawn = drawn_manifold(ff, p)
+    base, base_report = _checked_material(drawn & material_clip_manifold(p, False), "base ABS")
+    printed, print_report = _checked_material(drawn & material_clip_manifold(p, True), "print")
+    if printed.volume() + 1e-6 < base.volume():
+        raise InfeasibleNoseError("infeasible spatial nose: print overlap removed base ABS material")
+    overlap_only = float((printed - base).volume())
+    report = {"base": base_report, "print": print_report,
+              "boolean_overlap_only_mm3": overlap_only}
+    return base, printed, report
+
+
+def cut_body(half_m, p, ff):
+    """Subtract base ABS from the right-half body; return (foam body, no tenon)."""
+    if ff is None:
+        raise ValueError("spatial cut_body requires the freeform associated with the plan")
+    base, report = material_manifold(ff, p, printed=False)
+    abs_half = base & NS._cube(-500.0, 500.0, 0.0, 500.0, -500.0, 500.0)
+    body = NS._man(half_m)
+    cut = body - abs_half
+    removed = float(body.volume() - cut.volume())
+    expected_max = float(base.volume() / 2.0)
+    if cut.volume() <= 0 or removed < -1e-6 or removed > expected_max + max(0.5, 0.02 * expected_max):
+        raise InfeasibleNoseError(
+            "infeasible spatial nose: body/ABS Boolean removed an unexpected volume",
+            metrics={"removed_mm3": removed, "base_half_mm3": expected_max,
+                     "remaining_mm3": float(cut.volume())})
+    out = NS._closed(cut)
+    out.metadata["nose_spatial_cut"] = dict(
+        report, removed_mm3=removed, base_half_mm3=expected_max,
+        remaining_mm3=float(cut.volume()))
+    return out, None
+
+
+def printed_nose(ff, p, tenon_half_m=None):
+    """The spatial print in metres; version 2 has no tenon."""
+    if tenon_half_m is not None:
+        raise ValueError("version-2 spatial noses do not accept a planar tenon")
+    M, report = material_manifold(ff, p, printed=True)
+    half = M & NS._cube(-500.0, 500.0, 0.0, 500.0, -500.0, 500.0)
+    full_out = NS._closed(M)
+    half_out = NS._closed(half)
+    full_out.metadata["nose_spatial_print"] = dict(report)
+    half_out.metadata["nose_spatial_print"] = dict(report)
+    return {"nose": half_out, "_full": full_out}
+
+
+def printed_mass_com(half_m, p, rho_g_cm3, shell_wall_mm=None):
+    """Solid base-ABS mass, excluding the Boolean-only overlap; pylons are weighed separately."""
+    if shell_wall_mm is not None:
+        raise ValueError("version-2 spatial ABS load paths are solid; shell weighting is legacy-v1 only")
+    M = NS._man(half_m) & material_clip_manifold(p, printed=False)
+    volume = float(M.volume())
+    if volume <= 1e-9:
+        raise InfeasibleNoseError("infeasible spatial nose: base-ABS mass clip is empty")
+    centre = NS._manifold_centroid_mm(M)
+    mass_kg = 2.0 * volume / 1e3 * float(rho_g_cm3) * 1e-3
+    return mass_kg, (float(centre[0]) / 1e3, 0.0, float(centre[2]) / 1e3)
+
+
+def verify_referee_block(p, measurement):
+    """Verify the measured block without moving or remapping the spatial assignment."""
+    if measurement is None:
+        raise InfeasibleNoseError(
+            "infeasible spatial nose: the referee block could not be measured",
+            {"referee_block": False})
+    front = float(measurement["front_mm"])
+    axis_z = float(measurement["axis_z_mm"])
+    from geometry_contract import CHAMBER_AXIS_Z_MM
+    xs, ys, zs, _drawn, foam, _abs = decode_material_mask(p)
+    X = xs[:, None, None]
+    Y = ys[None, :, None]
+    Z = zs[None, None, :]
+    margin = NS.REF_BLOCK_MARGIN_MM
+    section_ok = NS._foam_ok(Y, Z - (axis_z - CHAMBER_AXIS_Z_MM)) < 0
+    block_ok = (X >= front + margin) & section_ok
+    outside = foam & ~block_ok
+    outside_volume = float(outside.sum() * H_MM ** 3)
+    report = {
+        "design_front_mm": float(p.get("block_front_design_mm", p["block_front_mm"])),
+        "measured_front_mm": front,
+        "measured_axis_z_mm": axis_z,
+        "required_front_margin_mm": float(margin),
+        "referee_reserve_available_mm": float(p["ref_a_mm"] - front),
+        "foam_outside_mm3": outside_volume,
+        "pass": bool(outside_volume <= 1e-9),
+    }
+    checks = dict(p.get("checks") or {})
+    checks["referee_block"] = report["pass"]
+    if not report["pass"]:
+        raise InfeasibleNoseError(
+            f"infeasible spatial nose: {outside_volume:.6f} mm3 of foam lies outside the measured referee block",
+            checks, {"referee_block": report})
+    q = dict(p)
+    q["block_front_design_mm"] = report["design_front_mm"]
+    q["block_front_mm"] = front
+    q["limits_mm"] = dict(p.get("limits_mm") or {}, block_referee=front + margin)
+    q["checks"] = checks
+    q["referee_block"] = report
+    return q
+
+
+def gates(p):
+    """Numeric margins for the version-2 assignment; zero is a passing boundary."""
+    m = p["metrics"]
+    reserve = (p.get("referee_block") or {}).get(
+        "referee_reserve_available_mm", m["layout_reserve_available_mm"])
+    partition_violation = max(m["unassigned_drawn_mm3"], m["overlapping_materials_mm3"],
+                              m["abs_outside_drawn_mm3"])
+    return {
+        "nose_joint_foam_stress": float(NS.FOAM_BOND_MPA - m["foam_root_stress_mpa"]),
+        "nose_joint_abs_stress": float(NS.ABS_ALLOW_MPA - m["abs_stress_max_mpa"]),
+        "nose_foam_inside_block": float(reserve - p["layout_reserve_required_mm"]),
+        "nose_foam_not_thin": float(NS.THIN_TOL_MM2 - m["foam_thin_max_section_area_mm2"]),
+        "nose_foam_continuous_run": float(m["foam_run_length_mm"] - MIN_FOAM_RUN_MM),
+        "nose_spatial_contact_coverage": float(-m["contact_uncovered_mm3"]),
+        "nose_spatial_required_coverage": float(-m["required_uncovered_mm3"]),
+        "nose_spatial_abs_root_connected": float(-m["abs_components"]["disconnected_volume_mm3"]),
+        "nose_spatial_foam_root_connected": float(-m["foam_components"]["disconnected_volume_mm3"]),
+        "nose_spatial_drawn_partition": float(-partition_violation),
     }
