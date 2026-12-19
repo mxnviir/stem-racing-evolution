@@ -37,9 +37,9 @@ jobs:
           (for i in 1 2 3 4 5 6; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
           sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 || true
           python -m pip install -q -r requirements.txt
-      - name: Run sliver diagnostic
+      - name: Run thick-ABS check and render crisp views
         run: |
-          python evo_tests/nose_spatial/diagnose_slivers.py \
+          python evo_tests/nose_spatial/render_thick_check.py \
             --output "$RUNNER_TEMP/sliver-diag"
       - name: Upload sliver diagnostic
         if: always()

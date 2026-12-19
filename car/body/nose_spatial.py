@@ -342,14 +342,24 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
     opened_foam = opening(foam | fixed, radius_mm=foam_radius_mm) & ahead
     thin_foam = foam & ~opened_foam
     thin_area = thin_foam.sum(axis=(1, 2)) * h * h
-    # Printable ABS wall check: no paper-thin shells sitting on thick drawn geometry.
-    # Naturally tapered tips where drawn itself is thinner than 2*ABS_WALL_RADIUS_MM are exempt,
-    # and the flat Ref A face abutting the fixed body is treated as solid context (just like foam).
+    # Printable ABS wall thickness check: measure against ABS_WALL_RADIUS_MM
+    # (2.0 mm minimum solid thickness for reliable FDM printing & bonding).
+    # Naturally tapered tips where drawn itself is thinner are exempt, and the
+    # flat Ref A face abutting the fixed body is treated as solid context.
     ref_ext = (xs >= ref)[:, None, None] & drawn
     opened_abs = opening(abs_mask | ref_ext, radius_mm=ABS_WALL_RADIUS_MM) & ahead
     drawn_thick = opening(drawn | ref_ext, radius_mm=ABS_WALL_RADIUS_MM) & ahead
     thin_abs = abs_mask & ~opened_abs & drawn_thick
     thin_abs_area = thin_abs.sum(axis=(1, 2)) * h * h
+    # Measure actual local thickness (2 * EDT to nearest foam/air boundary) of ABS.
+    abs_edt = ndimage.distance_transform_edt(np.pad(abs_mask | ref_ext, 1))[1:-1, 1:-1, 1:-1] * h
+    abs_core_vals = abs_edt[abs_mask & drawn_thick]
+    abs_thick_stats = (
+        {"p10_mm": float(np.percentile(2.0 * abs_core_vals, 10)),
+         "median_mm": float(np.percentile(2.0 * abs_core_vals, 50)),
+         "max_mm": float(2.0 * abs_core_vals.max())}
+        if abs_core_vals.size else {"p10_mm": 0.0, "median_mm": 0.0, "max_mm": 0.0}
+    )
     areas = connected_foam.sum(axis=(1, 2)) * h * h
     # The ABS path gene sizes load paths; it must not move the fixed foam-run acceptance threshold.
     good = areas >= math.pi * PATH_RADIUS_MM ** 2
@@ -422,6 +432,7 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
         "abs_thin_max_section_area_mm2": float(thin_abs_area.max()) if thin_abs_area.size else 0.0,
         "abs_thin_area_by_x_mm2": {f"{float(xs[k]):.3f}": float(value)
                                    for k, value in enumerate(thin_abs_area) if value > 0},
+        "abs_thickness_mm": abs_thick_stats,
         "block_front_mm": float(block_front),
         "foam_radius_mm": float(foam_radius_mm),
         "path_radius_mm": float(path_radius_mm),
@@ -533,7 +544,8 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     if not np.allclose(ys, -ys[::-1]):
         raise ValueError("nose grid is not symmetric about y=0")
     seed |= seed[:, ::-1, :]
-    collar_radius = NS.COLLAR_MM + 2 * H_MM + collar_extra
+    # Minimum printable contact-pad thickness: >= 2.5 mm (2.0 mm wall + margin)
+    collar_radius = NS.COLLAR_MM + 2 * H_MM + 0.8 + collar_extra
     if seed.any():
         att_mask = ndimage.distance_transform_edt(~seed) * H_MM <= collar_radius
         near = ndimage.distance_transform_edt(~drawn) * H_MM <= collar_radius
