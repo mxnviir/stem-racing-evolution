@@ -14,13 +14,21 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SHORT = np.array([0.0, 0.0, 0.5, 0.1304, 0.5, 1.0,
                   0.6562, 0.5172, 0.0, 0.0, 0.175, 0.0])
+MAX_FLIP_ITERATIONS = 16
+MAX_FLIP_CELLS_PER_ITERATION = 64
+
+
+class BaselineCaptured(Exception):
+    pass
 
 
 def evaluate(nsp, ctx, abs_mask, foam):
     return nsp.evaluate_assignment(
         ctx["drawn"], abs_mask, foam, ctx["required"], ctx["seed"], ctx["att_mask"],
         ctx["block_ok"], ctx["xs"], ctx["ys"], ctx["zs"], ctx["ref"],
-        ctx["block_front"], ctx["load"])
+        ctx["block_front"], ctx["load"],
+        foam_radius_mm=ctx.get("foam_radius", nsp.PATH_RADIUS_MM),
+        path_radius_mm=ctx.get("path_radius", nsp.PATH_RADIUS_MM))
 
 
 def summary(metrics, checks):
@@ -40,11 +48,13 @@ def summary(metrics, checks):
         "foam_run_length_mm": metrics["foam_run_length_mm"],
         "abs_stress_max_mpa": metrics["abs_stress_max_mpa"],
         "foam_root_stress_mpa": metrics["foam_root_stress_mpa"],
+        "abs_ref_a_face_contact_mm3": metrics.get("abs_ref_a_face_contact_mm3"),
+        "foam_ref_a_face_contact_mm3": metrics.get("foam_ref_a_face_contact_mm3"),
     }
 
 
 def capture_baseline(ns, nsp, ff, d):
-    """Capture iteration zero without changing any planning operation."""
+    """Capture repair iteration zero, then stop before the divergent repair loop."""
     captured = {}
     original_opening = nsp.opening
     planner_error = None
@@ -54,20 +64,29 @@ def capture_baseline(ns, nsp, ff, d):
         if frame is not None and frame.f_code.co_name == "plan":
             local = frame.f_locals
             if local.get("repair_iteration") == 0 and "baseline" not in captured:
-                keys = ("abs_full", "mask", "drawn", "required", "seed", "att_mask",
-                        "block_ok", "xs", "ys", "zs", "root", "ahead")
-                baseline = {k: np.array(local[k], copy=True) for k in keys}
-                baseline["keep"] = np.array(S, copy=True)
-                for k in ("ref", "block_front", "load"):
-                    baseline[k] = copy.deepcopy(local[k])
+                keys = ("drawn", "abs_full", "required", "seed", "att_mask",
+                        "block_ok", "xs", "ys", "zs", "root", "ahead", "fixed")
+                baseline = {k: np.array(local[k], copy=True) for k in keys if k in local}
+                # S includes fixed rear context in the current planner.  The
+                # editable foam is the actual local keep mask, not that input.
+                baseline["keep"] = np.array(local["keep"], copy=True)
+                for k in ("ref", "block_front", "load", "foam_radius", "path_radius", "skin_mm"):
+                    if k in local:
+                        baseline[k] = copy.deepcopy(local[k])
+                if "fixed" not in baseline:
+                    baseline["fixed"] = (baseline["drawn"] & baseline["block_ok"]
+                                         & (baseline["xs"] >= baseline["ref"])[:, None, None])
                 captured["baseline"] = baseline
-        return original_opening(S, radius_mm)
+                raise BaselineCaptured()
+        return original_opening(S, radius_mm=radius_mm)
 
     nsp.opening = capturing_opening
     try:
         ns.plan(ff, d["x_front"], d["W"], d["rear"], d["fwing"], d["nose"],
-                d["skin_mm"], verbose=True)
-    except Exception as exc:  # the experiment measures the failed production state
+                d["skin_mm"], verbose=True, version=2)
+    except BaselineCaptured:
+        pass
+    except Exception as exc:
         planner_error = {"type": type(exc).__name__, "message": str(exc),
                          "metrics": getattr(exc, "metrics", None),
                          "checks": getattr(exc, "checks", None)}
@@ -78,77 +97,132 @@ def capture_baseline(ns, nsp, ff, d):
     return captured["baseline"], planner_error
 
 
+def root_connection(nsp, mask, root):
+    lab, _n = nsp.components(mask)
+    ids = np.unique(lab[root & (lab > 0)])
+    ids = ids[ids > 0]
+    return np.isin(lab, ids) if len(ids) else np.zeros(mask.shape, bool)
+
+
+def require_symmetric(mask, name):
+    if not np.array_equal(mask, mask[:, ::-1, :]):
+        raise ValueError(f"{name} broke the packed-mask y symmetry")
+
+
 def adopt_disconnected_to_foam(nsp, ctx):
     """Reproduce the former minimum-ABS candidate with face-6 connectivity."""
     abs_mask = ctx["abs_full"].copy()
     foam = ctx["keep"].copy()
-    protected = ctx["required"] | ctx["seed"] | ctx["att_mask"]
+    ahead = np.broadcast_to(ctx["ahead"], abs_mask.shape)
+    abs_mask &= ahead
+    foam &= ahead
+    protected = (ctx["required"] | ctx["seed"] | ctx["att_mask"]) & ahead
     root = ctx["root"]
     face = nsp.ndimage.generate_binary_structure(3, 1)
     history = []
     for iteration in range(20):
-        lab_a, _n_a = nsp.components(abs_mask)
-        ids_a = np.unique(lab_a[root & (lab_a > 0)])
-        ids_a = ids_a[ids_a > 0]
-        connected_a = (np.isin(lab_a, ids_a) if len(ids_a)
-                       else np.zeros(abs_mask.shape, bool))
+        connected_a = root_connection(nsp, abs_mask, root)
         disconnected = abs_mask & ~connected_a
         lab_d, n_d = nsp.components(disconnected)
-        lab_f, _n_f = nsp.components(foam)
-        ids_f = np.unique(lab_f[root & (lab_f > 0)])
-        ids_f = ids_f[ids_f > 0]
-        connected_f = (np.isin(lab_f, ids_f) if len(ids_f)
-                       else np.zeros(foam.shape, bool))
+        connected_f = root_connection(nsp, foam, root)
         changed = 0
         for di in range(1, n_d + 1):
             q = lab_d == di
-            if np.any(q & protected):
+            if np.any(q & protected) or not np.all(ctx["block_ok"][q]):
                 continue
             if not np.any(nsp.ndimage.binary_dilation(q, structure=face) & connected_f):
                 continue
             changed += int(q.sum())
             abs_mask &= ~q
             foam |= q
+            connected_f |= q
         history.append({"iteration": iteration, "adopted_cells": changed,
                         "disconnected_components": int(n_d)})
         if not changed:
             break
     else:
         raise RuntimeError("candidate adoption did not converge")
+    require_symmetric(abs_mask, "candidate ABS")
+    require_symmetric(foam, "candidate foam")
     return abs_mask, foam, history
 
 
-def local_wall_flips(nsp, ctx, abs_mask, foam, max_iterations=16):
-    """Flip only worst-slice thin foam already face-adjacent to root ABS."""
+def local_wall_flips(nsp, ctx, abs_mask, foam,
+                     max_iterations=MAX_FLIP_ITERATIONS):
+    """Flip bounded worst-slice thin foam already face-adjacent to root ABS."""
     abs_mask = abs_mask.copy()
     foam = foam.copy()
     face = nsp.ndimage.generate_binary_structure(3, 1)
-    ahead = ctx["ahead"]
+    ahead = np.broadcast_to(ctx["ahead"], abs_mask.shape)
+    protected = ctx["required"] | ctx["seed"] | ctx["att_mask"]
     history = []
+    total_flipped = 0
     for iteration in range(max_iterations):
         metrics, checks = evaluate(nsp, ctx, abs_mask, foam)
         row = {"iteration": iteration, **summary(metrics, checks)}
         history.append(row)
         if all(checks.values()):
-            return abs_mask, foam, history, "feasible"
+            return abs_mask, foam, history, "voxel_feasible"
         failed = [k for k, ok in checks.items() if not ok]
         if failed != ["foam_wall"]:
             return abs_mask, foam, history, "stopped_new_failure"
-        opened = nsp.opening(foam)
+        opened = nsp.opening(foam | ctx["fixed"],
+                             radius_mm=ctx.get("foam_radius", nsp.PATH_RADIUS_MM)) & ahead
         thin = foam & ~opened
         areas = thin.sum(axis=(1, 2)) * nsp.H_MM ** 2
         worst = int(np.argmax(areas))
         adjacent = nsp.ndimage.binary_dilation(abs_mask, structure=face) & foam
         x_worst = (np.arange(len(ctx["xs"])) == worst)[:, None, None]
-        flip = thin & adjacent & x_worst & ahead
+        eligible = thin & adjacent & x_worst & ahead & ctx["block_ok"] & ~protected
+        flip = eligible | eligible[:, ::-1, :]
+        flip &= eligible
         row["worst_x_mm"] = float(ctx["xs"][worst])
         row["candidate_cells"] = int(flip.sum())
         if not flip.any():
             return abs_mask, foam, history, "no_local_face_connected_flip"
-        # Every flipped cell touches the old, single root-connected ABS component.
-        abs_mask |= flip
-        foam &= ~flip
+        if not np.array_equal(flip, flip[:, ::-1, :]):
+            return abs_mask, foam, history, "asymmetric_local_flip"
+        if flip.sum() > MAX_FLIP_CELLS_PER_ITERATION:
+            row["max_cells_per_iteration"] = MAX_FLIP_CELLS_PER_ITERATION
+            return abs_mask, foam, history, "local_flip_too_large"
+        new_abs = abs_mask | flip
+        new_foam = foam & ~flip
+        try:
+            require_symmetric(new_abs, "repaired ABS")
+            require_symmetric(new_foam, "repaired foam")
+        except ValueError:
+            return abs_mask, foam, history, "asymmetric_repair"
+        abs_mask, foam = new_abs, new_foam
+        total_flipped += int(flip.sum())
+        row["added_abs_cells"] = int(flip.sum())
+        row["added_abs_mm3"] = float(flip.sum() * nsp.H_MM ** 3)
+        row["total_added_abs_mm3"] = float(total_flipped * nsp.H_MM ** 3)
     return abs_mask, foam, history, "iteration_limit"
+
+
+def candidate_plan(nsp, ctx, abs_mask, foam, checks, metrics):
+    require_symmetric(ctx["drawn"], "drawn")
+    require_symmetric(abs_mask, "ABS")
+    require_symmetric(foam, "foam")
+    plan = {
+        "version": nsp.PLAN_VERSION,
+        "feasible": True,
+        "ref_a_mm": float(ctx["ref"]),
+        "x_cut_mm": None,
+        "skin_mm": float(ctx.get("skin_mm", 0.0)),
+        "boolean_overlap_mm": float(nsp.NS.OVERLAP_MM),
+        "checks": checks,
+        "metrics": metrics,
+        "material_mask": nsp.pack_material_mask(
+            ctx["xs"], ctx["ys"], ctx["zs"], ctx["drawn"], foam, abs_mask),
+    }
+    xs, ys, zs, drawn, decoded_foam, decoded_abs = nsp.decode_material_mask(plan)
+    for actual, expected, name in ((xs, ctx["xs"], "xs"), (ys, ctx["ys"], "ys"),
+                                   (zs, ctx["zs"], "zs"), (drawn, ctx["drawn"], "drawn"),
+                                   (decoded_foam, foam, "foam"), (decoded_abs, abs_mask, "ABS")):
+        if not np.array_equal(actual, expected):
+            raise ValueError(f"packed candidate changed {name}")
+    return plan
 
 
 def main():
@@ -156,9 +230,13 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    sys.path.insert(0, str(ROOT))
-    report = {"status": "running"}
+    report = {"status": "running", "bounds": {
+        "max_iterations": MAX_FLIP_ITERATIONS,
+        "max_cells_per_iteration": MAX_FLIP_CELLS_PER_ITERATION,
+        "max_added_abs_mm3": MAX_FLIP_ITERATIONS * MAX_FLIP_CELLS_PER_ITERATION * 0.25 ** 3,
+    }}
     try:
+        sys.path.insert(0, str(ROOT))
         import repo_paths
         repo_paths.add()
         import freeform as fr
@@ -169,6 +247,7 @@ def main():
         ff = fr.Freeform.from_dict(d["freeform"])
         ctx, planner_error = capture_baseline(ns, nsp, ff, d)
         report["planner_error"] = planner_error
+        report["capture"] = "stopped_at_repair_iteration_zero"
         report["baseline"] = {
             "abs_volume_mm3": float(ctx["abs_full"].sum() * nsp.H_MM ** 3),
             "foam_volume_mm3": float(ctx["keep"].sum() * nsp.H_MM ** 3),
@@ -181,7 +260,6 @@ def main():
             nsp, ctx, candidate_abs, candidate_foam)
         report["local_wall_flips"] = history
         report["outcome"] = outcome
-        report["status"] = "ok"
         np.savez_compressed(args.output.with_name("repair_experiment_masks.npz"),
                             xs=ctx["xs"], ys=ctx["ys"], zs=ctx["zs"],
                             drawn=ctx["drawn"], required=ctx["required"], seed=ctx["seed"],
@@ -189,15 +267,41 @@ def main():
                             baseline_abs=ctx["abs_full"], baseline_foam=ctx["keep"],
                             candidate_abs=candidate_abs, candidate_foam=candidate_foam,
                             repaired_abs=repaired_abs, repaired_foam=repaired_foam)
+        if outcome == "voxel_feasible":
+            final_metrics, final_checks = evaluate(nsp, ctx, repaired_abs, repaired_foam)
+            try:
+                plan = candidate_plan(nsp, ctx, repaired_abs, repaired_foam,
+                                      final_checks, final_metrics)
+                base_mesh, print_mesh, mesh_report = nsp.material_meshes(ff, plan)
+                del base_mesh, print_mesh
+            except Exception as exc:
+                report["outcome"] = "mesh_failed"
+                report["mesh_error"] = {
+                    "type": type(exc).__name__, "message": str(exc),
+                    "metrics": getattr(exc, "metrics", None),
+                    "traceback": traceback.format_exc(),
+                }
+            else:
+                report["outcome"] = "feasible"
+                report["mesh"] = mesh_report
+                (args.output.with_name("repair_experiment_plan.json")).write_text(
+                    json.dumps(plan, indent=2, default=float, allow_nan=False))
+        report["status"] = "completed"
+        report["feasible"] = report["outcome"] == "feasible"
     except Exception as exc:
         report.update(status="error", error=f"{type(exc).__name__}: {exc}",
                       traceback=traceback.format_exc())
+        args.output.write_text(json.dumps(report, indent=2, default=float, allow_nan=False))
+        print("REPAIR_EXPERIMENT " + json.dumps({
+            "status": report["status"], "outcome": report.get("outcome"),
+            "error": report.get("error")}, default=float))
+        raise
     args.output.write_text(json.dumps(report, indent=2, default=float, allow_nan=False))
     print("REPAIR_EXPERIMENT " + json.dumps({
-        "status": report["status"], "outcome": report.get("outcome"),
-        "candidate": report.get("candidate"),
+        "status": report["status"], "feasible": report.get("feasible"),
+        "outcome": report.get("outcome"), "candidate": report.get("candidate"),
         "last": (report.get("local_wall_flips") or [None])[-1],
-        "error": report.get("error")}, default=float))
+        "mesh_error": report.get("mesh_error")}, default=float))
 
 
 if __name__ == "__main__":

@@ -342,7 +342,8 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
     thin_foam = foam & ~opened_foam
     thin_area = thin_foam.sum(axis=(1, 2)) * h * h
     areas = connected_foam.sum(axis=(1, 2)) * h * h
-    good = areas >= math.pi * path_radius_mm ** 2
+    # The ABS path gene sizes load paths; it must not move the fixed foam-run acceptance threshold.
+    good = areas >= math.pi * PATH_RADIUS_MM ** 2
     k = kref
     while k >= 0 and good[k]:
         k -= 1

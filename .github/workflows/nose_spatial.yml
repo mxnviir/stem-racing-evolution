@@ -77,10 +77,11 @@ jobs:
         run: |
           python evo_tests/nose_spatial/candidate_probe.py \
             --output "$RUNNER_TEMP/nose-production/candidates"
-      - name: Run bounded thin-wall path experiment
+      - name: Run bounded local wall-flip experiment
+        if: always()
         run: |
-          python evo_tests/nose_spatial/wall_path_experiment.py \
-            --output "$RUNNER_TEMP/nose-production/wall_path_experiment.json"
+          python evo_tests/nose_spatial/repair_experiment.py \
+            --output "$RUNNER_TEMP/nose-production/repair_experiment.json"
       - name: Upload production smoke artifact
         if: always()
         uses: actions/upload-artifact@v4
@@ -92,7 +93,7 @@ jobs:
   material-genes:
     name: Evolvable nose-material operators
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -110,12 +111,16 @@ jobs:
           python -m py_compile car/body/nose_spatial.py car/build/run_car.py \
             carhybrid/nose_material_genes.py carhybrid/genome.py carhybrid/make_car.py \
             search/layout/layout_car.py evo_tests/nose_spatial/material_genes_test.py \
-            evo_tests/nose_spatial/render_example.py
+            evo_tests/nose_spatial/material_motion.py evo_tests/nose_spatial/render_example.py
       - name: Test material genes and real evolution operators
         run: |
           mkdir -p "$RUNNER_TEMP/nose-material"
           python -m pytest -q evo_tests/nose_spatial/material_genes_test.py \
             --junitxml="$RUNNER_TEMP/nose-material/junit.xml"
+      - name: Measure feasible foam and ABS mask motion
+        run: |
+          python evo_tests/nose_spatial/material_motion.py \
+            --output "$RUNNER_TEMP/nose-material"
       - name: Upload material-gene tests
         if: always()
         uses: actions/upload-artifact@v4
