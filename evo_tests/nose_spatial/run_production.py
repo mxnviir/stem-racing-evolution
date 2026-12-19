@@ -90,6 +90,7 @@ def main():
         assert "no build started" in rejected["why"]
         assert not (args.output / "rejected-layout" / "run_car.log").exists()
 
+        sys.path.insert(0, str(ROOT / "carhybrid"))
         import genome as hybrid_genome
         original_body_of = hybrid_genome.body_of
         def no_body_geometry(*_args, **_kwargs):
