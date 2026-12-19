@@ -369,11 +369,16 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
                                        and metrics["attachment_disconnected_mm3"] <= 1e-9),
         "drawn_partition": (metrics["unassigned_drawn_mm3"] <= 1e-9
                             and metrics["overlapping_materials_mm3"] <= 1e-9),
-        "abs_root_connected": abs_components["disconnected_volume_mm3"] <= 1e-9,
+        "abs_root_connected": (abs_components["component_count"] == 1
+                                       and abs_components["root_component_count"] == 1
+                                       and abs_components["disconnected_volume_mm3"] <= 1e-9),
         "no_significant_disconnected_abs": abs_components["significant_disconnected_count"] == 0,
         "no_abs_grid_specks": abs_components["speck_count"] == 0,
         "abs_stress": abs_util is not None and abs_util <= NS.ABS_ALLOW_MPA,
-        "foam_root_connected": foam_root_area > 0 and foam_components["disconnected_volume_mm3"] <= 1e-9,
+        "foam_root_connected": (foam_root_area > 0
+                                        and foam_components["component_count"] == 1
+                                        and foam_components["root_component_count"] == 1
+                                        and foam_components["disconnected_volume_mm3"] <= 1e-9),
         "foam_continuous_run": run_length >= MIN_FOAM_RUN_MM - 1e-9,
         "foam_inside_block": metrics["foam_outside_block_mm3"] <= 1e-9,
         "foam_wall": metrics["foam_thin_max_section_area_mm2"] <= NS.THIN_TOL_MM2,
@@ -563,41 +568,94 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
 
     abs_full = drawn & mask & ahead
     protected = required | seed | att_mask
+    foam_rejected = np.zeros(drawn.shape, bool)
+    edit_ahead = np.broadcast_to(ahead, drawn.shape)
+    allowed_full = drawn & edit_ahead
+    face = ndimage.generate_binary_structure(3, 1)
     adopted = 0.0
-    for _repair_iteration in range(20):
-        lab_a, _n_a = components(abs_full)
-        ids_a = np.unique(lab_a[root & (lab_a > 0)])
-        ids_a = ids_a[ids_a > 0]
-        connected_a = np.isin(lab_a, ids_a) if len(ids_a) else np.zeros(abs_full.shape, bool)
+    bridged = 0.0
+
+    def main_root_connection(mask):
+        """Select one deterministic root component; join every other island."""
+        lab, _n = components(mask)
+        ids = np.unique(lab[root & (lab > 0)])
+        ids = ids[ids > 0]
+        if len(ids) > 1:
+            sizes = ndimage.sum(mask, lab, index=ids)
+            ids = np.asarray([ids[int(np.argmax(sizes))]])
+        return np.isin(lab, ids) if len(ids) else np.zeros(mask.shape, bool)
+
+    # Foam cleanup and ABS fragment repair are one coupled problem.  In
+    # particular, adopting an ABS speck into foam can recreate the thin wall
+    # that cleanup just removed.  Re-open and root-check after every repair
+    # pass; rejected foam cells stay ABS so adoption cannot cycle forever.
+    for repair_iteration in range(60):
+        fo = opening(keep)
+        connected_f = main_root_connection(fo)
+        thin_now = keep & ~fo
+        thin_now_area = thin_now.sum(axis=(1, 2)) * H_MM * H_MM
+        significant_now = thin_now & (thin_now_area > NS.THIN_TOL_MM2)[:, None, None]
+        extra = (keep & ~connected_f) | significant_now | (keep & ~block_ok)
+        if np.any(extra & ~edit_ahead):
+            raise InfeasibleNoseError(
+                "infeasible spatial nose: foam repair would change the body behind Ref A",
+                metrics={"rear_foam_repair_mm3": float((extra & ~edit_ahead).sum() * H_MM ** 3)})
+        if extra.any():
+            foam_rejected |= extra
+            keep &= ~extra
+            mask |= extra
+            abs_full |= extra & allowed_full
+            log("repair", repair_iteration, "rejected foam to ABS",
+                float(extra.sum() * H_MM ** 3))
+            continue
+
+        # With no extra cells, keep is exactly the opened root-connected foam.
+        # Only tiny, unprotected, in-block fragments may be adopted, and only
+        # through face contact.  Every other fragment needs a real ABS path.
+        connected_a = main_root_connection(abs_full)
         disconnected = abs_full & ~connected_a
+        if not disconnected.any():
+            break
         lab_d, n_d = components(disconnected)
-        lab_f, _n_f = components(keep)
-        ids_f = np.unique(lab_f[root & (lab_f > 0)])
-        ids_f = ids_f[ids_f > 0]
-        connected_f = np.isin(lab_f, ids_f) if len(ids_f) else np.zeros(keep.shape, bool)
-        changed = False
-        face = ndimage.generate_binary_structure(3, 1)
+        deferred = []
         for di in range(1, n_d + 1):
             q = lab_d == di
             volume = float(q.sum() * H_MM ** 3)
-            # A fragment with no required/contact/attachment cell is not a
-            # load path.  It can become foam only through a real face contact;
-            # the complete evaluation below still has to pass afterwards.
-            if np.any(q & protected):
-                continue
             touches = np.any(ndimage.binary_dilation(q, structure=face) & connected_f)
-            if not touches:
+            if (volume < SPECK_MM3 and not np.any(q & (protected | foam_rejected))
+                    and np.all(block_ok[q]) and touches):
+                abs_full &= ~q
+                keep |= q
+                mask &= ~q
+                connected_f |= q
+                adopted += volume
+            else:
+                deferred.append(q)
+
+        # Recompute connectivity after each path: one path can absorb several
+        # old fragments, and must not cause redundant material to be added.
+        for q in deferred:
+            connected_a = main_root_connection(abs_full)
+            if np.any(q & connected_a):
                 continue
-            abs_full &= ~q
-            keep |= q
-            mask &= ~q
-            adopted += volume
-            changed = True
-        if not changed:
-            break
+            targets = connected_a if connected_a.any() else (root & allowed_full)
+            before = abs_full.copy()
+            if not _path_add(abs_full, allowed_full, np.argwhere(q),
+                             np.argwhere(targets & allowed_full)):
+                raise InfeasibleNoseError(
+                    f"infeasible spatial nose: no repair path for ABS fragment at iteration {repair_iteration}")
+            added = abs_full & ~before
+            if not added.any():
+                raise InfeasibleNoseError("infeasible spatial nose: ABS repair path added no material")
+            foam_rejected |= added & keep
+            keep &= ~added
+            mask |= added
+            bridged += float(added.sum() * H_MM ** 3)
+        log("repair", repair_iteration, "adopted", adopted, "bridged", bridged)
     else:
-        raise InfeasibleNoseError("infeasible spatial nose: ABS fragment repair did not converge")
-    log("adopted disconnected unprotected ABS fragments to connected foam", adopted)
+        raise InfeasibleNoseError("infeasible spatial nose: joint foam/ABS repair did not converge")
+    log("joint repair complete; adopted foam", adopted, "added ABS paths", bridged,
+        "rejected foam", float(foam_rejected.sum() * H_MM ** 3))
 
     metrics, checks = evaluate_assignment(
         drawn, abs_full, keep, required, seed, att_mask, block_ok,
