@@ -69,10 +69,10 @@ jobs:
           (for i in 1 2 3 4 5 6; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
           sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 || true
           python -m pip install -q -r requirements.txt
-      - name: Diagnose spatial mask and mesh topology
+      - name: Run bounded spatial repair experiment
         run: |
-          python evo_tests/nose_spatial/diagnose_topology.py \
-            --output "$RUNNER_TEMP/nose-production/topology.json"
+          python evo_tests/nose_spatial/repair_experiment.py \
+            --output "$RUNNER_TEMP/nose-production/repair_experiment.json"
       - name: Run production planner and geometry smoke
         run: |
           python evo_tests/nose_spatial/run_production.py \
