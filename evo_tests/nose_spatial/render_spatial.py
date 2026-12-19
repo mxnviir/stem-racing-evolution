@@ -280,7 +280,7 @@ def main():
         for idx in range(n, rows * cols):
             axes[idx // cols][idx % cols].axis("off")
         fig.suptitle(
-            "Spatial-v2 Evolution Material-Gene Comparison (identical outer shape, >= 3 mm ABS wall)",
+            "Spatial-v2 Evolution Material-Gene Comparison (identical outer shape, >= 2 mm ABS wall)",
             fontsize=14)
         fig.legend(handles=legend, loc="lower center", ncol=3, frameon=False)
         fig.tight_layout(rect=(0, 0.04, 1, 0.94))

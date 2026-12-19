@@ -29,7 +29,7 @@ else:
 H_MM = NS.H_MM
 PATH_RADIUS_MM = 1.5
 CORE_RADIUS_MM = 1.5
-ABS_WALL_RADIUS_MM = 1.5     # 3.0 mm minimum solid printable ABS thickness
+ABS_WALL_RADIUS_MM = 1.0     # 2.0 mm minimum solid printable ABS thickness (5x 0.4 mm nozzle)
 MIN_FOAM_RUN_MM = 3.25       # 3 mm wall + one 0.25 mm cell
 LAYOUT_RESERVE_MM = 4.75     # run + 1.0 design-block + 0.5 referee-block margins
 SPECK_MM3 = 0.25
@@ -641,11 +641,11 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
                 if deep_drawn.any() else None)
 
     def thicken_abs(cur_mask):
-        """Thicken any significant thin ABS shell inward to >= 2*ABS_WALL_RADIUS_MM."""
+        """Thicken any significant thin ABS shell inward to >= 2*ABS_WALL_RADIUS_MM (bounded, no core cascade)."""
         if deep_idx is None:
             return cur_mask, 0.0
         added_total = 0.0
-        for _ in range(3):
+        for _ in range(2):
             abs_now = drawn & cur_mask & ahead
             opened_abs = opening(abs_now | ref_ext, radius_mm=ABS_WALL_RADIUS_MM) & ahead
             thin_abs = abs_now & ~opened_abs & drawn_thick
@@ -684,10 +684,6 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         log("clean", clean, "foam", foam.sum() * H_MM ** 3,
             "root", keep.sum() * H_MM ** 3, "extra ABS", extra.sum() * H_MM ** 3)
         if not extra.any():
-            mask, thick_added = thicken_abs(mask)
-            if thick_added > 0.0:
-                log("clean", clean, "thickened ABS added_mm3", thick_added)
-                continue
             foam = fo
             break
         mask |= extra
