@@ -343,9 +343,11 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
     thin_foam = foam & ~opened_foam
     thin_area = thin_foam.sum(axis=(1, 2)) * h * h
     # Printable ABS wall check: no paper-thin shells sitting on thick drawn geometry.
-    # Naturally tapered tips where drawn itself is thinner than 2*ABS_WALL_RADIUS_MM are exempt.
-    opened_abs = opening(abs_mask, radius_mm=ABS_WALL_RADIUS_MM) & ahead
-    drawn_thick = opening(drawn, radius_mm=ABS_WALL_RADIUS_MM) & ahead
+    # Naturally tapered tips where drawn itself is thinner than 2*ABS_WALL_RADIUS_MM are exempt,
+    # and the flat Ref A face abutting the fixed body is treated as solid context (just like foam).
+    ref_ext = (xs >= ref)[:, None, None] & drawn
+    opened_abs = opening(abs_mask | ref_ext, radius_mm=ABS_WALL_RADIUS_MM) & ahead
+    drawn_thick = opening(drawn | ref_ext, radius_mm=ABS_WALL_RADIUS_MM) & ahead
     thin_abs = abs_mask & ~opened_abs & drawn_thick
     thin_abs_area = thin_abs.sum(axis=(1, 2)) * h * h
     areas = connected_foam.sum(axis=(1, 2)) * h * h
@@ -631,8 +633,9 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     # (diameter >= 2 * ABS_WALL_RADIUS_MM = 3.0 mm) before foam cleanup runs.
     # For each thin_abs cell inside thick drawn geometry, place the nearest
     # sphere of radius ABS_WALL_RADIUS_MM contained inside drawn & ahead.
-    drawn_thick = opening(drawn, radius_mm=ABS_WALL_RADIUS_MM) & ahead
-    deep_drawn = (ndimage.distance_transform_edt(np.pad(drawn, 1))[1:-1, 1:-1, 1:-1]
+    ref_ext = (xs >= ref)[:, None, None] & drawn
+    drawn_thick = opening(drawn | ref_ext, radius_mm=ABS_WALL_RADIUS_MM) & ahead
+    deep_drawn = (ndimage.distance_transform_edt(np.pad(drawn | ref_ext, 1))[1:-1, 1:-1, 1:-1]
                   * H_MM > ABS_WALL_RADIUS_MM) & ahead
     deep_idx = (ndimage.distance_transform_edt(~deep_drawn, return_indices=True)[1]
                 if deep_drawn.any() else None)
@@ -644,7 +647,7 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         added_total = 0.0
         for _ in range(3):
             abs_now = drawn & cur_mask & ahead
-            opened_abs = opening(abs_now, radius_mm=ABS_WALL_RADIUS_MM) & ahead
+            opened_abs = opening(abs_now | ref_ext, radius_mm=ABS_WALL_RADIUS_MM) & ahead
             thin_abs = abs_now & ~opened_abs & drawn_thick
             thin_abs_area = thin_abs.sum(axis=(1, 2)) * H_MM * H_MM
             sig_thin_abs = thin_abs & (thin_abs_area > NS.THIN_TOL_MM2)[:, None, None]
