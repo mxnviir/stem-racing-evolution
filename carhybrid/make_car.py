@@ -106,6 +106,22 @@ def genome_parts(d, g, over=None):
     return rw, fw
 
 
+def nose_material_of(g):
+    """Physical spatial-nose controls and plan version carried by a genome."""
+    if not g:
+        return None, 2
+    version = int(g.get("nose_version", 2))
+    if version not in (1, 2):
+        raise ValueError(f"unsupported nose plan version: {version}")
+    if "nose_material" not in g:
+        return None, version
+    if version != 2:
+        raise ValueError("spatial nose material genes require plan version 2; "
+                         "refusing to drop them from the genome")
+    import nose_material_genes as NMG
+    return NMG.decode(g["nose_material"]), version
+
+
 def main(evo, layout, u_s, out, grid=None, wing=None):
     evo, out = Path(evo).resolve(), Path(out).resolve()
     sys.path.insert(0, str(evo)); import repo_paths; repo_paths.add()
@@ -130,13 +146,17 @@ def main(evo, layout, u_s, out, grid=None, wing=None):
     car = out / "evo"
     over = json.loads(wing) if wing else None
     rw, fw = genome_parts(d, gen, over)
-    rec = LC.build(x, car, freeform=freeform, rwing=rw, shape=shape, fwing=fw)
+    nose_material, nose_version = nose_material_of(gen)
+    rec = LC.build(x, car, freeform=freeform, rwing=rw, shape=shape, fwing=fw,
+                   nose_material=nose_material, nose_version=nose_version)
     rec["wing"] = over
     rec["u"] = None if u_s == "zero" else json.loads(u_s)
     rec["grid"] = None if g is None else [v for v in g]
     rec["layout_name"] = layout if not layout.strip().startswith("[") else "genes"
     if gen is not None:
         rec["genome_id"], rec["genome_kind"] = gen.get("id"), gen.get("kind")
+        rec["nose_material_genes"] = gen.get("nose_material")
+        rec["nose_version"] = nose_version
     if rec.get("legal") and "cfd" not in rec:
         try:
             rec.update(LC.export_cfd(car, rec["decoded"]))
@@ -168,8 +188,12 @@ def main_genome(evo, genome_path, out):
     car = out / "evo"
     over = g.get("wing") or None                 # a loop arm's rear-wing numbers, over the shape numbers
     rw, fw = genome_parts(d, g, over)            # and the wings' supports as fields (car/parts/support_field.py)
-    rec = LC.build(x, car, freeform=g["body"], rwing=rw, shape=shape, fwing=fw)
-    rec.update(wing=over, u=None, grid=None, layout_name="genome", genome_id=g.get("id"), genome_kind=g.get("kind"))
+    nose_material, nose_version = nose_material_of(g)
+    rec = LC.build(x, car, freeform=g["body"], rwing=rw, shape=shape, fwing=fw,
+                   nose_material=nose_material, nose_version=nose_version)
+    rec.update(wing=over, u=None, grid=None, layout_name="genome", genome_id=g.get("id"),
+               genome_kind=g.get("kind"), nose_material_genes=g.get("nose_material"),
+               nose_version=nose_version)
     if rec.get("legal") and "cfd" not in rec:   # judge() already exports a legal car's CFD solid (audit: done twice)
         try:
             rec.update(LC.export_cfd(car, rec["decoded"]))

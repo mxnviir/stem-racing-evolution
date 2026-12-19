@@ -9,7 +9,7 @@ head (owner 2026-11-28: "try both and see which one turns out better"):
             cannot reach, as for any body.
 
 A genome is a dict (JSON): {"id", "kind", "genes" (the 12 layout numbers in [0, 1]), "wing" (rear-wing / strut
-numbers by layout_params name, or {}), "body" (Freeform.as_dict or LevelSetBody.as_dict), "op", "parents"}.
+numbers by layout_params name, or {}), "body" (Freeform.as_dict or LevelSetBody.as_dict), optional "nose_material" (four normalized spatial controls) and "nose_version" (default 2), "op", "parents"}.
 
 Organic seeds (seed()): implicit bodies drawn at random in the car's own frame for its layout - streamlined bodies,
 chains of ellipsoids, a fuselage with pods, CPPN-shaped fields - converted to either representation. The team's own
@@ -51,6 +51,21 @@ def decode(genes, evo=None):
     builder(evo)
     import layout_genes as LG
     return LG.decode(np.asarray(genes, float))
+
+
+def nose_material_of(g, evo=None):
+    """Validate and decode a genome's optional spatial material controls."""
+    builder(evo)
+    version = int(g.get("nose_version", 2))
+    if version not in (1, 2):
+        raise ValueError(f"unsupported nose plan version: {version}")
+    if "nose_material" not in g:
+        return None, version
+    if version != 2:
+        raise ValueError("spatial nose material genes require plan version 2; "
+                         "refusing to drop them from the genome")
+    import nose_material_genes as NMG
+    return NMG.decode(g["nose_material"]), version
 
 
 def frame(d):
@@ -724,6 +739,11 @@ def viability(g, evo=None):
     import component_contract as cc
     import layout_genes as LG
     d = LG.decode(np.asarray(g["genes"], float), g.get("shape") or None)
+    try:
+        nose_material_of(g, evo)
+    except (TypeError, ValueError) as exc:
+        return False, {"legal_layout": bool(d["legal_layout"]), "nose_material": False,
+                       "why": f"invalid nose material genome: {exc}"}
     if not d["legal_layout"]:
         available = float(d["nose_layout_reserve_available_mm"])
         required = float(d["nose_layout_reserve_required_mm"])
@@ -796,6 +816,7 @@ def seed(kind, gen, rng, genes=None, evo=None, gid=None, tries=SEED_TRIES):
     builder(evo)
     import component_contract as cc
     import layout_genes as LG
+    import nose_material_genes as NMG
     genes = np.asarray(LG.x_default() if genes is None else genes, float)
     d = decode(genes, evo)
     shape = seed_shape(gen, rng, evo)
@@ -804,6 +825,7 @@ def seed(kind, gen, rng, genes=None, evo=None, gid=None, tries=SEED_TRIES):
         body = to_surfaces(fn, d) if kind == "surfaces" else to_levelset(fn, d)
         return {"id": gid, "kind": kind, "genes": [round(float(v), 6) for v in genes], "wing": {},
                 "shape": shape, "support_field": seed_support_field(evo),
+                "nose_material": list(NMG.DEFAULT_VALUES), "nose_version": 2,
                 "body": body.as_dict(), "op": f"seed:{gen}", "parents": []}
     fails = []
     for t in range(max(int(tries), 1)):
@@ -828,7 +850,8 @@ def _reframe(g, d):
     g["body"]["x_tip_mm"], g["body"]["x_rear_mm"] = x_tip, x_rear
 
 
-def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=None, p_support=0.3):
+def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=None,
+           p_support=0.3, p_nose_material=0.35):
     """A child of g: 1-3 body moves (a bump in or out at a random scale, a smooth whole-body ripple, a grow / shrink),
     and with some probability the layout numbers (+-0.05 in the unit cube, the switches flipped with p 0.1) and the
     wing. Nothing in it names a feature: no shape is proposed because a person thinks it is good (owner, 2026-11-29)."""
@@ -874,6 +897,11 @@ def mutate(g, rng, evo=None, p_layout=0.3, p_wing=0.3, strength=1.0, body_moves=
         if "rw_t_frac" in S and rng.random() < 0.15:
             c["shape"].update(seed_airfoil(rng, "rw"))
         ops.append("shape")
+    if int(c.get("nose_version", 2)) == 2 and rng.random() < p_nose_material:
+        import nose_material_genes as NMG
+        c["nose_material"] = NMG.mutate(c.get("nose_material"), rng, strength).tolist()
+        c["nose_version"] = 2
+        ops.append("nose_material")
     if rng.random() < p_support:                               # the wings' supports as fields
         ops.append(_support_move(c, rng, evo))
     for _ in range(int(rng.integers(1, 4)) if body_moves is None else int(body_moves)):
@@ -945,6 +973,11 @@ def crossover(a, b, rng, evo=None):
     one, back of the other) with a smooth 10-40 mm transition; the layout numbers each from either parent."""
     assert a["kind"] == b["kind"]
     builder(evo)
+    version_a, version_b = int(a.get("nose_version", 2)), int(b.get("nose_version", 2))
+    if version_a not in (1, 2) or version_b not in (1, 2):
+        raise ValueError("cannot crossover an unsupported nose plan version")
+    if version_a != version_b:
+        raise ValueError("cannot crossover different nose plan versions without losing material genes")
     c = copy.deepcopy(a)
     for k in ("support_anchor", "fitted_from_build", "fitback", "viability", "seed_check"):
         c.pop(k, None)                                     # facts of the parent's own build, not the child's
@@ -956,6 +989,12 @@ def crossover(a, b, rng, evo=None):
     if a.get("shape") and b.get("shape"):                   # each shape number from either parent
         c["shape"] = {k: (a["shape"][k] if (rng.random() < 0.5 or k not in b["shape"]) else b["shape"][k])
                       for k in a["shape"]}
+    material_mixed = False
+    if version_a == 2 and ("nose_material" in a or "nose_material" in b):
+        import nose_material_genes as NMG
+        c["nose_material"] = NMG.crossover(a.get("nose_material"), b.get("nose_material"), rng).tolist()
+        c["nose_version"] = 2
+        material_mixed = True
     d = decode(x, evo)
     x_tip, x_rear = frame(d)
     t0 = rng.uniform(0.25, 0.75)
@@ -988,7 +1027,8 @@ def crossover(a, b, rng, evo=None):
         w = sm(t)
         c["body"] = LA.with_coef((1 - w) * CA + w * CB).as_dict()
     _reframe(c, d)
-    c["op"], c["parents"] = f"cross:{axis}", [a["id"], b["id"]]
+    op = f"cross:{axis}" + ("+nose_material" if material_mixed else "")
+    c["op"], c["parents"] = op, [a["id"], b["id"]]
     return c
 
 

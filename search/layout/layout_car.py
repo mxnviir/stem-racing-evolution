@@ -64,13 +64,28 @@ def run_car_args(d: dict, out: Path, lattice: dict | None = None) -> list[str]:
 
 def build(x, out: Path, timeout_s=3600, lattice: dict | None = None, support: dict | None = None,
           fwing: dict | None = None, freeform: dict | None = None, rwing: dict | None = None,
-          shape: dict | None = None) -> dict:
+          shape: dict | None = None, nose_material: dict | None = None,
+          nose_version: int = 2) -> dict:
     """Genes -> a built, checked car in `out`. Returns a record (legal, mass, files, why).
     lattice: the shape search's free-form change of the body (part1 param_body.build lattice=).
     support: the shape search's wheel-support design (support_engine.SupportDesign numbers), else the
     catalogue's (layout_genes.support_design)."""
     out = Path(out).resolve(); out.mkdir(parents=True, exist_ok=True)     # absolute: run_car runs in car/build
     d = LG.decode(x, shape)                   # shape: the genome's own wing / support shape numbers
+    nose_version = int(nose_version)
+    if nose_version not in (1, 2):
+        raise ValueError(f"unsupported nose plan version: {nose_version}")
+    material_keys = {"spatial_foam_radius_mm", "spatial_path_radius_mm",
+                     "spatial_core_radius_mm", "spatial_collar_extra_mm"}
+    if nose_material is not None:
+        unknown = set(nose_material) - material_keys
+        if unknown:
+            raise ValueError(f"unknown spatial nose material controls: {sorted(unknown)}")
+        if nose_version != 2:
+            raise ValueError("spatial nose material genes require plan version 2")
+        d["nose"] = dict(d["nose"], **nose_material)
+    if nose_material is not None or nose_version != 2:
+        d["nose"]["plan_version"] = nose_version
     if support:
         d["support"] = dict(d["support"], **support)
     if fwing:
@@ -81,6 +96,11 @@ def build(x, out: Path, timeout_s=3600, lattice: dict | None = None, support: di
         d["freeform"] = freeform
     rec = {"genes": [float(v) for v in np.clip(x, 0, 1)], "layout": {k: d[k] for k in ("W", "rear", "halo_rear", "x_front", "d_halo")},
            "decoded": d, "legal": False, "lattice": lattice, "shape": dict(shape or {})}
+    if nose_material is not None:
+        rec["nose_material"] = dict(nose_material)
+        rec["nose_version"] = nose_version
+    elif nose_version != 2:
+        rec["nose_version"] = nose_version
     if not d["legal_layout"]:
         rec.update(
             failed=["spatial_nose_layout_reserve"], build_s=0.0,

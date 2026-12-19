@@ -34,6 +34,18 @@ LAYOUT_RESERVE_MM = 4.75     # run + 1.0 design-block + 0.5 referee-block margin
 SPECK_MM3 = 0.25
 PLAN_VERSION = 2
 MASK_VERSION = 1
+MAX_MATERIAL_RADIUS_MM = 3.0
+MAX_COLLAR_EXTRA_MM = 2.0
+ROOT_CONTEXT_MM = MAX_MATERIAL_RADIUS_MM + 2 * H_MM  # fixed body samples behind Ref A
+
+
+def root_band(xs, ref, h=H_MM):
+    """The last editable cell ahead of Ref A; fixed rear body is context, not editable mask."""
+    kref = int(np.searchsorted(xs, ref)) - 1
+    root = np.zeros(len(xs), dtype=bool)
+    if 0 <= kref < len(xs):
+        root[kref] = True
+    return root[:, None, None]
 
 
 class InfeasibleNoseError(ValueError):
@@ -43,6 +55,30 @@ class InfeasibleNoseError(ValueError):
         super().__init__(message)
         self.checks = dict(checks or {})
         self.metrics = dict(metrics or {})
+
+
+def material_settings(nose_kw):
+    """Validated evolvable controls; defaults reproduce the original spatial plan."""
+    kw = nose_kw or {}
+    values = {
+        "foam_radius_mm": float(kw.get("spatial_foam_radius_mm", PATH_RADIUS_MM)),
+        "path_radius_mm": float(kw.get("spatial_path_radius_mm", PATH_RADIUS_MM)),
+        "core_radius_mm": float(kw.get("spatial_core_radius_mm", CORE_RADIUS_MM)),
+        "collar_extra_mm": float(kw.get("spatial_collar_extra_mm", 0.0)),
+    }
+    if not all(np.isfinite(v) for v in values.values()):
+        raise ValueError("spatial nose material controls must be finite")
+    for key in ("foam_radius_mm", "path_radius_mm", "core_radius_mm"):
+        value = values[key]
+        if not PATH_RADIUS_MM - 1e-9 <= value <= MAX_MATERIAL_RADIUS_MM + 1e-9:
+            raise ValueError(
+                f"{key}={value:.3f} mm outside the conservative "
+                f"[{PATH_RADIUS_MM:.3f}, {MAX_MATERIAL_RADIUS_MM:.3f}] mm gene range")
+    collar = values["collar_extra_mm"]
+    if not -1e-9 <= collar <= MAX_COLLAR_EXTRA_MM + 1e-9:
+        raise ValueError(
+            f"collar_extra_mm={collar:.3f} outside [0, {MAX_COLLAR_EXTRA_MM:.3f}] mm")
+    return values
 
 
 def is_spatial(p):
@@ -230,8 +266,7 @@ def _component_metrics(mask, xs, ys, zs, ref, h, contact=None):
     structure = ndimage.generate_binary_structure(3, 1)
     lab, n = ndimage.label(mask, structure=structure)
     sizes = np.bincount(lab.ravel(), minlength=n + 1)[1:].astype(float) * h ** 3
-    root = ((xs >= ref - h) & (xs <= ref + h))[:, None, None]
-    root = np.broadcast_to(root, mask.shape)
+    root = np.broadcast_to(root_band(xs, ref, h), mask.shape)
     root_ids = np.unique(lab[root & (lab > 0)])
     root_ids = root_ids[root_ids > 0]
     connected = np.isin(lab, root_ids) if len(root_ids) else np.zeros(mask.shape, bool)
@@ -281,12 +316,18 @@ def _stress_metrics(mask, xs, ys, zs, ref, load, h):
 
 
 def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
-                        xs, ys, zs, ref, block_front, load):
+                        xs, ys, zs, ref, block_front, load,
+                        foam_radius_mm=PATH_RADIUS_MM, path_radius_mm=PATH_RADIUS_MM):
     """Measure one base assignment; no check is relaxed to obtain a pass."""
     h = H_MM
     ahead = (xs < ref)[:, None, None]
-    root = ((xs >= ref - h) & (xs <= ref + h))[:, None, None]
+    root = root_band(xs, ref, h)
     kref = int(np.searchsorted(xs, ref)) - 1
+    # Morphology sees the real, fixed body behind Ref A.  Only ahead cells are
+    # assigned or measured as editable nose material; rear cells cannot be repaired.
+    fixed = drawn & block_ok & (xs >= ref)[:, None, None]
+    abs_mask = abs_mask & ahead
+    foam = foam & ahead
     contact = seed & drawn & ahead
     required_full = required & drawn & ahead
     attachment_full = att & drawn & ahead
@@ -295,11 +336,13 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
     connected_abs = abs_components["connected"]
     connected_foam = foam_components["connected"]
 
-    opened_foam = opening(foam)
+    if foam_radius_mm < PATH_RADIUS_MM - 1e-9 or path_radius_mm < PATH_RADIUS_MM - 1e-9:
+        raise ValueError("the evaluator cannot relax the established 1.5 mm minima")
+    opened_foam = opening(foam | fixed, radius_mm=foam_radius_mm) & ahead
     thin_foam = foam & ~opened_foam
     thin_area = thin_foam.sum(axis=(1, 2)) * h * h
     areas = connected_foam.sum(axis=(1, 2)) * h * h
-    good = areas >= math.pi * PATH_RADIUS_MM ** 2
+    good = areas >= math.pi * path_radius_mm ** 2
     k = kref
     while k >= 0 and good[k]:
         k -= 1
@@ -324,6 +367,11 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
     overlapping_materials = drawn & ahead & abs_mask & foam
     foam_outside_block = foam & ~block_ok
     foam_root_area = float(connected_foam[kref].sum() * h * h) if 0 <= kref < len(xs) else 0.0
+    face = ndimage.generate_binary_structure(3, 1)
+    foam_root_contact = connected_foam & ndimage.binary_dilation(fixed, structure=face) & ahead
+    abs_root_contact = connected_abs & ndimage.binary_dilation(fixed, structure=face) & ahead
+    foam_root_contact_mm3 = float(foam_root_contact.sum() * h ** 3)
+    abs_root_contact_mm3 = float(abs_root_contact.sum() * h ** 3)
     foam_root_util = float(foam_root_stress["util_mpa"]) if foam_root_stress else None
     abs_worst = abs_stress["worst"]
     abs_util = float(abs_worst["util_mpa"]) if abs_worst else None
@@ -346,6 +394,8 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
         "abs_stress_max_mpa": abs_util,
         "abs_stress_worst": abs_worst,
         "foam_root_area_mm2": foam_root_area,
+        "foam_ref_a_face_contact_mm3": foam_root_contact_mm3,
+        "abs_ref_a_face_contact_mm3": abs_root_contact_mm3,
         "foam_root_stress_mpa": foam_root_util,
         "foam_root_stress_detail": foam_root_stress,
         "foam_run_start_mm": float(xs[start]) if continuous else None,
@@ -358,6 +408,8 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
         "foam_thin_area_by_x_mm2": {f"{float(xs[k]):.3f}": float(value)
                                     for k, value in enumerate(thin_area) if value > 0},
         "block_front_mm": float(block_front),
+        "foam_radius_mm": float(foam_radius_mm),
+        "path_radius_mm": float(path_radius_mm),
         "layout_reserve_available_mm": float(ref - block_front),
         "ref_a_mm": float(ref), "load_at_mm": list(load),
         "abs_components": _public_components(abs_components),
@@ -373,14 +425,16 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
                             and metrics["overlapping_materials_mm3"] <= 1e-9),
         "abs_root_connected": (abs_components["component_count"] == 1
                                        and abs_components["root_component_count"] == 1
-                                       and abs_components["disconnected_volume_mm3"] <= 1e-9),
+                                       and abs_components["disconnected_volume_mm3"] <= 1e-9
+                                       and abs_root_contact_mm3 > 0),
         "no_significant_disconnected_abs": abs_components["significant_disconnected_count"] == 0,
         "no_abs_grid_specks": abs_components["speck_count"] == 0,
         "abs_stress": abs_util is not None and abs_util <= NS.ABS_ALLOW_MPA,
         "foam_root_connected": (foam_root_area > 0
                                         and foam_components["component_count"] == 1
                                         and foam_components["root_component_count"] == 1
-                                        and foam_components["disconnected_volume_mm3"] <= 1e-9),
+                                        and foam_components["disconnected_volume_mm3"] <= 1e-9
+                                        and foam_root_contact_mm3 > 0),
         "foam_continuous_run": run_length >= MIN_FOAM_RUN_MM - 1e-9,
         "foam_inside_block": metrics["foam_outside_block_mm3"] <= 1e-9,
         "foam_wall": metrics["foam_thin_max_section_area_mm2"] <= NS.THIN_TOL_MM2,
@@ -415,6 +469,12 @@ def _path_add(ABS, allowed, starts, ends, radius_mm=PATH_RADIUS_MM):
 def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
          wheel_design="team_stl", verbose=False):
     """Build and verify a deterministic spatial material assignment."""
+    settings = material_settings(nose_kw)
+    foam_radius = settings["foam_radius_mm"]
+    path_radius = settings["path_radius_mm"]
+    core_radius = settings["core_radius_mm"]
+    collar_extra = settings["collar_extra_mm"]
+
     def log(*args):
         if verbose:
             print(*args)
@@ -436,16 +496,17 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     pts = np.vstack(points) if points else np.zeros((0, 3))
 
     x0 = max(ff.x_tip_mm, ref - NS.NOSE_OVERHANG_MM) - 1.0
-    xs, ys, zs = NS._grid(x0, ref + 1.0, H_MM)
+    xs, ys, zs = NS._grid(x0, ref + ROOT_CONTEXT_MM, H_MM)
     X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
     drawn = NS.drawn_phi(ff, ref, X, Y, Z, skin_mm) < 0
     block_ok = ((X >= block_front + NS.BLOCK_MARGIN_MM)
                 & (NS._foam_ok(Y, Z) < 0))
-    opened = opening(drawn)
+    opened = opening(drawn, radius_mm=foam_radius)
     del X, Y, Z
     ahead = (xs < ref)[:, None, None]
-    root = ((xs >= ref - H_MM) & (xs <= ref + H_MM))[:, None, None]
+    root = root_band(xs, ref)
     kref = int(np.searchsorted(xs, ref)) - 1
+    fixed = drawn & block_ok & (xs >= ref)[:, None, None]
 
     seed = np.zeros(drawn.shape, bool)
     if len(pts):
@@ -456,9 +517,10 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     if not np.allclose(ys, -ys[::-1]):
         raise ValueError("nose grid is not symmetric about y=0")
     seed |= seed[:, ::-1, :]
+    collar_radius = NS.COLLAR_MM + 2 * H_MM + collar_extra
     if seed.any():
-        att_mask = ndimage.distance_transform_edt(~seed) * H_MM <= NS.COLLAR_MM + 2 * H_MM
-        near = ndimage.distance_transform_edt(~drawn) * H_MM <= NS.COLLAR_MM + 2 * H_MM
+        att_mask = ndimage.distance_transform_edt(~seed) * H_MM <= collar_radius
+        near = ndimage.distance_transform_edt(~drawn) * H_MM <= collar_radius
         att_mask &= near
     else:
         att_mask = np.zeros(drawn.shape, bool)
@@ -478,7 +540,7 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     required &= np.isin(lab, keep_ids)
 
     candidate = drawn & block_ok & opened & ~required
-    core0 = ndimage.distance_transform_edt(candidate) * H_MM > CORE_RADIUS_MM
+    core0 = ndimage.distance_transform_edt(candidate) * H_MM > core_radius
     lab, n = components(core0 & (ahead | root))
     ids = np.unique(lab[root & (lab > 0)])
     ids = ids[ids > 0]
@@ -498,7 +560,7 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     seedh = seed[sl]
     ah = np.broadcast_to(ahead, drawn.shape)[sl]
     rooth = np.broadcast_to(root, drawn.shape)[sl]
-    allowed = Sh & ~coreh
+    allowed = Sh & ~coreh & ah  # never route a new ABS path into the fixed rear body
     root_targets = np.zeros(Sh.shape, bool)
     root_targets[kref] = allowed[kref]
     ABS = reqh.copy()
@@ -509,7 +571,8 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         q = alab == ai
         if q.sum() * H_MM ** 3 < SPECK_MM3 and not np.any(q & seedh):
             continue
-        if not _path_add(ABS, allowed, np.argwhere(q & allowed), np.argwhere(root_targets)):
+        if not _path_add(ABS, allowed, np.argwhere(q & allowed), np.argwhere(root_targets),
+                         radius_mm=path_radius):
             raise InfeasibleNoseError(f"infeasible spatial nose: no structural path for attachment {ai}")
         log("structural path", ai, "ABS", ABS.sum() * H_MM ** 3)
 
@@ -539,7 +602,8 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         q = comps[0][3]
         targets = root_targets | connected
         cost_before = ABS.copy()
-        if not _path_add(ABS, allowed, np.argwhere(q), np.argwhere(targets)):
+        if not _path_add(ABS, allowed, np.argwhere(q), np.argwhere(targets),
+                         radius_mm=path_radius):
             raise InfeasibleNoseError(f"infeasible spatial nose: disconnected ABS component at iteration {iteration}")
         if np.array_equal(cost_before, ABS):
             raise InfeasibleNoseError("infeasible spatial nose: structural path added no material")
@@ -550,7 +614,7 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     mask = np.concatenate([half[:, :0:-1], half], axis=1)
     for clean in range(20):
         foam = drawn & block_ok & ~mask & (ahead | root)
-        fo = opening(foam)
+        fo = opening(foam | fixed, radius_mm=foam_radius) & ahead
         lab, n = components(fo)
         ids = np.unique(lab[root & (lab > 0)])
         ids = ids[ids > 0]
@@ -589,7 +653,7 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     # that cleanup just removed.  Re-open and root-check after every repair
     # pass; rejected foam cells stay ABS so adoption cannot cycle forever.
     for repair_iteration in range(60):
-        fo = opening(keep)
+        fo = opening(keep | fixed, radius_mm=foam_radius) & ahead
         connected_f = root_connection(fo)
         thin_now = keep & ~fo
         thin_now_area = thin_now.sum(axis=(1, 2)) * H_MM * H_MM
@@ -648,7 +712,7 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
             targets = connected_a if connected_a.any() else (root & allowed_full)
             before = abs_full.copy()
             if not _path_add(abs_full, allowed_full, np.argwhere(q),
-                             np.argwhere(targets & allowed_full)):
+                             np.argwhere(targets & allowed_full), radius_mm=path_radius):
                 raise InfeasibleNoseError(
                     f"infeasible spatial nose: no repair path for ABS fragment at iteration {repair_iteration}")
             added = abs_full & ~before
@@ -666,7 +730,8 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
 
     metrics, checks = evaluate_assignment(
         drawn, abs_full, keep, required, seed, att_mask, block_ok,
-        xs, ys, zs, ref, block_front, load)
+        xs, ys, zs, ref, block_front, load,
+        foam_radius_mm=foam_radius, path_radius_mm=path_radius)
     failed = [k for k, ok in checks.items() if not ok]
     if failed:
         raise InfeasibleNoseError("infeasible spatial nose: " + ", ".join(failed), checks, metrics)
@@ -693,8 +758,10 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         "abs_bond": metrics["abs_stress_worst"],
         "tenon": None,
         "tenon_walls_mm": {},
-        "path_radius_mm": PATH_RADIUS_MM,
-        "core_radius_mm": CORE_RADIUS_MM,
+        "path_radius_mm": path_radius,
+        "foam_radius_mm": foam_radius,
+        "core_radius_mm": core_radius,
+        "joint_collar_extra_mm": collar_extra,
         "boolean_overlap_mm": NS.OVERLAP_MM,  # mesh-only; excluded from this base assignment and its masses
         "foam_nose_drawn_cm3": float(metrics["foam_volume_mm3"] / 1e3),
         "abs_nose_drawn_cm3": float(metrics["abs_volume_mm3"] / 1e3),

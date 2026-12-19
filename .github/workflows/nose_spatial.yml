@@ -69,6 +69,10 @@ jobs:
           (for i in 1 2 3 4 5 6; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
           sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 || true
           python -m pip install -q -r requirements.txt
+      - name: Run production planner and geometry smoke
+        run: |
+          python evo_tests/nose_spatial/run_production.py \
+            --output "$RUNNER_TEMP/nose-production"
       - name: Probe recorded cars with production spatial planner
         run: |
           python evo_tests/nose_spatial/candidate_probe.py \
@@ -77,16 +81,77 @@ jobs:
         run: |
           python evo_tests/nose_spatial/wall_path_experiment.py \
             --output "$RUNNER_TEMP/nose-production/wall_path_experiment.json"
-      - name: Run production planner and geometry smoke
-        run: |
-          python evo_tests/nose_spatial/run_production.py \
-            --output "$RUNNER_TEMP/nose-production"
       - name: Upload production smoke artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: nose-production-smoke
           path: ${{ runner.temp }}/nose-production/
+          if-no-files-found: warn
+
+  material-genes:
+    name: Evolvable nose-material operators
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install runtime libraries
+        run: |
+          (for i in 1 2 3 4 5 6; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
+          sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 || true
+          python -m pip install -q -r requirements.txt
+      - name: Compile changed integration modules
+        run: |
+          python -m py_compile car/body/nose_spatial.py car/build/run_car.py \
+            carhybrid/nose_material_genes.py carhybrid/genome.py carhybrid/make_car.py \
+            search/layout/layout_car.py evo_tests/nose_spatial/material_genes_test.py \
+            evo_tests/nose_spatial/render_example.py
+      - name: Test material genes and real evolution operators
+        run: |
+          mkdir -p "$RUNNER_TEMP/nose-material"
+          python -m pytest -q evo_tests/nose_spatial/material_genes_test.py \
+            --junitxml="$RUNNER_TEMP/nose-material/junit.xml"
+      - name: Upload material-gene tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nose-material-genes
+          path: ${{ runner.temp }}/nose-material/
+          if-no-files-found: warn
+
+  legacy-render:
+    name: Rebuilt legacy car with foam and ABS colours
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install runtime libraries
+        run: |
+          (for i in 1 2 3 4 5 6; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
+          sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 || true
+          python -m pip install -q -r requirements.txt
+      - name: Rebuild and render recorded legacy example
+        run: |
+          python evo_tests/nose_spatial/render_example.py \
+            --output "$RUNNER_TEMP/nose-render"
+      - name: Upload verified render
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nose-example-render
+          path: |
+            ${{ runner.temp }}/nose-render/*.png
+            ${{ runner.temp }}/nose-render/*.json
           if-no-files-found: warn
 
   summary:

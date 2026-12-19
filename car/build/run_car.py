@@ -209,7 +209,7 @@ def build_car(a, out: Path, **p4kw):
     return geom, info, asm
 
 
-def _nose_split(a, nk):
+def _nose_split(a, nk, version=2):
     """evo_patches/nose_material.py: the nose's material plan for this car (car/body/nose_split.py), once per run:
     a free-form car with the searches' front wing and a fixed skin (every search build). None: all printed."""
     import os
@@ -222,7 +222,7 @@ def _nose_split(a, nk):
             and getattr(a, "skin_mm", None) is not None):
         import nose_split as nsx
         rear = a.rear_mm if getattr(a, "rear_mm", None) is not None else 56.0      # Ref B + 40
-        plan = nsx.plan(ff, a.x_front, a.W, rear, fj, nk, a.skin_mm)
+        plan = nsx.plan(ff, a.x_front, a.W, rear, fj, nk, a.skin_mm, version=version)
         (Path(a.out) / "nose_split.json").write_text(json.dumps(plan, indent=1, default=float))
         if plan.get("version") == 2:
             log(f"  nose: spatial ABS {plan['abs_nose_drawn_cm3']:.4f} cm3, continuous foam run "
@@ -249,9 +249,18 @@ def part4_kwargs(a) -> dict:
     nk = dict(blend_after_ref_a_mm=1.0, root_scale=1.0, material="ABS", wall_mm=1.0)
     if getattr(a, "nose_json", None):
         nk.update(json.loads(a.nose_json))
+    plan_version = int(nk.pop("plan_version", 2))
+    spatial_keys = ("spatial_foam_radius_mm", "spatial_path_radius_mm",
+                    "spatial_core_radius_mm", "spatial_collar_extra_mm")
+    spatial_kw = {k: nk.pop(k) for k in spatial_keys if k in nk}
+    if plan_version not in (1, 2):
+        raise ValueError(f"unsupported nose plan version: {plan_version}")
+    if plan_version != 2 and spatial_kw:
+        raise ValueError("spatial nose material genes require plan version 2; "
+                         "refusing to drop them in the legacy planar plan")
     kw = {"support": sup, "nose": ns.NoseCone(**nk), "freeform": _freeform(a),
           "supports": not getattr(a, "no_supports", False), "tethers": not getattr(a, "no_tethers", False)}
-    kw["nose_split"] = _nose_split(a, nk)            # evo_patches/nose_material.py
+    kw["nose_split"] = _nose_split(a, dict(nk, **spatial_kw), version=plan_version)  # evo_patches/nose_material.py
     if getattr(a, "tether_json", None):
         kw["tether_offsets_mm"] = tuple(json.loads(a.tether_json))
     if getattr(a, "rear_mm", None) is not None:
