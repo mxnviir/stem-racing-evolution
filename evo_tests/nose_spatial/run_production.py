@@ -365,6 +365,10 @@ def main():
     except Exception as exc:
         report.update(status="error", error=f"{type(exc).__name__}: {exc}",
                       traceback=traceback.format_exc())
+        if getattr(exc, "metrics", None):
+            report["error_metrics"] = exc.metrics
+        if getattr(exc, "checks", None):
+            report["error_checks"] = exc.checks
         (args.output / "production_metrics.json").write_text(
             json.dumps(report, indent=2, default=float))
         raise

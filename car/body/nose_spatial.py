@@ -618,26 +618,79 @@ def _signed_distance_mm(mask):
 
 
 def _mesh_from_field(field, xs, ys, zs):
-    """Marching cubes in mm, using the same orientation and padding as the planar builder."""
+    """Marching cubes in mm without welding away degenerate-isosurface topology.
+
+    Rule-cap planes can put samples exactly on phi=0.  Those samples are outside
+    in the packed assignment (phi < 0), so move only exact zeros a negligible
+    distance to the same, positive side before extraction.  In particular, do
+    not flip their material classification or smooth the drawn exterior here.
+    """
     import trimesh
     from skimage import measure
-    padded = np.pad(np.asarray(field, dtype=float), 1, constant_values=1.0)
-    vertices, faces, _normals, _values = measure.marching_cubes(
-        padded, 0.0, spacing=(H_MM, H_MM, H_MM))
+    field = np.array(field, dtype=float, copy=True)
+    diagnostics = {
+        "shape": list(field.shape),
+        "finite_samples": int(np.isfinite(field).sum()),
+        "negative_samples": int((field < 0).sum()),
+        "zero_samples": int((field == 0).sum()),
+        "field_min_mm": float(np.nanmin(field)),
+        "field_max_mm": float(np.nanmax(field)),
+    }
+    if not np.all(np.isfinite(field)) or not np.any(field < 0):
+        raise InfeasibleNoseError(
+            "infeasible spatial nose: material field has no finite closed interior",
+            metrics=diagnostics)
+    # At mm-scale float32 manifold coordinates, a smaller nudge can still weld
+    # the interpolated vertex back onto its grid neighbour.
+    field[field == 0.0] = H_MM * 1e-3
+    padded = np.pad(field, 1, constant_values=1.0)
+    try:
+        vertices, faces, _normals, _values = measure.marching_cubes(
+            padded, 0.0, spacing=(H_MM, H_MM, H_MM))
+    except Exception as exc:
+        raise InfeasibleNoseError(
+            "infeasible spatial nose: marching cubes failed: " + str(exc),
+            metrics=diagnostics) from exc
     vertices = vertices - H_MM + np.array([xs[0], ys[0], zs[0]])
-    mesh = trimesh.Trimesh(vertices, faces[:, ::-1], process=True)
+    # skimage already shares marching-cubes vertices.  trimesh process=True can
+    # weld distinct near-zero intersections and open the very holes we must reject.
+    mesh = trimesh.Trimesh(vertices, faces[:, ::-1], process=False)
     if mesh.volume < 0:
         mesh.invert()
+    diagnostics.update({
+        "vertices": int(len(mesh.vertices)), "faces": int(len(mesh.faces)),
+        "watertight": bool(mesh.is_watertight),
+        "winding_consistent": bool(mesh.is_winding_consistent),
+        "volume_mm3": float(mesh.volume),
+    })
     if not len(mesh.faces) or not mesh.is_volume:
-        raise InfeasibleNoseError("infeasible spatial nose: material field did not make a closed volume")
+        raise InfeasibleNoseError(
+            "infeasible spatial nose: material field did not make a closed volume",
+            metrics=diagnostics)
+    mesh.metadata["nose_spatial_field"] = diagnostics
     return mesh
 
 
 def _manifold_mm(mesh):
     import manifold3d as mf
-    return mf.Manifold(mf.Mesh(
+    M = mf.Manifold(mf.Mesh(
         vert_properties=np.asarray(mesh.vertices, dtype=np.float32),
         tri_verts=np.asarray(mesh.faces, dtype=np.uint32)))
+    if M.status() != mf.Error.NoError or M.is_empty() or M.volume() <= 0:
+        raise InfeasibleNoseError(
+            "infeasible spatial nose: invalid manifold after float32 conversion",
+            metrics={"status": str(M.status()), "empty": bool(M.is_empty()),
+                     "volume_mm3": float(M.volume()),
+                     "field": dict(mesh.metadata.get("nose_spatial_field", {}))})
+    # The established planar builder uses the same 0.01 mm cleanup to keep
+    # float32/STL-scale edges closed through subsequent Boolean operations.
+    M = M.simplify(0.01)
+    if M.status() != mf.Error.NoError or M.is_empty() or M.volume() <= 0:
+        raise InfeasibleNoseError(
+            "infeasible spatial nose: manifold cleanup did not preserve a closed solid",
+            metrics={"status": str(M.status()), "empty": bool(M.is_empty()),
+                     "volume_mm3": float(M.volume())})
+    return M
 
 
 def drawn_field(ff, p):
