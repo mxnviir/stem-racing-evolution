@@ -933,7 +933,8 @@ def _checked_material(M, name):
 
 def material_manifold(ff, p, printed=False):
     name = "print" if printed else "base ABS"
-    M = (drawn_manifold(ff, p) ^ material_clip_manifold(p, printed=printed)) ^ _ahead_clip_box(p)
+    drawn = drawn_manifold(ff, p) ^ _ahead_clip_box(p)
+    M = drawn ^ material_clip_manifold(p, printed=printed)
     return _checked_material(M, name)
 
 
