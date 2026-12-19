@@ -889,19 +889,27 @@ def drawn_manifold(ff, p):
 def material_clip_manifold(p, printed=False):
     """A clip solid for the base ABS or its mesh-only print overlap.
 
-    Every cell outside the drawn shape belongs to the clip.  Consequently the
-    subsequent intersection with drawn_manifold gets its exterior exclusively
-    from smooth drawn_phi; only internal foam/ABS boundaries come from the mask.
+    Every cell outside the drawn shape ahead of Ref A belongs to the clip, so
+    the intersection with drawn_manifold gets its exterior exclusively from smooth
+    drawn_phi; only internal foam/ABS boundaries come from the mask.  Cells at
+    or behind Ref A are fixed rear-body context and must never enter the clip.
     """
     xs, ys, zs, drawn, _foam, abs_mask = decode_material_mask(p)
+    ahead = (xs < float(p["ref_a_mm"]))[:, None, None]
     if printed:
         distance = ndimage.distance_transform_edt(~abs_mask) * H_MM
         overlap = float(p.get("boolean_overlap_mm", NS.OVERLAP_MM))
-        clip = (distance <= overlap) | abs_mask | ~drawn
+        clip = ((distance <= overlap) | abs_mask | ~drawn) & ahead
     else:
-        clip = abs_mask | ~drawn
+        clip = (abs_mask | ~drawn) & ahead
     field = _signed_distance_mm(clip)
     return _manifold_mm(_mesh_from_field(field, xs, ys, zs))
+
+
+def _ahead_clip_box(p):
+    """Exact half-space ending at Ref A so the rear-body context never leaks into ABS."""
+    ref = float(p["ref_a_mm"])
+    return NS._cube(-500.0, ref, -500.0, 500.0, -500.0, 500.0)
 
 
 def _checked_material(M, name):
@@ -925,13 +933,13 @@ def _checked_material(M, name):
 
 def material_manifold(ff, p, printed=False):
     name = "print" if printed else "base ABS"
-    M = drawn_manifold(ff, p) ^ material_clip_manifold(p, printed=printed)
+    M = (drawn_manifold(ff, p) ^ material_clip_manifold(p, printed=printed)) ^ _ahead_clip_box(p)
     return _checked_material(M, name)
 
 
 def material_meshes(ff, p):
     """Return base ABS and print manifolds in mm plus auditable mesh metrics."""
-    drawn = drawn_manifold(ff, p)
+    drawn = drawn_manifold(ff, p) ^ _ahead_clip_box(p)
     base, base_report = _checked_material(drawn ^ material_clip_manifold(p, False), "base ABS")
     printed, print_report = _checked_material(drawn ^ material_clip_manifold(p, True), "print")
     if printed.volume() + 1e-6 < base.volume():
