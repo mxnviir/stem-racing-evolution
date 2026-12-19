@@ -355,6 +355,8 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
         "foam_outside_block_mm3": float(foam_outside_block.sum() * h ** 3),
         "foam_thin_volume_mm3": float(thin_foam.sum() * h ** 3),
         "foam_thin_max_section_area_mm2": float(thin_area.max()) if thin_area.size else 0.0,
+        "foam_thin_area_by_x_mm2": {f"{float(xs[k]):.3f}": float(value)
+                                    for k, value in enumerate(thin_area) if value > 0},
         "block_front_mm": float(block_front),
         "layout_reserve_available_mm": float(ref - block_front),
         "ref_a_mm": float(ref), "load_at_mm": list(load),
@@ -575,14 +577,11 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     adopted = 0.0
     bridged = 0.0
 
-    def main_root_connection(mask):
-        """Select one deterministic root component; join every other island."""
+    def root_connection(mask):
+        """Root-band connectivity during repair; final evaluation requires one component."""
         lab, _n = components(mask)
         ids = np.unique(lab[root & (lab > 0)])
         ids = ids[ids > 0]
-        if len(ids) > 1:
-            sizes = ndimage.sum(mask, lab, index=ids)
-            ids = np.asarray([ids[int(np.argmax(sizes))]])
         return np.isin(lab, ids) if len(ids) else np.zeros(mask.shape, bool)
 
     # Foam cleanup and ABS fragment repair are one coupled problem.  In
@@ -591,15 +590,23 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     # pass; rejected foam cells stay ABS so adoption cannot cycle forever.
     for repair_iteration in range(60):
         fo = opening(keep)
-        connected_f = main_root_connection(fo)
+        connected_f = root_connection(fo)
         thin_now = keep & ~fo
         thin_now_area = thin_now.sum(axis=(1, 2)) * H_MM * H_MM
         significant_now = thin_now & (thin_now_area > NS.THIN_TOL_MM2)[:, None, None]
         extra = (keep & ~connected_f) | significant_now | (keep & ~block_ok)
-        if np.any(extra & ~edit_ahead):
+        rear_extra = extra & ~edit_ahead
+        if rear_extra.any():
+            rear_by_x = {f"{float(xs[k]):.3f}": float(rear_extra[k].sum() * H_MM ** 3)
+                         for k in range(len(xs)) if rear_extra[k].any()}
             raise InfeasibleNoseError(
                 "infeasible spatial nose: foam repair would change the body behind Ref A",
-                metrics={"rear_foam_repair_mm3": float((extra & ~edit_ahead).sum() * H_MM ** 3)})
+                metrics={"repair_iteration": repair_iteration,
+                         "rear_foam_repair_mm3": float(rear_extra.sum() * H_MM ** 3),
+                         "rear_foam_repair_by_x_mm3": rear_by_x,
+                         "ahead_foam_repair_mm3": float((extra & edit_ahead).sum() * H_MM ** 3),
+                         "abs_volume_mm3": float(abs_full.sum() * H_MM ** 3),
+                         "foam_volume_mm3": float(keep.sum() * H_MM ** 3)})
         if extra.any():
             foam_rejected |= extra
             keep &= ~extra
@@ -612,7 +619,7 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         # With no extra cells, keep is exactly the opened root-connected foam.
         # Only tiny, unprotected, in-block fragments may be adopted, and only
         # through face contact.  Every other fragment needs a real ABS path.
-        connected_a = main_root_connection(abs_full)
+        connected_a = root_connection(abs_full)
         disconnected = abs_full & ~connected_a
         if not disconnected.any():
             break
@@ -635,7 +642,7 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         # Recompute connectivity after each path: one path can absorb several
         # old fragments, and must not cause redundant material to be added.
         for q in deferred:
-            connected_a = main_root_connection(abs_full)
+            connected_a = root_connection(abs_full)
             if np.any(q & connected_a):
                 continue
             targets = connected_a if connected_a.any() else (root & allowed_full)
