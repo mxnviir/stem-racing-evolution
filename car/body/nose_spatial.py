@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import math
 import zlib
 
@@ -76,6 +77,27 @@ def _unpack_bits(encoded, expected_sha, shape):
     return bits.reshape(tuple(shape)).astype(bool)
 
 
+MASK_IDENTITY_FIELDS = (
+    "version", "h_mm", "origin_mm", "full_shape", "half_shape",
+    "compression", "bitorder", "mirror",
+    "drawn", "drawn_sha256", "foam", "foam_sha256", "abs", "abs_sha256",
+)
+
+
+def material_mask_digest(p):
+    """SHA-256 identity of the complete grid and drawn/foam/ABS assignment."""
+    m = p.get("material_mask", p)
+    digest = hashlib.sha256()
+    for key in MASK_IDENTITY_FIELDS:
+        if key not in m:
+            raise ValueError(f"nose material mask lacks identity field {key}")
+        encoded = json.dumps(m[key], sort_keys=True, separators=(",", ":")).encode("utf-8")
+        digest.update(key.encode("utf-8"))
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+    return digest.hexdigest()
+
+
 def pack_material_mask(xs, ys, zs, drawn, foam, abs_mask):
     """Bit-pack the deterministic full grid, storing only its +y half."""
     if not np.allclose(ys, -ys[::-1]):
@@ -100,6 +122,7 @@ def pack_material_mask(xs, ys, zs, drawn, foam, abs_mask):
         encoded, sha = _pack_bits(array[half])
         out[name] = encoded
         out[name + "_sha256"] = sha
+    out["assignment_sha256"] = material_mask_digest(out)
     return out
 
 
@@ -115,6 +138,10 @@ def decode_material_mask(p):
     half_shape = tuple(int(v) for v in m["half_shape"])
     if full_shape[1] != 2 * half_shape[1] - 1:
         raise ValueError("invalid mirrored mask shape")
+    # Early experimental plans had no composite field and remain readable;
+    # newly packed plans verify it, and production legality requires it in assembly info.
+    if "assignment_sha256" in m and material_mask_digest(m) != m["assignment_sha256"]:
+        raise ValueError("nose material mask composite checksum mismatch")
     arrays = []
     for name in ("drawn", "foam", "abs"):
         half = _unpack_bits(m[name], m[name + "_sha256"], half_shape)
@@ -748,15 +775,15 @@ def _checked_material(M, name):
 
 def material_manifold(ff, p, printed=False):
     name = "print" if printed else "base ABS"
-    M = drawn_manifold(ff, p) & material_clip_manifold(p, printed=printed)
+    M = drawn_manifold(ff, p) ^ material_clip_manifold(p, printed=printed)
     return _checked_material(M, name)
 
 
 def material_meshes(ff, p):
     """Return base ABS and print manifolds in mm plus auditable mesh metrics."""
     drawn = drawn_manifold(ff, p)
-    base, base_report = _checked_material(drawn & material_clip_manifold(p, False), "base ABS")
-    printed, print_report = _checked_material(drawn & material_clip_manifold(p, True), "print")
+    base, base_report = _checked_material(drawn ^ material_clip_manifold(p, False), "base ABS")
+    printed, print_report = _checked_material(drawn ^ material_clip_manifold(p, True), "print")
     if printed.volume() + 1e-6 < base.volume():
         raise InfeasibleNoseError("infeasible spatial nose: print overlap removed base ABS material")
     overlap_only = float((printed - base).volume())
@@ -770,7 +797,7 @@ def cut_body(half_m, p, ff):
     if ff is None:
         raise ValueError("spatial cut_body requires the freeform associated with the plan")
     base, report = material_manifold(ff, p, printed=False)
-    abs_half = base & NS._cube(-500.0, 500.0, 0.0, 500.0, -500.0, 500.0)
+    abs_half = base ^ NS._cube(-500.0, 500.0, 0.0, 500.0, -500.0, 500.0)
     body = NS._man(half_m)
     cut = body - abs_half
     removed = float(body.volume() - cut.volume())
@@ -792,7 +819,7 @@ def printed_nose(ff, p, tenon_half_m=None):
     if tenon_half_m is not None:
         raise ValueError("version-2 spatial noses do not accept a planar tenon")
     M, report = material_manifold(ff, p, printed=True)
-    half = M & NS._cube(-500.0, 500.0, 0.0, 500.0, -500.0, 500.0)
+    half = M ^ NS._cube(-500.0, 500.0, 0.0, 500.0, -500.0, 500.0)
     full_out = NS._closed(M)
     half_out = NS._closed(half)
     full_out.metadata["nose_spatial_print"] = dict(report)
@@ -804,7 +831,7 @@ def printed_mass_com(half_m, p, rho_g_cm3, shell_wall_mm=None):
     """Solid base-ABS mass, excluding the Boolean-only overlap; pylons are weighed separately."""
     if shell_wall_mm is not None:
         raise ValueError("version-2 spatial ABS load paths are solid; shell weighting is legacy-v1 only")
-    M = NS._man(half_m) & material_clip_manifold(p, printed=False)
+    M = NS._man(half_m) ^ material_clip_manifold(p, printed=False)
     volume = float(M.volume())
     if volume <= 1e-9:
         raise InfeasibleNoseError("infeasible spatial nose: base-ABS mass clip is empty")

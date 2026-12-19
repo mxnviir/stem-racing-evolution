@@ -47,9 +47,73 @@ def main():
                        ROOT / "car/build/run_car.py",
                        ROOT / "car/build/legality.py",
                        ROOT / "car/parts/assembly.py",
-                       ROOT / "car/parts/joints.py", Path(__file__)):
+                       ROOT / "car/parts/joints.py",
+                       ROOT / "search/layout/layout_genes.py",
+                       ROOT / "search/layout/layout_car.py",
+                       ROOT / "carhybrid/genome.py", Path(__file__)):
             py_compile.compile(str(source), doraise=True)
         report["compiled_integration_modules"] = True
+
+        # Layout decoding keeps its legacy mm mapping, but new builds must reject
+        # a full-block tail before subprocess or body geometry is reached.
+        assert LG.NOSE_LAYOUT_RESERVE_MM == nsp.LAYOUT_RESERVE_MM
+        assert LG.rear_range(120.0) == (36.0, 87.0)
+        assert LG.legal_rear_range(120.0) == (36.0, 82.25)
+        full_block_x = LG.x_of(W=120.0, rear=87.0)
+        full_block = LG.decode(full_block_x)
+        assert full_block["rear"] == 87.0
+        assert full_block["legacy_layout_legal"] is True
+        assert full_block["legal_layout"] is False
+        assert full_block["nose_layout_reserve_available_mm"] == 0.0
+        assert LG.layout_reserve_available_mm(138.0, 63.75) == 5.25
+        team = LG.decode(LG.x_default())
+        assert team["W"] == 138.0 and team["rear"] == 63.8
+        assert team["legal_layout"] is True
+        assert abs(team["nose_layout_reserve_available_mm"] - 5.2) <= 1e-9
+        grid_layouts = LG.legal_layouts(5.0)
+        assert grid_layouts and all(LG.layout_legal(*q) for q in grid_layouts)
+        assert all(LG.layout_reserve_available_mm(W, rear) >= nsp.LAYOUT_RESERVE_MM - 1e-9
+                   for W, rear, _halo in grid_layouts)
+
+        import layout_car as LC
+        original_run = LC.subprocess.run
+        def no_subprocess(*_args, **_kwargs):
+            raise AssertionError("illegal layout reached subprocess.run")
+        LC.subprocess.run = no_subprocess
+        try:
+            rejected = LC.build(full_block_x, args.output / "rejected-layout")
+        finally:
+            LC.subprocess.run = original_run
+        assert rejected["legal"] is False
+        assert rejected["failed"] == ["spatial_nose_layout_reserve"]
+        assert rejected["build_s"] == 0.0
+        assert "no build started" in rejected["why"]
+        assert not (args.output / "rejected-layout" / "run_car.log").exists()
+
+        import genome as hybrid_genome
+        original_body_of = hybrid_genome.body_of
+        def no_body_geometry(*_args, **_kwargs):
+            raise AssertionError("illegal layout reached body_of")
+        hybrid_genome.body_of = no_body_geometry
+        try:
+            viable, viability_info = hybrid_genome.viability(
+                {"genes": full_block_x.tolist(), "shape": {}, "body": {}})
+        finally:
+            hybrid_genome.body_of = original_body_of
+        assert viable is False and viability_info["legal_layout"] is False
+        assert viability_info["legacy_layout_legal"] is True
+        assert viability_info["nose_layout_reserve_available_mm"] == 0.0
+        report["layout_integration"] = {
+            "reserve_mm": nsp.LAYOUT_RESERVE_MM,
+            "full_block_decoded_rear_mm": full_block["rear"],
+            "full_block_legacy_legal": full_block["legacy_layout_legal"],
+            "full_block_spatial_legal": full_block["legal_layout"],
+            "team_decoded_rear_mm": team["rear"],
+            "team_reserve_available_mm": team["nose_layout_reserve_available_mm"],
+            "legal_grid_layouts": len(grid_layouts),
+            "subprocess_rejection": True,
+            "viability_rejection_before_body": True,
+        }
 
         # A zero-reserve layout must fail before geometry or any ABS fallback.
         try:
@@ -134,6 +198,7 @@ def main():
         report["mask_sampling"] = True
 
         tampered = copy.deepcopy(p1)
+        del tampered["material_mask"]["assignment_sha256"]  # early experimental-plan compatibility path
         tampered["material_mask"]["drawn_sha256"] = "0" * 64
         try:
             nsp.decode_material_mask(tampered)
@@ -142,6 +207,22 @@ def main():
             report["checksum_rejection"] = True
         else:
             raise AssertionError("tampered mask checksum was accepted")
+
+        # Swap two complete payload/checksum pairs: each individual checksum is
+        # valid, the drawn hash is unchanged, and only the composite identity catches it.
+        swapped = copy.deepcopy(p1)
+        sm = swapped["material_mask"]
+        sm["foam"], sm["abs"] = sm["abs"], sm["foam"]
+        sm["foam_sha256"], sm["abs_sha256"] = sm["abs_sha256"], sm["foam_sha256"]
+        assert sm["drawn_sha256"] == p1["material_mask"]["drawn_sha256"]
+        try:
+            nsp.decode_material_mask(swapped)
+        except ValueError as exc:
+            assert "composite checksum" in str(exc)
+            report["composite_checksum_rejection"] = True
+        else:
+            raise AssertionError("material swap with valid individual checksums was accepted")
+        report["material_mask_digest"] = nsp.material_mask_digest(p1)
 
         # Execute the real mesh integration. Memoization only avoids rebuilding the
         # same immutable manifolds in several functions; every production code path runs.
@@ -205,7 +286,7 @@ def main():
             root = ns._cube(ref - 1.0, ref + 5.0, -20.0, 20.0, -5.0, 30.0)
             mock_full = drawn_M + root
             half_box = ns._cube(-500.0, 500.0, 0.0, 500.0, -500.0, 500.0)
-            mock_half_M = mock_full & half_box
+            mock_half_M = mock_full ^ half_box
             mock_half = ns._closed(mock_half_M)
             foam_half, tenon = nsp.cut_body(mock_half, p1, ff)
             assert tenon is None
@@ -222,7 +303,7 @@ def main():
 
             # This is joints.py's surface-bonded operation: print minus clean foam.
             # The result must be base ABS only; the 0.3 mm construction overlap is gone.
-            base_half = base & half_box
+            base_half = base ^ half_box
             final_abs = ns._man(print_parts["nose"]) - ns._man(foam_half)
             abs_missing = float((base_half - final_abs).volume())
             abs_extra = float((final_abs - base_half).volume())
@@ -328,7 +409,8 @@ def main():
         plan_path.write_text(json.dumps(p1, indent=2, default=float, allow_nan=False))
         asm = {"info": {"nose_split": {
             "version": 2, "ref_a_mm": p1["ref_a_mm"],
-            "material_mask_sha256": p1["material_mask"]["drawn_sha256"]}}}
+            "material_mask_sha256": nsp.material_mask_digest(p1),
+            "material_mask_drawn_sha256": p1["material_mask"]["drawn_sha256"]}}}
         foam_full = mock_full - base
         touching_print = printed - foam_full
         legality_report = {}
@@ -347,6 +429,14 @@ def main():
             bad_path, prefix="tampered")
         assert not bad_checks["tampered_plan"]["pass"], bad_checks
         legality_report["tampered_rejection"] = bad_checks
+        bad_asm = copy.deepcopy(asm)
+        bad_asm["info"]["nose_split"]["material_mask_sha256"] = p1["material_mask"]["drawn_sha256"]
+        identity_checks = legality.spatial_nose_checks(
+            bad_asm, ns._tm(foam_full, scale=1.0), ns._tm(printed, scale=1.0),
+            plan_path, prefix="identity")
+        assert not identity_checks["identity_plan"]["pass"], identity_checks
+        assert "complete material assignment" in identity_checks["identity_plan"]["note"]
+        legality_report["identity_rejection"] = identity_checks
         report["legality"] = legality_report
 
         (args.output / "production_plan.json").write_text(

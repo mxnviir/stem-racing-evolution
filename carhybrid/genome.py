@@ -723,9 +723,19 @@ def viability(g, evo=None):
     builder(evo)
     import component_contract as cc
     import layout_genes as LG
+    d = LG.decode(np.asarray(g["genes"], float), g.get("shape") or None)
+    if not d["legal_layout"]:
+        available = float(d["nose_layout_reserve_available_mm"])
+        required = float(d["nose_layout_reserve_required_mm"])
+        why = (f"spatial nose layout has {available:.3f} mm ahead of Ref A inside the design block; "
+               f"{required:.2f} mm required")
+        return False, {"legal_layout": False,
+                       "legacy_layout_legal": bool(d["legacy_layout_legal"]),
+                       "nose_layout_reserve_available_mm": available,
+                       "nose_layout_reserve_required_mm": required,
+                       "ref_a_mm": round(float(d["x_front"]) - 16.0, 2), "why": [why]}
     import nose_split as nsx
     from scipy import ndimage
-    d = LG.decode(np.asarray(g["genes"], float), g.get("shape") or None)
     ff = body_of(g, evo)
     ref_a = float(cc.ref_plane_A(d["x_front"]))
     h = VIABLE_H_MM

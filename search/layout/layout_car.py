@@ -81,6 +81,13 @@ def build(x, out: Path, timeout_s=3600, lattice: dict | None = None, support: di
         d["freeform"] = freeform
     rec = {"genes": [float(v) for v in np.clip(x, 0, 1)], "layout": {k: d[k] for k in ("W", "rear", "halo_rear", "x_front", "d_halo")},
            "decoded": d, "legal": False, "lattice": lattice, "shape": dict(shape or {})}
+    if not d["legal_layout"]:
+        rec.update(
+            failed=["spatial_nose_layout_reserve"], build_s=0.0,
+            why=(f"infeasible spatial nose layout: {d['nose_layout_reserve_available_mm']:.3f} mm "
+                 f"ahead of Ref A inside the design block; {d['nose_layout_reserve_required_mm']:.2f} mm "
+                 "required; no build started"))
+        return _save(out, rec)
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT / "car/parts"), os.environ.get("PYTHONPATH", "")]))
     t0 = time.time()
     with open(out / "run_car.log", "w") as log:

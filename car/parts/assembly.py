@@ -492,6 +492,7 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
                       printed_g=parts_mass["nose"][0] * 1e3,
                       printed_com_mm=[v * 1e3 for v in parts_mass["nose"][1]])
         if _is_spatial_split(nose_split):
+            import nose_spatial as nsp
             m = nose_split.get("metrics") or {}
             # The full packed assignment stays in nose_split.json, not duplicated in assembly.json.
             info["nose_split"] = dict(
@@ -506,7 +507,8 @@ def build(W_mm: float, x_front_mm: float, d_halo_mm: float, body_half_stl: str,
                 layout_reserve_available_mm=m.get("layout_reserve_available_mm"),
                 referee_block=nose_split.get("referee_block"),
                 material_mask_version=(nose_split.get("material_mask") or {}).get("version"),
-                material_mask_sha256=(nose_split.get("material_mask") or {}).get("drawn_sha256"),
+                material_mask_sha256=nsp.material_mask_digest(nose_split),
+                material_mask_drawn_sha256=(nose_split.get("material_mask") or {}).get("drawn_sha256"),
                 **common)
         else:
             info["nose_split"] = dict(nose_split, **common)

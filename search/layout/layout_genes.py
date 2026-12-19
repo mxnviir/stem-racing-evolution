@@ -2,7 +2,8 @@
 
 Every parameter whose mode is "evolve" is one gene in [0, 1] (CMA works on that cube, lo..hi);
 "fixed" ones are held at their value. `decode` turns a gene vector into everything Parts 1-5
-build from. The LAYOUT (W, rear, halo_rear) is decoded so every vector is a legal layout, and
+build from. Legacy LAYOUT (W, rear, halo_rear) decoding is preserved; legal_layout reports the new
+spatial-nose reserve, and
 `legal_layouts` lists every legal layout on a grid: the space the search moves in.
 
 Layout, mm, x from the nose tip (car frame of Parts 1-5):
@@ -41,6 +42,7 @@ LO = np.array([p["lo"] for p in GENES], float)
 HI = np.array([p["hi"] for p in GENES], float)
 DIM = len(GENES)
 BLOCK_MM = 223.0
+NOSE_LAYOUT_RESERVE_MM = 4.75       # must equal nose_spatial.LAYOUT_RESERVE_MM (Actions cross-check)
 CARGO_LEN_MM, CARGO_Z_BASE_MM = 60.0, 14.0
 
 
@@ -50,23 +52,41 @@ def rear_range(W):
     return BY["rear"]["lo"], min(BY["rear"]["hi"], BLOCK_MM - 16.0 - W)
 
 
+def legal_rear_range(W):
+    """Rear range for NEW spatial-nose layouts; rear_range() remains the legacy gene decoder."""
+    lo, hi = rear_range(W)
+    return lo, min(hi, BLOCK_MM - 16.0 - W - NOSE_LAYOUT_RESERVE_MM)
+
+
+def layout_reserve_available_mm(W, rear):
+    """Ref A to the design block front: 207 - W - rear, independent of nose length."""
+    return BLOCK_MM - 16.0 - W - rear
+
+
 def halo_rear_range(W, rear):
     """(lo, hi]: legal halo pocket front -> rear face distances for this W and rear."""
     return max(rear + 50.0, 102.0), W + rear
 
 
-def layout_legal(W, rear, halo_rear) -> bool:
+def legacy_layout_legal(W, rear, halo_rear) -> bool:
+    """The original block/halo rules, without the new spatial-nose reserve."""
     lo, hi = halo_rear_range(W, rear)
     rlo, rhi = rear_range(W)
     return (BY["W"]["lo"] <= W <= BY["W"]["hi"] and rlo <= rear <= rhi + 1e-9
             and lo < halo_rear <= hi + 1e-9 and 16.0 + W + rear <= BLOCK_MM + 1e-9)
 
 
+def layout_legal(W, rear, halo_rear) -> bool:
+    rlo, rhi = legal_rear_range(W)
+    return (legacy_layout_legal(W, rear, halo_rear) and rlo <= rear <= rhi + 1e-9
+            and layout_reserve_available_mm(W, rear) >= NOSE_LAYOUT_RESERVE_MM - 1e-9)
+
+
 def legal_layouts(step=1.0):
-    """Every legal (W, rear, halo_rear) on a `step` mm grid."""
+    """Every spatial-nose-legal (W, rear, halo_rear) on a `step` mm grid."""
     out = []
     for W in np.arange(BY["W"]["lo"], BY["W"]["hi"] + 1e-9, step):
-        for r in np.arange(rear_range(W)[0], rear_range(W)[1] + 1e-9, step):
+        for r in np.arange(legal_rear_range(W)[0], legal_rear_range(W)[1] + 1e-9, step):
             lo, hi = halo_rear_range(W, r)
             for h in np.arange(np.floor(lo / step) * step + step, hi + 1e-9, step):
                 if layout_legal(W, r, h):
@@ -112,7 +132,8 @@ def x_of(**values):
 
 
 def decode(x, shape=None) -> dict:
-    """[0, 1]^DIM (clipped) -> layout + Part 1 / Part 4 parameters. Always a legal layout.
+    """[0, 1]^DIM (clipped) -> layout + Part 1 / Part 4 parameters.
+    Legacy rear-gene millimetres are preserved; legal_layout separately reports the spatial-nose reserve.
     shape: {name: value} of "shape" parameters (the wings' shapes, their supports, the wheel supports) that override
     the catalogue's values, each clipped to its range (carhybrid/genome.py carries them; owner 2026-11-29)."""
     x = np.clip(np.asarray(x, float), 0.0, 1.0)
@@ -168,9 +189,15 @@ def decode(x, shape=None) -> dict:
              "prefer": True}
     tethers = (float(v["tether_front"]), float(v["tether_rear"]))
     support = support_design(v)
+    reserve_available = float(layout_reserve_available_mm(W, rear))
+    legacy_ok = bool(legacy_layout_legal(W, rear, halo_rear))
+    spatial_ok = bool(layout_legal(W, rear, halo_rear))
     out = dict(W=W, rear=rear, halo_rear=halo_rear, x_front=x_front, d_halo=round(d_halo, 2),
                s_x0u=s_x0u, s_x1u=s_x1u, body=body, nose=nose, fwing=fwing, rwing=rwing, cargo=cargo,
-               tethers=tethers, support=support, skin_mm=float(v["skin_mm"]), legal_layout=layout_legal(W, rear, halo_rear))
+               tethers=tethers, support=support, skin_mm=float(v["skin_mm"]), legal_layout=spatial_ok,
+               legacy_layout_legal=legacy_ok,
+               nose_layout_reserve_required_mm=float(NOSE_LAYOUT_RESERVE_MM),
+               nose_layout_reserve_available_mm=reserve_available)
     ff = organic_freeform(out)
     if ff is not None:
         out["freeform"] = ff
@@ -315,6 +342,21 @@ if __name__ == "__main__":
           f"(W {BY['W']['lo']}-{BY['W']['hi']}, rear {BY['rear']['lo']}-{BY['rear']['hi']}); 2 mm grid {len(legal_layouts(2.0))}")
     d = decode(x_default())
     print({k: d[k] for k in ("W", "rear", "halo_rear", "x_front", "d_halo", "cargo", "legal_layout")})
+    # Legacy genes keep their old millimetre meaning, including full-block tails.
+    full_block = decode(x_of(W=120.0, rear=87.0))
+    assert full_block["W"] == 120.0 and full_block["rear"] == 87.0
+    assert full_block["legacy_layout_legal"] is True
+    assert full_block["legal_layout"] is False
+    assert full_block["nose_layout_reserve_available_mm"] == 0.0
+    assert layout_reserve_available_mm(138.0, 63.75) == 5.25
+    team_halo = halo_rear_range(138.0, 63.75)[0] + 0.5
+    assert layout_legal(138.0, 63.75, team_halo)
+
     rng = np.random.default_rng(0)
-    assert all(decode(rng.random(DIM))["legal_layout"] for _ in range(2000)), "decode left the legal set"
-    print("2000 random vectors: all legal layouts")
+    random_decodes = [decode(rng.random(DIM)) for _ in range(2000)]
+    assert all(d["legacy_layout_legal"] for d in random_decodes), "legacy decode changed"
+    assert any(not d["legal_layout"] for d in random_decodes), "reserve rejection was not exercised"
+    assert all(d["legal_layout"] == (d["legacy_layout_legal"] and
+               d["nose_layout_reserve_available_mm"] >= NOSE_LAYOUT_RESERVE_MM - 1e-9)
+               for d in random_decodes)
+    print("2000 random vectors: legacy decoding preserved; spatial reserve violations explicit")

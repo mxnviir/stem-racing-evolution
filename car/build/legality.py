@@ -267,8 +267,10 @@ def spatial_nose_checks(assembly: dict, body_mm, nose_mm, plan_path, prefix="nos
             problems.append("version 2 must not contain a planar cut or tenon")
         if info.get("version") != 2:
             problems.append("assembly info is not version 2")
-        if info.get("material_mask_sha256") != p["material_mask"]["drawn_sha256"]:
-            problems.append("assembly info names a different packed mask")
+        if info.get("material_mask_sha256") != nsp.material_mask_digest(p):
+            problems.append("assembly info names a different complete material assignment")
+        if info.get("material_mask_drawn_sha256") != p["material_mask"]["drawn_sha256"]:
+            problems.append("assembly info names a different drawn mask")
         if not math.isclose(float(info.get("ref_a_mm", float("nan"))), float(p["ref_a_mm"]), abs_tol=1e-9):
             problems.append("assembly info names a different Ref A")
         ahead = (xs < float(p["ref_a_mm"]))[:, None, None]
