@@ -7,6 +7,10 @@ on:
         description: Branch containing the spatial-nose experiment
         required: true
         default: claude/nose-spatial-actions
+      mode:
+        description: Workflow mode (full or fast-diag)
+        required: false
+        default: full
 
 concurrency:
   group: nose-spatial-${{ github.ref }}
@@ -16,8 +20,38 @@ permissions:
   contents: read
 
 jobs:
+  diagnose-slivers:
+    name: Diagnose spatial mesh slivers
+    if: github.event.inputs.mode == 'fast-diag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install runtime libraries
+        run: |
+          (for i in 1 2 3 4 5 6; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
+          sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 || true
+          python -m pip install -q -r requirements.txt
+      - name: Run sliver diagnostic
+        run: |
+          python evo_tests/nose_spatial/diagnose_slivers.py \
+            --output "$RUNNER_TEMP/sliver-diag"
+      - name: Upload sliver diagnostic
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nose-sliver-diag
+          path: ${{ runner.temp }}/sliver-diag/
+          if-no-files-found: warn
+
   case:
     name: "radius ${{ matrix.radius }} mm / core ${{ matrix.core }} mm"
+    if: github.event.inputs.mode != 'fast-diag'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -55,6 +89,7 @@ jobs:
 
   production-smoke:
     name: Production SHORT planner + geometry smoke
+    if: github.event.inputs.mode != 'fast-diag'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -92,6 +127,7 @@ jobs:
 
   material-genes:
     name: Evolvable nose-material operators
+    if: github.event.inputs.mode != 'fast-diag'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -138,6 +174,7 @@ jobs:
 
   legacy-render:
     name: Rebuilt legacy car with foam and ABS colours
+    if: github.event.inputs.mode != 'fast-diag'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -168,7 +205,7 @@ jobs:
 
   summary:
     name: Select minimum-ABS feasible case
-    if: always()
+    if: always() && github.event.inputs.mode != 'fast-diag'
     needs: [case, production-smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 15

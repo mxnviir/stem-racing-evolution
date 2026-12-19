@@ -889,25 +889,17 @@ def drawn_manifold(ff, p):
 def material_clip_manifold(p, printed=False):
     """A clip solid for the base ABS or its mesh-only print overlap.
 
-    Exterior cells (~drawn) are assigned to the clip only when they are closer
-    to the ABS seed than to the remaining foam.  That keeps the smooth drawn_phi
-    exterior over ABS while preventing ~drawn cells next to foam from poking
-    across curved drawn_phi patches and creating phantom ABS slivers.
+    Every cell outside the drawn shape belongs to the clip.  Consequently the
+    subsequent intersection with drawn_manifold gets its exterior exclusively
+    from smooth drawn_phi; only internal foam/ABS boundaries come from the mask.
     """
-    xs, ys, zs, drawn, foam, abs_mask = decode_material_mask(p)
+    xs, ys, zs, drawn, _foam, abs_mask = decode_material_mask(p)
     if printed:
         distance = ndimage.distance_transform_edt(~abs_mask) * H_MM
         overlap = float(p.get("boolean_overlap_mm", NS.OVERLAP_MM))
-        clip_seed = (distance <= overlap) | abs_mask
+        clip = (distance <= overlap) | abs_mask | ~drawn
     else:
-        clip_seed = abs_mask
-    foam_seed = foam & ~clip_seed
-    if foam_seed.any():
-        d_abs = ndimage.distance_transform_edt(~clip_seed)
-        d_foam = ndimage.distance_transform_edt(~foam_seed)
-        clip = clip_seed | (~drawn & (d_abs < d_foam))
-    else:
-        clip = clip_seed | ~drawn
+        clip = abs_mask | ~drawn
     field = _signed_distance_mm(clip)
     return _manifold_mm(_mesh_from_field(field, xs, ys, zs))
 
