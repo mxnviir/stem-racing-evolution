@@ -97,83 +97,95 @@ def build_slide_on_plan(ns, nsp, ff, d, genes, verbose=False):
     required &= np.isin(lab, np.union1d(keep_ids, prot_ids))
 
     # 3. Evolvable slide-on split surface x_split(y, z):
-    #    - Base requirement: for every (y, z) ray, x_split >= last required ABS x on that ray
-    #    - Structural skirt gene (abs_path_radius): pushes the ABS socket rim smoothly rearward
-    #    - Core tongue gene (foam_core_radius): lets the central foam tongue push forward
-    #      deep into the hollow-backed ABS nose cap!
+    #    - Solid front tip cap (always >= 4.0 mm thick ahead of the foam tongue!)
+    #    - Real wing/pylon contacts strictly enclosed in ABS
+    #    - Structural skirt gene (abs_path_radius) pushes the socket rim rearward (0..8 mm)
+    #    - Core tongue gene (foam_core_radius) pushes the central foam tongue forward (0..6 mm)
     nx, ny, nz = drawn.shape
     x_idx = np.arange(nx)[:, None, None]
-    req_x = np.where(required, x_idx, -1).max(axis=0).astype(float)  # (ny, nz), -1 if no req
+    # Drive the socket parting surface from actual contacts + block-exterior cells
+    # (NOT from feathered 1-voxel edge cusps at x=26..38 mm).
+    solid_req = drawn & ahead & ((drawn & ~block_ok) | att_mask)
+    req_x = np.where(solid_req, x_idx, -1).max(axis=0).astype(float)
+    has_req = req_x >= 0
 
-    # Extra rearward skirt from path_radius gene (0..6 mm)
-    skirt_mm = (path_radius - 1.5) * 4.0
-    # Solid front tip cap length (from tip of drawn on each ray, at least 5 mm)
-    has_drawn = (drawn & ahead).any(axis=0)
+    skirt_mm = (path_radius - 1.5) * 5.0
     first_drawn_x = np.where(drawn & ahead, x_idx, nx).min(axis=0).astype(float)
+    has_drawn = (drawn & ahead).any(axis=0)
+    min_tip_cap_mm = 4.0
 
-    # Central foam tongue push-forward from core_radius gene (0..8 mm ahead of contact skirt)
-    tongue_pull_mm = (core_radius - 1.5) * 5.0
-    dist_from_centre = np.sqrt((ys[:, None] / 10.0) ** 2 + ((zs[None, :] - 14.5) / 8.0) ** 2)
+    # Central foam tongue relief (never punches through the 4 mm solid front nose cap!)
+    tongue_pull_mm = (core_radius - 1.5) * 4.0
+    dist_from_centre = np.sqrt((ys[:, None] / 9.0) ** 2 + ((zs[None, :] - 14.5) / 7.0) ** 2)
     centre_weight = np.clip(1.0 - dist_from_centre, 0.0, 1.0) ** 1.5
 
-    # Compute smooth parting surface x_split(y, z) in cell units
-    has_req = req_x >= 0
     if has_req.any():
-        # Propagate required ABS rearward limit smoothly across (y, z) so adjacent
-        # socket walls have no razor-thin steps and always slide smoothly over foam.
-        # Keep the central tongue recessed forward ONLY where there is no contact required.
-        base_split = np.where(has_req, req_x + skirt_mm / h, first_drawn_x + (3.5 + skirt_mm) / h)
-        # Smooth only the non-required regions gently; never pull a required contact forward!
-        smooth_split = ndimage.gaussian_filter(base_split, sigma=2.2)
-        # Apply central foam tongue relief (pulls the split forward in the core to slot onto foam)
+        # Smooth solid parting surface across (y, z): wraps cleanly behind the pylon
+        # contacts on the sides/bottom while curving forward over the top.
+        base_split = np.where(has_req, req_x + (1.5 + skirt_mm) / h, first_drawn_x + (5.5 + skirt_mm) / h)
+        smooth_split = ndimage.gaussian_filter(base_split, sigma=2.8)
         split = smooth_split - (tongue_pull_mm / h) * centre_weight
-        # Guarantee every required ABS cell stays INSIDE the ABS cap
         split = np.maximum(split, req_x)
     else:
-        split = first_drawn_x + (5.0 + skirt_mm) / h
+        split = first_drawn_x + (6.0 + skirt_mm) / h
 
-    # Clamp to symmetric y and <= Ref A - 3.25 mm (leaves >= MIN_FOAM_RUN_MM continuous foam!)
+    # Guarantee a solid >= 4 mm front nose cap on every ray that contains drawn geometry
+    split = np.where(has_drawn, np.maximum(split, first_drawn_x + min_tip_cap_mm / h), split)
+
+    # Symmetric in y and stop cleanly ahead of Ref A (leaving >= MIN_FOAM_RUN_MM continuous foam)
     split = 0.5 * (split + split[::-1, :])
     split_max = float(kref - int(np.ceil(nsp.MIN_FOAM_RUN_MM / h)))
-    # Also allow required contacts up to kref - 1 if needed, never behind Ref A
     split = np.minimum(split, np.where(has_req, np.maximum(split_max, req_x), split_max))
     split = np.minimum(split, float(kref - 1))
 
     # Build strictly x-monotonic ABS and foam masks!
     abs_mask = drawn & ahead & (x_idx <= split[None, :, :])
-    # Ensure every cell ahead of any ABS cell on the same (y, z) ray is ABS (zero undercut!)
     abs_mask = np.maximum.accumulate(abs_mask[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
-    # Enforce y symmetry
     abs_mask |= abs_mask[:, ::-1, :]
 
-    # Foam is the exact complement inside drawn & block_ok & ahead
-    foam = drawn & block_ok & ahead & ~abs_mask
-
-    # Clean thin/disconnected foam by promoting ONLY via monotonic backward accumulation
-    for _ in range(12):
-        fo = nsp.opening(foam | fixed, radius_mm=foam_radius) & ahead
-        lab_f, _nf = nsp.components(fo)
-        root_ids = np.unique(lab_f[kref][lab_f[kref] > 0]) if kref >= 0 else np.array([], int)
-        keep_f = np.isin(lab_f, root_ids) if len(root_ids) else np.zeros(drawn.shape, bool)
-        thin_f = foam & ~fo
-        thin_fa = thin_f.sum(axis=(1, 2)) * h * h
-        extra = (foam & ~keep_f) | (thin_f & (thin_fa > ns.THIN_TOL_MM2)[:, None, None])
-        if not extra.any():
-            foam = fo
-            break
-        # Maintain exact +x slide-on monotonicity whenever foam is promoted to ABS!
-        abs_mask |= extra
+    # Keep only the single main connected ABS nose cap (drop any tiny stray outer specks)
+    lab_a, na = nsp.components(abs_mask)
+    if na > 1:
+        sizes_a = np.bincount(lab_a.ravel(), minlength=na + 1)[1:]
+        main_a = int(np.argmax(sizes_a)) + 1
+        # Keep main component plus any component that actually holds a real contact seed
+        keep_a = np.union1d([main_a], np.unique(lab_a[seed & (lab_a > 0)]))
+        abs_mask &= np.isin(lab_a, keep_a)
         abs_mask = np.maximum.accumulate(abs_mask[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
         abs_mask |= abs_mask[:, ::-1, :]
-        foam = drawn & block_ok & ahead & ~abs_mask
 
-    # Check exact residual non-block cells (also keep strict monotonicity)
+    # Foam is the clean complement inside drawn & block_ok & ahead
+    foam = drawn & block_ok & ahead & ~abs_mask
+
+    # Gentle foam cleanup: only absorb truly disconnected foam (no ragged outer ABS fringes!)
+    lab_f, _nf = nsp.components(foam | fixed)
+    root_ids = np.unique(lab_f[kref][lab_f[kref] > 0]) if kref >= 0 else np.array([], int)
+    if len(root_ids):
+        disc_f = foam & ~np.isin(lab_f, root_ids)
+        if disc_f.any():
+            abs_mask |= disc_f
+            abs_mask = np.maximum.accumulate(abs_mask[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
+            abs_mask |= abs_mask[:, ::-1, :]
+            foam = drawn & block_ok & ahead & ~abs_mask
+
+    # Any cells outside the official design block must be ABS (monotonic)
     outside_block = drawn & ahead & ~block_ok & ~abs_mask
     if outside_block.any():
         abs_mask |= outside_block
         abs_mask = np.maximum.accumulate(abs_mask[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
         abs_mask |= abs_mask[:, ::-1, :]
         foam = drawn & block_ok & ahead & ~abs_mask
+
+    # Final single-component check for ABS (only strip tiny non-contact specks)
+    lab_a, na = nsp.components(abs_mask)
+    if na > 1:
+        sizes_a = np.bincount(lab_a.ravel(), minlength=na + 1)[1:]
+        main_a = int(np.argmax(sizes_a)) + 1
+        keep_a = np.union1d([main_a], np.unique(lab_a[seed & (lab_a > 0)]))
+        drop_a = abs_mask & ~np.isin(lab_a, keep_a)
+        if drop_a.any():
+            abs_mask &= ~drop_a
+            foam |= drop_a & block_ok
 
     # Measure exact slide-on collision (MUST be 0.0!)
     coll_mm3 = slide_on_collision_mm3(abs_mask, foam, ahead, h)
@@ -345,14 +357,14 @@ def main():
     plt.close(fig)
 
     # Transverse y-z cross-sections
-    stations = [10.0, 14.0, 18.0, 22.0, 26.0, 30.0, 34.0, 38.0]
-    fig, axes = plt.subplots(2, 4, figsize=(16, 7.2))
+    stations = [8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0, 36.0]
+    fig, axes = plt.subplots(2, 4, figsize=(16, 8.2))
     for ax, x_req in zip(axes.ravel(), stations):
         k = int(np.argmin(np.abs(xs - x_req)))
         RS._draw_yz_section(ax, ys, zs, lab, k, float(xs[k]), h)
     fig.suptitle("Slide-On Nose Cross-Sections (baseline) — Clean Two-Piece Socket & Tongue", fontsize=14)
     fig.legend(handles=legend, loc="lower center", ncol=3, frameon=False)
-    fig.tight_layout(rect=(0, 0.05, 1, 0.93))
+    fig.subplots_adjust(left=0.05, right=0.98, top=0.88, bottom=0.11, wspace=0.28, hspace=0.45)
     fig.savefig(args.output / "slide_on_sections.png", dpi=160, facecolor="white")
     plt.close(fig)
 
