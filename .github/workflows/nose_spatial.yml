@@ -37,9 +37,9 @@ jobs:
           (for i in 1 2 3 4 5 6; do timeout 90 sudo apt-get update -q && break; sleep 20; done) || true
           sudo apt-get install -y -q libopengl0 libglu1-mesa libegl1 libgl1 libgomp1 libxkbcommon0 || true
           python -m pip install -q -r requirements.txt
-      - name: Run slide-on spatial nose check and renders
+      - name: Test promoted slide-on nose across all front-wing configs
         run: |
-          python evo_tests/nose_spatial/slide_on_prototype.py \
+          python evo_tests/nose_spatial/test_all_front_wings.py \
             --output "$RUNNER_TEMP/sliver-diag"
       - name: Upload sliver diagnostic
         if: always()

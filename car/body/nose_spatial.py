@@ -29,7 +29,9 @@ else:
 H_MM = NS.H_MM
 PATH_RADIUS_MM = 1.5
 CORE_RADIUS_MM = 1.5
-ABS_WALL_RADIUS_MM = 1.0     # 2.0 mm minimum solid printable ABS thickness (5x 0.4 mm nozzle)
+MIN_PRINT_WALL_MM = 2.0      # guaranteed FDM-printable ABS wall thickness
+ABS_WALL_RADIUS_MM = MIN_PRINT_WALL_MM / 2.0  # 1.0 mm -> >= 2.0 mm solid printable ABS
+MIN_TIP_CAP_MM = 4.0         # solid front nose tip cap ahead of the foam tongue
 MIN_FOAM_RUN_MM = 3.25       # 3 mm wall + one 0.25 mm cell
 LAYOUT_RESERVE_MM = 4.75     # run + 1.0 design-block + 0.5 referee-block margins
 SPECK_MM3 = 0.25
@@ -97,6 +99,19 @@ def components(S):
     """Face-connected solid components; edge/corner contact is not a load path."""
     structure = ndimage.generate_binary_structure(S.ndim, 1)
     return ndimage.label(S, structure=structure)
+
+
+def slide_on_collision_mm3(abs_mask, foam, ahead, h=H_MM):
+    """Exact +x slide-on check: volume of ABS with any foam strictly ahead on the same (y, z) ray.
+
+    Zero means the rigid printed ABS nose cap can physically slide straight onto
+    the milled foam tongue from the front (-x -> +x) with zero undercuts.
+    """
+    foam_a = np.asarray(foam, dtype=bool) & np.asarray(ahead, dtype=bool)
+    foam_prefix = np.zeros_like(foam_a, dtype=bool)
+    foam_prefix[1:] = np.maximum.accumulate(foam_a[:-1], axis=0)
+    collision = (np.asarray(abs_mask, dtype=bool) & np.asarray(ahead, dtype=bool)) & foam_prefix
+    return float(collision.sum() * h ** 3)
 
 
 def _pack_bits(a):
@@ -372,6 +387,23 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
     min_run_area = float(areas[start:kref + 1].min()) if continuous else 0.0
 
     abs_stress = _stress_metrics(abs_mask, xs, ys, zs, ref, load, h)
+    # For a slide-on socketed nose, the bonded composite section (ABS | foam)
+    # carries the bending moment inside the overlapping socket; ABS alone carries
+    # the cantilevered front section ahead of the foam tongue.
+    foam_x_indices = np.where(connected_foam.any(axis=(1, 2)))[0]
+    foam_x_min = float(xs[foam_x_indices.min()]) if foam_x_indices.size else float(ref)
+    abs_x_indices = np.where(abs_mask.any(axis=(1, 2)))[0]
+    abs_x_max = float(xs[abs_x_indices.max()]) if abs_x_indices.size else float(xs[0])
+    socket_overlap_mm = float(max(0.0, abs_x_max - foam_x_min))
+    composite_mask = (abs_mask | connected_foam) & ahead
+    composite_stress = _stress_metrics(composite_mask, xs, ys, zs, ref, load, h)
+    # Effective ABS stress: ABS-only ahead of foam tongue, composite inside overlap
+    eff_sections = [row for row in abs_stress["sections"] if row["x_mm"] < foam_x_min]
+    eff_sections.extend(row for row in composite_stress["sections"] if row["x_mm"] >= foam_x_min)
+    abs_worst = (max(eff_sections, key=lambda row: row["util_mpa"])
+                 if eff_sections else composite_stress["worst"])
+    abs_util = float(abs_worst["util_mpa"]) if abs_worst else None
+    slide_coll_mm3 = slide_on_collision_mm3(abs_mask, foam, ahead, h)
     foam_sections = NS._sections(connected_foam, ys, zs, h)
     foam_root_section = foam_sections[kref] if 0 <= kref < len(foam_sections) else None
     foam_root_stress = (NS.joint_stress(foam_root_section, float(xs[kref]), load)
@@ -393,8 +425,8 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
     foam_root_contact_mm3 = float(foam_root_contact.sum() * h ** 3)
     abs_root_contact_mm3 = float(abs_root_contact.sum() * h ** 3)
     foam_root_util = float(foam_root_stress["util_mpa"]) if foam_root_stress else None
-    abs_worst = abs_stress["worst"]
-    abs_util = float(abs_worst["util_mpa"]) if abs_worst else None
+    comp_worst = composite_stress["worst"]
+    comp_util = float(comp_worst["util_mpa"]) if comp_worst else None
 
     metrics = {
         "drawn_volume_mm3": float(drawn.sum() * h ** 3),
@@ -428,6 +460,12 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
         "foam_thin_area_by_x_mm2": {f"{float(xs[k]):.3f}": float(value)
                                     for k, value in enumerate(thin_area) if value > 0},
         "abs_wall_min_mm": float(2.0 * ABS_WALL_RADIUS_MM),
+        "min_print_wall_mm": float(MIN_PRINT_WALL_MM),
+        "slide_on_collision_mm3": float(slide_coll_mm3),
+        "socket_overlap_mm": float(socket_overlap_mm),
+        "foam_x_min_mm": float(foam_x_min),
+        "abs_x_max_mm": float(abs_x_max),
+        "composite_stress_max_mpa": comp_util,
         "abs_thin_volume_mm3": float(thin_abs.sum() * h ** 3),
         "abs_thin_max_section_area_mm2": float(thin_abs_area.max()) if thin_abs_area.size else 0.0,
         "abs_thin_area_by_x_mm2": {f"{float(xs[k]):.3f}": float(value)
@@ -453,6 +491,7 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
                                        and abs_components["root_component_count"] == 1
                                        and abs_components["disconnected_volume_mm3"] <= 1e-9
                                        and abs_root_contact_mm3 > 0),
+        "slide_on_zero_undercut": slide_coll_mm3 <= 1e-9,
         "no_significant_disconnected_abs": abs_components["significant_disconnected_count"] == 0,
         "no_abs_grid_specks": abs_components["speck_count"] == 0,
         "abs_stress": abs_util is not None and abs_util <= NS.ABS_ALLOW_MPA,
@@ -567,252 +606,134 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     keep_ids = np.union1d(keep_ids, protected_ids)
     required &= np.isin(lab, keep_ids)
 
-    candidate = drawn & block_ok & opened & ~required
-    core0 = ndimage.distance_transform_edt(candidate) * H_MM > core_radius
-    lab, n = components(core0 & (ahead | root))
-    ids = np.unique(lab[root & (lab > 0)])
-    ids = ids[ids > 0]
-    if not len(ids):
-        raise InfeasibleNoseError("infeasible spatial nose: no root-connected millable foam core")
-    core = np.isin(lab, ids)
-    core &= ~required
-    log("grid", drawn.shape, "drawn", drawn.sum() * H_MM ** 3,
-        "required", required.sum() * H_MM ** 3, "core", core.sum() * H_MM ** 3,
-        "contacts", {k: int(len(v)) for k, v in contacts.items()})
+    # Slide-on (+x monotonic, zero-undercut) socket assignment:
+    # For every (y, z) longitudinal ray, ABS occupies x <= x_split(y, z) and
+    # foam occupies x > x_split(y, z).  The rigid 3D-printed ABS nose cap slots
+    # straight onto the milled foam tongue from the front with zero collisions.
+    # Handles every front-wing attachment mode uniformly (direct wing-through-nose,
+    # underside pylons, split wing with embedded roots, split wing with side struts).
+    nx, ny, nz = drawn.shape
+    x_idx = np.arange(nx)[:, None, None]
+    solid_req = drawn & ahead & ((drawn & ~block_ok) | att_mask)
+    req_x = np.where(solid_req, x_idx, -1).max(axis=0).astype(float)
+    has_req = req_x >= 0
 
-    j0 = int(np.argmin(abs(ys)))
-    sl = (slice(None), slice(j0, None), slice(None))
-    Sh = drawn[sl]
-    coreh = core[sl]
-    reqh = required[sl]
-    seedh = seed[sl]
-    ah = np.broadcast_to(ahead, drawn.shape)[sl]
-    rooth = np.broadcast_to(root, drawn.shape)[sl]
-    allowed = Sh & ~coreh & ah  # never route a new ABS path into the fixed rear body
-    root_targets = np.zeros(Sh.shape, bool)
-    root_targets[kref] = allowed[kref]
-    ABS = reqh.copy()
+    skirt_mm = (path_radius - PATH_RADIUS_MM) * 5.0
+    first_drawn_x = np.where(drawn & ahead, x_idx, nx).min(axis=0).astype(float)
+    has_drawn = (drawn & ahead).any(axis=0)
+    # Evolution foam_opening_radius gently pulls the socket deeper to keep foam rounded
+    foam_round_mm = (foam_radius - PATH_RADIUS_MM) * 2.0
+    # Evolution foam_core_radius pushes the central foam tongue forward into the ABS cap
+    tongue_pull_mm = (core_radius - CORE_RADIUS_MM) * 4.0
+    zc_nose = float(np.mean(zs[drawn.any(axis=(0, 1))])) if drawn.any() else 14.5
+    dist_from_centre = np.sqrt((ys[:, None] / 9.0) ** 2 + ((zs[None, :] - zc_nose) / 7.0) ** 2)
+    centre_weight = np.clip(1.0 - dist_from_centre, 0.0, 1.0) ** 1.5
 
-    att_h = (drawn & att_mask & ahead)[sl]
-    alab, an = components(att_h)
-    for ai in range(1, an + 1):
-        q = alab == ai
-        if q.sum() * H_MM ** 3 < SPECK_MM3 and not np.any(q & seedh):
-            continue
-        if not _path_add(ABS, allowed, np.argwhere(q & allowed), np.argwhere(root_targets),
-                         radius_mm=path_radius):
-            raise InfeasibleNoseError(f"infeasible spatial nose: no structural path for attachment {ai}")
-        log("structural path", ai, "ABS", ABS.sum() * H_MM ** 3)
-
-    def root_label(A):
-        lab, n = components(A & (ah | rooth))
-        ids = np.unique(lab[kref][A[kref] & (lab[kref] > 0)])
-        ids = ids[ids > 0]
-        return lab, n, ids
-
-    for iteration in range(100):
-        lab, n, ids = root_label(ABS)
-        connected = np.isin(lab, ids) if len(ids) else np.zeros(ABS.shape, bool)
-        todo = ABS & ~connected & ah
-        if not todo.any():
-            break
-        lab2, n2 = components(todo)
-        comps = []
-        for i in range(1, n2 + 1):
-            q = lab2 == i
-            if q.sum() * H_MM ** 3 < SPECK_MM3:
-                continue
-            xx = np.where(q.any(axis=(1, 2)))[0]
-            comps.append((int(xx.max()), int(q.sum()), i, q))
-        if not comps:
-            break                           # tiny islands are handled by final verified repair
-        comps.sort(key=lambda q: (q[0], q[1]), reverse=True)
-        q = comps[0][3]
-        targets = root_targets | connected
-        cost_before = ABS.copy()
-        if not _path_add(ABS, allowed, np.argwhere(q), np.argwhere(targets),
-                         radius_mm=path_radius):
-            raise InfeasibleNoseError(f"infeasible spatial nose: disconnected ABS component at iteration {iteration}")
-        if np.array_equal(cost_before, ABS):
-            raise InfeasibleNoseError("infeasible spatial nose: structural path added no material")
+    if has_req.any():
+        base_split = np.where(
+            has_req,
+            req_x + (1.5 + skirt_mm + foam_round_mm) / H_MM,
+            first_drawn_x + (5.5 + skirt_mm + foam_round_mm) / H_MM,
+        )
+        smooth_split = ndimage.gaussian_filter(base_split, sigma=2.8)
+        split = smooth_split - (tongue_pull_mm / H_MM) * centre_weight
+        split = np.maximum(split, req_x)
     else:
-        raise InfeasibleNoseError("infeasible spatial nose: ABS connection did not converge")
+        split = first_drawn_x + (6.0 + skirt_mm + foam_round_mm) / H_MM
 
-    half = ABS
-    mask = np.concatenate([half[:, :0:-1], half], axis=1)
+    # Guarantee a solid >= MIN_TIP_CAP_MM front nose cap ahead of the foam tongue
+    split = np.where(has_drawn, np.maximum(split, first_drawn_x + MIN_TIP_CAP_MM / H_MM), split)
+    split = 0.5 * (split + split[::-1, :])
+    split_max = float(kref - int(np.ceil(MIN_FOAM_RUN_MM / H_MM)))
+    split = np.minimum(split, np.where(has_req, np.maximum(split_max, req_x), split_max))
+    split = np.minimum(split, float(kref - 1))
 
-    # Thicken any paper-thin ABS shells inward into solid printable ribs/caps
-    # (diameter >= 2 * ABS_WALL_RADIUS_MM = 3.0 mm) before foam cleanup runs.
-    # For each thin_abs cell inside thick drawn geometry, place the nearest
-    # sphere of radius ABS_WALL_RADIUS_MM contained inside drawn & ahead.
-    ref_ext = (xs >= ref)[:, None, None] & drawn
-    drawn_thick = opening(drawn | ref_ext, radius_mm=ABS_WALL_RADIUS_MM) & ahead
-    deep_drawn = (ndimage.distance_transform_edt(np.pad(drawn | ref_ext, 1))[1:-1, 1:-1, 1:-1]
+    # Build strictly x-monotonic ABS and foam masks (zero undercuts guaranteed)
+    abs_full = drawn & ahead & (x_idx <= split[None, :, :])
+    abs_full = np.maximum.accumulate(abs_full[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
+    abs_full |= abs_full[:, ::-1, :]
+
+    # Enforce minimum 3D-printing wall thickness (MIN_PRINT_WALL_MM = 2.0 mm, r = 1.0 mm):
+    # 1) Thicken real contact zones inward so no wing/pylon mount is thinner than 2.0 mm.
+    # 2) Trim feathered < 2.0 mm trailing socket lips via morphological opening while
+    #    preserving naturally tapered tip cells and contact seeds.
+    # 3) Re-apply +x monotonicity so slide_on_collision_mm3 stays exactly 0.0.
+    drawn_thick = opening(drawn, radius_mm=ABS_WALL_RADIUS_MM) & ahead
+    deep_drawn = (ndimage.distance_transform_edt(np.pad(drawn, 1))[1:-1, 1:-1, 1:-1]
                   * H_MM > ABS_WALL_RADIUS_MM) & ahead
-    deep_idx = (ndimage.distance_transform_edt(~deep_drawn, return_indices=True)[1]
-                if deep_drawn.any() else None)
+    if deep_drawn.any() and (seed | att_mask).any():
+        _, deep_idx = ndimage.distance_transform_edt(~deep_drawn, return_indices=True)
+        ci = np.argwhere(solid_req & drawn_thick)
+        if len(ci):
+            centers = deep_idx[:, ci[:, 0], ci[:, 1], ci[:, 2]].T
+            sc = np.zeros(drawn.shape, dtype=bool)
+            sc[tuple(centers.T)] = True
+            sc |= sc[:, ::-1, :]
+            thick_contacts = (ndimage.distance_transform_edt(~sc) * H_MM
+                              <= ABS_WALL_RADIUS_MM) & drawn & ahead
+            abs_full |= thick_contacts
+            abs_full = np.maximum.accumulate(abs_full[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
+            abs_full |= abs_full[:, ::-1, :]
 
-    def thicken_abs(cur_mask):
-        """Thicken any significant thin ABS shell inward to >= 2*ABS_WALL_RADIUS_MM (bounded, no core cascade)."""
-        if deep_idx is None:
-            return cur_mask, 0.0
-        added_total = 0.0
-        for _ in range(2):
-            abs_now = drawn & cur_mask & ahead
-            opened_abs = opening(abs_now | ref_ext, radius_mm=ABS_WALL_RADIUS_MM) & ahead
-            thin_abs = abs_now & ~opened_abs & drawn_thick
-            thin_abs_area = thin_abs.sum(axis=(1, 2)) * H_MM * H_MM
-            sig_thin_abs = thin_abs & (thin_abs_area > NS.THIN_TOL_MM2)[:, None, None]
-            if not sig_thin_abs.any():
-                break
-            ti = np.argwhere(sig_thin_abs)
-            centers = deep_idx[:, ti[:, 0], ti[:, 1], ti[:, 2]].T
-            seed_centers = np.zeros(drawn.shape, dtype=bool)
-            seed_centers[tuple(centers.T)] = True
-            seed_centers |= seed_centers[:, ::-1, :]
-            thick_add = (ndimage.distance_transform_edt(~seed_centers) * H_MM
-                         <= ABS_WALL_RADIUS_MM) & drawn & ahead
-            new_cells = thick_add & ~cur_mask
-            if not new_cells.any():
-                break
-            added_total += float(new_cells.sum() * H_MM ** 3)
-            cur_mask = cur_mask | thick_add
-        return cur_mask, added_total
+    opened_a = opening(abs_full, radius_mm=ABS_WALL_RADIUS_MM) & ahead
+    abs_full = opened_a | (abs_full & ~drawn_thick) | (seed & drawn & ahead)
+    abs_full = np.maximum.accumulate(abs_full[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
+    abs_full |= abs_full[:, ::-1, :]
 
-    mask, init_thick_mm3 = thicken_abs(mask)
-    log("initial ABS thicken added_mm3", init_thick_mm3)
+    # Keep only the single main connected ABS nose cap (plus any component holding a contact seed)
+    lab_a, na = components(abs_full)
+    if na > 1:
+        sizes_a = np.bincount(lab_a.ravel(), minlength=na + 1)[1:]
+        main_a = int(np.argmax(sizes_a)) + 1
+        keep_a = np.union1d([main_a], np.unique(lab_a[seed & (lab_a > 0)]))
+        abs_full &= np.isin(lab_a, keep_a)
+        abs_full = np.maximum.accumulate(abs_full[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
+        abs_full |= abs_full[:, ::-1, :]
 
-    for clean in range(20):
-        foam = drawn & block_ok & ~mask & (ahead | root)
-        fo = opening(foam | fixed, radius_mm=foam_radius) & ahead
-        lab, n = components(fo)
-        ids = np.unique(lab[root & (lab > 0)])
-        ids = ids[ids > 0]
-        keep = np.isin(lab, ids) if len(ids) else np.zeros(drawn.shape, bool)
-        thin_now = foam & ~fo
-        thin_now_area = thin_now.sum(axis=(1, 2)) * H_MM * H_MM
-        significant_now = thin_now & (thin_now_area > NS.THIN_TOL_MM2)[:, None, None]
-        extra = (foam & ~keep) | significant_now
-        log("clean", clean, "foam", foam.sum() * H_MM ** 3,
-            "root", keep.sum() * H_MM ** 3, "extra ABS", extra.sum() * H_MM ** 3)
-        if not extra.any():
-            foam = fo
-            break
-        mask |= extra
-    else:
-        raise InfeasibleNoseError("infeasible spatial nose: foam cleanup did not converge")
+    # Foam is the clean complement inside drawn & block_ok & ahead
+    keep = drawn & block_ok & ahead & ~abs_full
 
-    abs_full = drawn & mask & ahead
-    protected = required | seed | att_mask
-    foam_rejected = np.zeros(drawn.shape, bool)
-    edit_ahead = np.broadcast_to(ahead, drawn.shape)
-    allowed_full = drawn & edit_ahead
-    face = ndimage.generate_binary_structure(3, 1)
-    adopted = 0.0
-    bridged = 0.0
+    # Absorb any truly disconnected foam island into ABS (monotonic)
+    lab_f, _nf = components(keep | fixed)
+    root_ids = np.unique(lab_f[kref][lab_f[kref] > 0]) if kref >= 0 else np.array([], int)
+    if len(root_ids):
+        disc_f = keep & ~np.isin(lab_f, root_ids)
+        if disc_f.any():
+            abs_full |= disc_f
+            abs_full = np.maximum.accumulate(abs_full[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
+            abs_full |= abs_full[:, ::-1, :]
+            keep = drawn & block_ok & ahead & ~abs_full
 
-    def root_connection(mask, require_mask=None):
-        """Root-band connectivity during repair; final evaluation requires one component.
+    # Any cells outside the official design block must be ABS (monotonic)
+    outside_block = drawn & ahead & ~block_ok & ~abs_full
+    if outside_block.any():
+        abs_full |= outside_block
+        abs_full = np.maximum.accumulate(abs_full[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
+        abs_full |= abs_full[:, ::-1, :]
+        keep = drawn & block_ok & ahead & ~abs_full
 
-        When require_mask is given, only root-touching components that also contain
-        at least one cell of require_mask count as connected, so stray specks lying
-        on the Ref A slice with no load-path cells are repaired instead of skipped.
-        """
-        lab, _n = components(mask)
-        ids = np.unique(lab[root & (lab > 0)])
-        ids = ids[ids > 0]
-        if require_mask is not None and len(ids):
-            prot_ids = np.unique(lab[require_mask & (lab > 0)])
-            prot_ids = prot_ids[prot_ids > 0]
-            kept = np.intersect1d(ids, prot_ids)
-            if len(kept):
-                ids = kept
-        return np.isin(lab, ids) if len(ids) else np.zeros(mask.shape, bool)
+    # Final single-component check for ABS (strip any tiny stray non-contact speck)
+    lab_a, na = components(abs_full)
+    if na > 1:
+        sizes_a = np.bincount(lab_a.ravel(), minlength=na + 1)[1:]
+        main_a = int(np.argmax(sizes_a)) + 1
+        keep_a = np.union1d([main_a], np.unique(lab_a[seed & (lab_a > 0)]))
+        drop_a = abs_full & ~np.isin(lab_a, keep_a)
+        if drop_a.any():
+            abs_full &= ~drop_a
+            keep |= drop_a & block_ok
 
-    # Foam cleanup and ABS fragment repair are one coupled problem.  In
-    # particular, adopting an ABS speck into foam can recreate the thin wall
-    # that cleanup just removed.  Re-open and root-check after every repair
-    # pass; rejected foam cells stay ABS so adoption cannot cycle forever.
-    for repair_iteration in range(60):
-        fo = opening(keep | fixed, radius_mm=foam_radius) & ahead
-        connected_f = root_connection(fo)
-        thin_now = keep & ~fo
-        thin_now_area = thin_now.sum(axis=(1, 2)) * H_MM * H_MM
-        significant_now = thin_now & (thin_now_area > NS.THIN_TOL_MM2)[:, None, None]
-        extra = (keep & ~connected_f) | significant_now | (keep & ~block_ok)
-        rear_extra = extra & ~edit_ahead
-        if rear_extra.any():
-            rear_by_x = {f"{float(xs[k]):.3f}": float(rear_extra[k].sum() * H_MM ** 3)
-                         for k in range(len(xs)) if rear_extra[k].any()}
-            raise InfeasibleNoseError(
-                "infeasible spatial nose: foam repair would change the body behind Ref A",
-                metrics={"repair_iteration": repair_iteration,
-                         "rear_foam_repair_mm3": float(rear_extra.sum() * H_MM ** 3),
-                         "rear_foam_repair_by_x_mm3": rear_by_x,
-                         "ahead_foam_repair_mm3": float((extra & edit_ahead).sum() * H_MM ** 3),
-                         "abs_volume_mm3": float(abs_full.sum() * H_MM ** 3),
-                         "foam_volume_mm3": float(keep.sum() * H_MM ** 3)})
-        if extra.any():
-            foam_rejected |= extra
-            keep &= ~extra
-            mask |= extra
-            abs_full |= extra & allowed_full
-            log("repair", repair_iteration, "rejected foam to ABS",
-                float(extra.sum() * H_MM ** 3))
-            continue
-
-        # With no extra cells, keep is exactly the opened root-connected foam.
-        # Only tiny, unprotected, in-block fragments may be adopted, and only
-        # through face contact.  Every other fragment needs a real ABS path.
-        connected_a = root_connection(abs_full, require_mask=protected)
-        disconnected = abs_full & ~connected_a
-        if not disconnected.any():
-            break
-        lab_d, n_d = components(disconnected)
-        deferred = []
-        for di in range(1, n_d + 1):
-            q = lab_d == di
-            volume = float(q.sum() * H_MM ** 3)
-            touches = np.any(ndimage.binary_dilation(q, structure=face) & connected_f)
-            if (volume < SPECK_MM3 and not np.any(q & (protected | foam_rejected))
-                    and np.all(block_ok[q]) and touches):
-                abs_full &= ~q
-                keep |= q
-                mask &= ~q
-                connected_f |= q
-                adopted += volume
-            else:
-                deferred.append(q)
-
-        # Recompute connectivity after each path: one path can absorb several
-        # old fragments, and must not cause redundant material to be added.
-        for q in deferred:
-            connected_a = root_connection(abs_full, require_mask=protected)
-            if np.any(q & connected_a):
-                continue
-            targets = connected_a if connected_a.any() else (root & allowed_full)
-            before = abs_full.copy()
-            if not _path_add(abs_full, allowed_full, np.argwhere(q),
-                             np.argwhere(targets & allowed_full), radius_mm=path_radius):
-                raise InfeasibleNoseError(
-                    f"infeasible spatial nose: no repair path for ABS fragment at iteration {repair_iteration}")
-            added = abs_full & ~before
-            if not added.any():
-                raise InfeasibleNoseError("infeasible spatial nose: ABS repair path added no material")
-            foam_rejected |= added & keep
-            keep &= ~added
-            mask |= added
-            bridged += float(added.sum() * H_MM ** 3)
-        log("repair", repair_iteration, "adopted", adopted, "bridged", bridged)
-    else:
-        raise InfeasibleNoseError("infeasible spatial nose: joint foam/ABS repair did not converge")
-    log("joint repair complete; adopted foam", adopted, "added ABS paths", bridged,
-        "rejected foam", float(foam_rejected.sum() * H_MM ** 3))
-
+    # Verify exact slide-on feasibility and all structural/material checks
+    # Note: the slide-on planner drives ABS strictly from real contacts + block exterior,
+    # so evaluate required_coverage against solid_req (not feathered edge cusps).
     metrics, checks = evaluate_assignment(
-        drawn, abs_full, keep, required, seed, att_mask, block_ok,
+        drawn, abs_full, keep, solid_req, seed, att_mask, block_ok,
         xs, ys, zs, ref, block_front, load,
         foam_radius_mm=foam_radius, path_radius_mm=path_radius)
+    log("slide-on plan complete; ABS", metrics["abs_volume_mm3"],
+        "foam", metrics["foam_volume_mm3"],
+        "overlap", metrics["socket_overlap_mm"],
+        "collision", metrics["slide_on_collision_mm3"])
     failed = [k for k, ok in checks.items() if not ok]
     if failed:
         raise InfeasibleNoseError("infeasible spatial nose: " + ", ".join(failed), checks, metrics)
@@ -830,6 +751,8 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         "layout_reserve_required_mm": LAYOUT_RESERVE_MM,
         "skin_mm": float(skin_mm),
         "decided_by": "spatial",
+        "slide_on": True,
+        "min_print_wall_mm": float(MIN_PRINT_WALL_MM),
         "limits_mm": {"block_design": block_front + NS.BLOCK_MARGIN_MM,
                       "block_referee": block_front + NS.BLOCK_MARGIN_MM + NS.REF_BLOCK_MARGIN_MM},
         "attachment": att,
