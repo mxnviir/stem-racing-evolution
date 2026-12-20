@@ -27,6 +27,10 @@ ABS = "#E64A19"
 REAR = "#D5C58A"
 
 
+MIN_PRINT_WALL_MM = 2.0
+PRINT_WALL_RADIUS_MM = MIN_PRINT_WALL_MM / 2.0  # 1.0 mm -> >= 2.0 mm solid FDM wall everywhere!
+
+
 def slide_on_collision_mm3(abs_mask, foam, ahead, h):
     """Exact +x slide-on check: volume of ABS with any foam strictly ahead on the same (y, z) ray."""
     # foam_prefix[k] is True iff there is foam at some x' < x[k] on that (y, z) ray
@@ -143,12 +147,42 @@ def build_slide_on_plan(ns, nsp, ff, d, genes, verbose=False):
     abs_mask = np.maximum.accumulate(abs_mask[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
     abs_mask |= abs_mask[:, ::-1, :]
 
+    # Enforce minimum 3D-printing thickness (MIN_PRINT_WALL_MM = 2.0 mm, r = 1.0 mm):
+    # 1) Thicken real contact zones inward so no mount is thinner than 2.0 mm.
+    # 2) Trim any feathered < 2.0 mm trailing rim on the socket via morphological opening,
+    #    preserving the naturally tapered solid front tip where drawn itself is < 2.0 mm.
+    # 3) Re-apply +x monotonicity so slide_on_collision_mm3 stays EXACTLY 0.0.
+    drawn_thick = nsp.opening(drawn, radius_mm=PRINT_WALL_RADIUS_MM) & ahead
+    deep_drawn = (ndimage.distance_transform_edt(np.pad(drawn, 1))[1:-1, 1:-1, 1:-1]
+                  * h > PRINT_WALL_RADIUS_MM) & ahead
+    if deep_drawn.any() and (seed | att_mask).any():
+        _, deep_idx = ndimage.distance_transform_edt(~deep_drawn, return_indices=True)
+        # Ensure every required contact cell lies inside a >= 2.0 mm solid ABS ball
+        ci = np.argwhere(solid_req & drawn_thick)
+        if len(ci):
+            centers = deep_idx[:, ci[:, 0], ci[:, 1], ci[:, 2]].T
+            sc = np.zeros(drawn.shape, dtype=bool)
+            sc[tuple(centers.T)] = True
+            sc |= sc[:, ::-1, :]
+            thick_contacts = (ndimage.distance_transform_edt(~sc) * h
+                              <= PRINT_WALL_RADIUS_MM) & drawn & ahead
+            abs_mask |= thick_contacts
+            abs_mask = np.maximum.accumulate(abs_mask[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
+            abs_mask |= abs_mask[:, ::-1, :]
+
+    # Trim feathered < 2.0 mm trailing lips cleanly via morphological opening,
+    # keeping only naturally tapered tip cells (where drawn itself < 2.0 mm) and
+    # real contact seeds, then re-enforcing exact +x slide-on monotonicity.
+    opened_a = nsp.opening(abs_mask, radius_mm=PRINT_WALL_RADIUS_MM) & ahead
+    abs_mask = (opened_a | (abs_mask & ~drawn_thick) | (seed & drawn & ahead))
+    abs_mask = np.maximum.accumulate(abs_mask[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
+    abs_mask |= abs_mask[:, ::-1, :]
+
     # Keep only the single main connected ABS nose cap (drop any tiny stray outer specks)
     lab_a, na = nsp.components(abs_mask)
     if na > 1:
         sizes_a = np.bincount(lab_a.ravel(), minlength=na + 1)[1:]
         main_a = int(np.argmax(sizes_a)) + 1
-        # Keep main component plus any component that actually holds a real contact seed
         keep_a = np.union1d([main_a], np.unique(lab_a[seed & (lab_a > 0)]))
         abs_mask &= np.isin(lab_a, keep_a)
         abs_mask = np.maximum.accumulate(abs_mask[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
@@ -200,6 +234,7 @@ def build_slide_on_plan(ns, nsp, ff, d, genes, verbose=False):
     checks["slide_on_zero_undercut"] = bool(coll_mm3 <= 1e-9)
 
     # Measure actual ABS *shell/socket* wall thickness and longitudinal depth
+    metrics["min_print_wall_mm"] = float(MIN_PRINT_WALL_MM)
     abs_depth_mm = (abs_mask.sum(axis=0) * h)
     nz_depths = abs_depth_mm[abs_depth_mm > 0]
     metrics["abs_axial_depth_mm"] = {
@@ -207,6 +242,14 @@ def build_slide_on_plan(ns, nsp, ff, d, genes, verbose=False):
         "median_mm": float(np.median(nz_depths)) if nz_depths.size else 0.0,
         "max_mm": float(nz_depths.max()) if nz_depths.size else 0.0,
     }
+    # Measure thin-ABS max section area at 1.0, 1.5, and 2.0 mm printable wall thresholds
+    ref_ext = (xs >= ref)[:, None, None] & drawn
+    for wall_mm in (1.0, 1.5, 2.0):
+        r = wall_mm / 2.0
+        oa = nsp.opening(abs_mask | ref_ext, radius_mm=r) & ahead
+        dt = nsp.opening(drawn | ref_ext, radius_mm=r) & ahead
+        ta = (abs_mask & ~oa & dt).sum(axis=(1, 2)) * h * h
+        metrics[f"abs_thin_below_{wall_mm:.1f}mm_area_mm2"] = float(ta.max()) if ta.size else 0.0
     # Measure how far the foam tongue slots INSIDE the ABS socket (overlap in x!)
     abs_x_max = float(xs[np.where(abs_mask.any(axis=(1, 2)))[0].max()]) if abs_mask.any() else 0.0
     foam_x_min = float(xs[np.where(foam.any(axis=(1, 2)))[0].min()]) if foam.any() else 0.0
@@ -283,15 +326,23 @@ def main():
             "foam_root_stress_mpa": m["foam_root_stress_mpa"],
             "abs_axial_depth_mm": m["abs_axial_depth_mm"],
             "abs_thickness_mm": m.get("abs_thickness_mm"),
+            "min_print_wall_mm": m.get("min_print_wall_mm"),
+            "abs_thin_below_1.0mm_area_mm2": m.get("abs_thin_below_1.0mm_area_mm2"),
+            "abs_thin_below_1.5mm_area_mm2": m.get("abs_thin_below_1.5mm_area_mm2"),
+            "abs_thin_below_2.0mm_area_mm2": m.get("abs_thin_below_2.0mm_area_mm2"),
             "abs_thin_max_section_area_mm2": m.get("abs_thin_max_section_area_mm2"),
+            "contact_coverage": m.get("contact_coverage"),
             "failed_checks": failed,
         }
         report["variants"].append(row)
         results.append((name, plan, xs, ys, zs, drawn, foam, abs_mask, ref))
         print(f"[{name}] abs={m['abs_volume_mm3']:.0f} foam={m['foam_volume_mm3']:.0f} "
               f"overlap={m['socket_overlap_mm']:.2f}mm coll={m['slide_on_collision_mm3']:.4f} "
+              f"thin@1.0={row['abs_thin_below_1.0mm_area_mm2']:.2f} "
+              f"thin@1.5={row['abs_thin_below_1.5mm_area_mm2']:.2f} "
+              f"thin@2.0={row['abs_thin_below_2.0mm_area_mm2']:.2f} "
               f"abs_c={row['abs_components']} foam_c={row['foam_components']} "
-              f"failed={failed}")
+              f"cov={row['contact_coverage']:.3f} failed={failed}")
 
     # Render hero: ASSEMBLED + EXPLODED SLIDE-ON ASSEMBLY + CUTAWAY + CENTRE SLICE
     legend = [
