@@ -698,8 +698,8 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     keep = drawn & block_ok & ahead & ~abs_full
 
     # Absorb any truly disconnected foam island or > tolerance thin foam seam cusp into ABS,
-    # thickening promoted cusps to >= MIN_PRINT_WALL_MM so no thin bottom skid plate is left.
-    for _ in range(3):
+    # thickening promoted cusps ONCE to >= MIN_PRINT_WALL_MM (no multi-pass cascade).
+    for _ in range(1):
         lab_f, _nf = components(keep | fixed)
         root_ids = np.unique(lab_f[kref][lab_f[kref] > 0]) if kref >= 0 else np.array([], int)
         disc_f = (keep & ~np.isin(lab_f, root_ids)) if len(root_ids) else np.zeros(drawn.shape, bool)
@@ -723,6 +723,17 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         abs_full = np.maximum.accumulate(abs_full[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
         abs_full |= abs_full[:, ::-1, :]
         keep = drawn & block_ok & ahead & ~abs_full
+
+    # Final disconnected-foam sweep (without re-thickening, so foam stays 1 clean piece)
+    lab_f, _nf = components(keep | fixed)
+    root_ids = np.unique(lab_f[kref][lab_f[kref] > 0]) if kref >= 0 else np.array([], int)
+    if len(root_ids):
+        disc_f = keep & ~np.isin(lab_f, root_ids)
+        if disc_f.any():
+            abs_full |= disc_f
+            abs_full = np.maximum.accumulate(abs_full[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
+            abs_full |= abs_full[:, ::-1, :]
+            keep = drawn & block_ok & ahead & ~abs_full
 
     # Any cells outside the official design block must be ABS (monotonic)
     outside_block = drawn & ahead & ~block_ok & ~abs_full
