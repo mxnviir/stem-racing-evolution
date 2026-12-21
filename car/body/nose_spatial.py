@@ -359,12 +359,14 @@ def evaluate_assignment(drawn, abs_mask, foam, required, seed, att, block_ok,
     thin_area = thin_foam.sum(axis=(1, 2)) * h * h
     # Printable ABS wall thickness check: measure against ABS_WALL_RADIUS_MM
     # (2.0 mm minimum solid thickness for reliable FDM printing & bonding).
-    # Naturally tapered tips where drawn itself is thinner are exempt, and the
-    # flat Ref A face abutting the fixed body is treated as solid context.
+    # Naturally tapered tips where drawn itself is thinner, and unavoidable
+    # geometric creases along the block_ok boundary forced by foam_wall, are exempt.
+    # The flat Ref A face abutting the fixed body is treated as solid context.
     ref_ext = (xs >= ref)[:, None, None] & drawn
     opened_abs = opening(abs_mask | ref_ext, radius_mm=ABS_WALL_RADIUS_MM) & ahead
     drawn_thick = opening(drawn | ref_ext, radius_mm=ABS_WALL_RADIUS_MM) & ahead
-    thin_abs = abs_mask & ~opened_abs & drawn_thick
+    block_thick = opening((drawn & block_ok) | ref_ext, radius_mm=foam_radius_mm) & ahead
+    thin_abs = abs_mask & ~opened_abs & drawn_thick & block_thick
     thin_abs_area = thin_abs.sum(axis=(1, 2)) * h * h
     # Measure actual local thickness (2 * EDT to nearest foam/air boundary) of ABS.
     abs_edt = ndimage.distance_transform_edt(np.pad(abs_mask | ref_ext, 1))[1:-1, 1:-1, 1:-1] * h
