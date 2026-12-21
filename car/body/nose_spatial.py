@@ -664,6 +664,7 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     deep_drawn = (ndimage.distance_transform_edt(np.pad(drawn, 1))[1:-1, 1:-1, 1:-1]
                   * H_MM > ABS_WALL_RADIUS_MM) & ahead
     thick_contacts = np.zeros(drawn.shape, dtype=bool)
+    deep_idx = None
     if deep_drawn.any() and (seed | att_mask).any():
         _, deep_idx = ndimage.distance_transform_edt(~deep_drawn, return_indices=True)
         ci = np.argwhere((solid_req | (seed & drawn & ahead)) & drawn_thick)
@@ -696,7 +697,8 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     # Foam is the clean complement inside drawn & block_ok & ahead
     keep = drawn & block_ok & ahead & ~abs_full
 
-    # Absorb any truly disconnected foam island or > tolerance thin foam seam cusp into ABS
+    # Absorb any truly disconnected foam island or > tolerance thin foam seam cusp into ABS,
+    # thickening promoted cusps to >= MIN_PRINT_WALL_MM so no thin bottom skid plate is left.
     for _ in range(3):
         lab_f, _nf = components(keep | fixed)
         root_ids = np.unique(lab_f[kref][lab_f[kref] > 0]) if kref >= 0 else np.array([], int)
@@ -708,6 +710,15 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         promote = disc_f | sig_thin_f
         if not promote.any():
             break
+        if deep_idx is not None:
+            pi = np.argwhere(promote & drawn_thick)
+            if len(pi):
+                pcenters = deep_idx[:, pi[:, 0], pi[:, 1], pi[:, 2]].T
+                psc = np.zeros(drawn.shape, dtype=bool)
+                psc[tuple(pcenters.T)] = True
+                psc |= psc[:, ::-1, :]
+                promote |= (ndimage.distance_transform_edt(~psc) * H_MM
+                            <= ABS_WALL_RADIUS_MM) & drawn & ahead
         abs_full |= promote
         abs_full = np.maximum.accumulate(abs_full[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
         abs_full |= abs_full[:, ::-1, :]
