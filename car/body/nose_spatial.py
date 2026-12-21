@@ -700,9 +700,14 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     # Absorb any truly disconnected foam island or > tolerance thin foam seam cusp into ABS,
     # thickening promoted cusps to >= MIN_PRINT_WALL_MM so no thin bottom skid plate is left.
     for _ in range(3):
-        lab_f, _nf = components(keep)
+        lab_f, nf = components(keep)
         root_ids = np.unique(lab_f[kref][lab_f[kref] > 0]) if kref >= 0 else np.array([], int)
-        disc_f = (keep & ~np.isin(lab_f, root_ids)) if len(root_ids) else np.zeros(drawn.shape, bool)
+        if len(root_ids):
+            sizes_f = np.bincount(lab_f.ravel(), minlength=nf + 1)[1:]
+            best_root = int(root_ids[np.argmax(sizes_f[root_ids - 1])])
+            disc_f = keep & (lab_f != best_root)
+        else:
+            disc_f = np.zeros(drawn.shape, bool)
         fo = opening(keep | fixed, radius_mm=foam_radius) & ahead
         thin_f = keep & ~fo
         thin_fa = thin_f.sum(axis=(1, 2)) * H_MM * H_MM
@@ -724,11 +729,13 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
         abs_full |= abs_full[:, ::-1, :]
         keep = drawn & block_ok & ahead & ~abs_full
 
-    # Final disconnected-foam sweep matching evaluate_assignment's ahead-only connectivity
-    lab_f, _nf = components(keep)
+    # Final disconnected-foam sweep: keep strictly the single largest root-touching foam body
+    lab_f, nf = components(keep)
     root_ids = np.unique(lab_f[kref][lab_f[kref] > 0]) if kref >= 0 else np.array([], int)
     if len(root_ids):
-        disc_f = keep & ~np.isin(lab_f, root_ids)
+        sizes_f = np.bincount(lab_f.ravel(), minlength=nf + 1)[1:]
+        best_root = int(root_ids[np.argmax(sizes_f[root_ids - 1])])
+        disc_f = keep & (lab_f != best_root)
         if disc_f.any():
             abs_full |= disc_f
             abs_full = np.maximum.accumulate(abs_full[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
