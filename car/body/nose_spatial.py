@@ -654,16 +654,17 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     abs_full |= abs_full[:, ::-1, :]
 
     # Enforce minimum 3D-printing wall thickness (MIN_PRINT_WALL_MM = 2.0 mm, r = 1.0 mm):
-    # 1) Thicken real contact zones inward so no wing/pylon mount is thinner than 2.0 mm.
+    # 1) Thicken real contact zones (including surface seed cells) inward so no mount is < 2.0 mm.
     # 2) Trim feathered < 2.0 mm trailing socket lips via morphological opening while
-    #    preserving naturally tapered tip cells and contact seeds.
+    #    preserving naturally tapered tip cells.
     # 3) Re-apply +x monotonicity so slide_on_collision_mm3 stays exactly 0.0.
     drawn_thick = opening(drawn, radius_mm=ABS_WALL_RADIUS_MM) & ahead
     deep_drawn = (ndimage.distance_transform_edt(np.pad(drawn, 1))[1:-1, 1:-1, 1:-1]
                   * H_MM > ABS_WALL_RADIUS_MM) & ahead
+    thick_contacts = np.zeros(drawn.shape, dtype=bool)
     if deep_drawn.any() and (seed | att_mask).any():
         _, deep_idx = ndimage.distance_transform_edt(~deep_drawn, return_indices=True)
-        ci = np.argwhere(solid_req & drawn_thick)
+        ci = np.argwhere((solid_req | (seed & drawn & ahead)) & drawn_thick)
         if len(ci):
             centers = deep_idx[:, ci[:, 0], ci[:, 1], ci[:, 2]].T
             sc = np.zeros(drawn.shape, dtype=bool)
@@ -676,7 +677,7 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
             abs_full |= abs_full[:, ::-1, :]
 
     opened_a = opening(abs_full, radius_mm=ABS_WALL_RADIUS_MM) & ahead
-    abs_full = opened_a | (abs_full & ~drawn_thick) | (seed & drawn & ahead)
+    abs_full = opened_a | (abs_full & ~drawn_thick) | thick_contacts | (seed & drawn & ahead)
     abs_full = np.maximum.accumulate(abs_full[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
     abs_full |= abs_full[:, ::-1, :]
 
@@ -693,16 +694,22 @@ def plan(ff, x_front_mm, W_mm, rear_mm, fwing, nose_kw, skin_mm=0.0,
     # Foam is the clean complement inside drawn & block_ok & ahead
     keep = drawn & block_ok & ahead & ~abs_full
 
-    # Absorb any truly disconnected foam island into ABS (monotonic)
-    lab_f, _nf = components(keep | fixed)
-    root_ids = np.unique(lab_f[kref][lab_f[kref] > 0]) if kref >= 0 else np.array([], int)
-    if len(root_ids):
-        disc_f = keep & ~np.isin(lab_f, root_ids)
-        if disc_f.any():
-            abs_full |= disc_f
-            abs_full = np.maximum.accumulate(abs_full[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
-            abs_full |= abs_full[:, ::-1, :]
-            keep = drawn & block_ok & ahead & ~abs_full
+    # Absorb any truly disconnected foam island or > tolerance thin foam seam cusp into ABS
+    for _ in range(3):
+        lab_f, _nf = components(keep | fixed)
+        root_ids = np.unique(lab_f[kref][lab_f[kref] > 0]) if kref >= 0 else np.array([], int)
+        disc_f = (keep & ~np.isin(lab_f, root_ids)) if len(root_ids) else np.zeros(drawn.shape, bool)
+        fo = opening(keep | fixed, radius_mm=foam_radius) & ahead
+        thin_f = keep & ~fo
+        thin_fa = thin_f.sum(axis=(1, 2)) * H_MM * H_MM
+        sig_thin_f = thin_f & (thin_fa > NS.THIN_TOL_MM2)[:, None, None]
+        promote = disc_f | sig_thin_f
+        if not promote.any():
+            break
+        abs_full |= promote
+        abs_full = np.maximum.accumulate(abs_full[::-1, :, :], axis=0)[::-1, :, :] & drawn & ahead
+        abs_full |= abs_full[:, ::-1, :]
+        keep = drawn & block_ok & ahead & ~abs_full
 
     # Any cells outside the official design block must be ABS (monotonic)
     outside_block = drawn & ahead & ~block_ok & ~abs_full
